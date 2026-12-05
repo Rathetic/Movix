@@ -1390,11 +1390,45 @@ html.tela-auth #blocoPerfil { display: none; }
 /* botões de linha (Ativar/Desativar, Tornar padrão): mesmo visual do Excluir, mas o destaque é violeta */
 .btn-alternar { background: transparent; color: var(--texto-suave); border: 1px solid var(--borda); border-radius: var(--r-sm); padding: var(--sp-2) 10px; cursor: pointer; font: inherit; font-size: var(--fs-sm); min-height: var(--alvo-toque); transition: color var(--t-normal), border-color var(--t-normal); }
 .btn-alternar:hover { color: var(--violeta-claro); border-color: var(--violeta); }
-/* Fontes de recebimento (etapa 3b): os botões descem para a linha de baixo e o nome não se espreme letra a letra */
-.item.rec-fonte { flex-wrap: wrap; }
-.item.rec-fonte .info { flex-basis: 100%; }
-.item.rec-fonte .valor:empty { display: none; }
-.item.rec-fonte .btn-alternar { margin-left: 0; }
+/* Cartões com ações (Fontes e Serviços): texto em cima, botões embaixo, todos da mesma altura, lado a lado e
+   divididos por igual; no celular estreito quebram em linhas inteiras. O nome nunca se espreme letra a letra. */
+.item.com-acoes { flex-wrap: wrap; align-items: stretch; row-gap: var(--sp-2); }
+.item.com-acoes .info { flex: 1 1 100%; overflow-wrap: break-word; word-break: normal; }
+.item.com-acoes .valor { align-self: center; }
+.item.com-acoes .valor:empty { display: none; }
+.item.com-acoes .info + .valor { flex: 1 1 100%; text-align: left; }
+.item.com-acoes > button { flex: 1 1 0; min-width: 0; min-height: var(--alvo-toque, 44px); margin: 0; padding: var(--sp-2) var(--sp-2);
+  display: inline-flex; align-items: center; justify-content: center; text-align: center; line-height: 1.2; white-space: normal; }
+@media (max-width: 360px) { .item.com-acoes > button { flex-basis: 100%; } }
+.fonte-classificar { margin-top: var(--sp-2); width: 100%; }
+#listaFontes { margin-top: var(--sp-3); }
+/* Cadastro de fontes: chips das plataformas e calculadora de tarifa */
+.rec-sub { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: 700; color: var(--texto); }
+.chips-fontes { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.chip-fonte { min-height: var(--alvo-toque, 44px); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-pill); border: 1px solid var(--borda-forte);
+  background: var(--painel-2); color: var(--texto); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.chip-fonte:hover { border-color: var(--violeta); }
+.chip-fonte.chip-ja { border-color: var(--violeta); background: var(--violeta-suave); color: var(--violeta-claro); }
+.calc-cadastro, .calc-fonte { margin: var(--sp-2) 0; padding: var(--sp-3); border: 1px solid var(--borda); border-radius: var(--r-lg); background: var(--painel-2); }
+.calc-tarifas { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.calc-titulo { margin: 0 0 var(--sp-2); font-weight: 700; font-size: var(--fs-sm); }
+.calc-linhas { display: grid; gap: var(--sp-2); }
+.calc-linha { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr); align-items: center; gap: var(--sp-2); }
+.calc-linha input, .calc-linha .calc-qtd, .calc-linha .calc-valor { margin: 0; min-width: 0; width: 100%; }
+.calc-tarifas .fonte-tarifa { margin: 0; min-width: 0; }
+.calc-x { color: var(--texto-suave); font-weight: 700; }
+.calc-mais { margin-top: var(--sp-2); }
+.calc-total { margin: var(--sp-2) 0 0; font-weight: 700; color: var(--verde); min-height: 1.2em; }
+.aviso-tarifa { color: var(--amarelo); }
+/* Jornada: escolha da atividade (Entregas / Corridas); a tarifa global só aparece para entregas */
+.jor-atividade { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); max-width: 520px; margin: 0 auto var(--sp-3); }
+.jor-atividade button { flex: 1 1 0; min-height: var(--alvo-toque, 44px); border-radius: var(--r-pill); border: 1px solid var(--borda-forte);
+  background: transparent; color: var(--texto-suave); font: inherit; font-weight: 700; cursor: pointer; }
+.jor-atividade button.ativo { background: var(--grad); color: var(--branco); border-color: transparent; }
+.jor-atividade button:disabled { opacity: .45; cursor: not-allowed; }
+.jor-atividade .dica { flex: 1 1 100%; margin: 0; text-align: center; }
+.jor-atividade .dica:empty { display: none; }
+html[data-atividade="corrida"] .so-entrega { display: none; }
 .jor-fonte-ao-vivo { max-width: 520px; margin: 0 auto var(--sp-3); text-align: left; }
 /* Celular com o teclado aberto: a barra inferior sai para não cobrir o formulário (nav.js marca html.teclado-aberto) */
 @media (max-width: 700px) { html.teclado-aberto .menu-inferior { display: none; } }

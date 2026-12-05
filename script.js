@@ -35,7 +35,7 @@ const CATEGORIAS_OUTRAS_VEICULO = Object.freeze(["Aluguel do veículo", "Pedági
 // Recebimentos profissionais (MOVIX 2.0, etapa 3): as receitas também se dividem em grupos, e o perfil escolhe quais
 // aparecem no formulário (sem perfil: todos). Toda receita entra no lucro do trabalho; os nomes antigos não mudam.
 const GRUPOS_RECEITA = Object.freeze([
-  { chave: "apps", nome: "Aplicativos e corridas", categorias: ["iFood", "Uber Eats", "99", "Uber", "Táxi", "Entrega particular", "Corrida particular"] },
+  { chave: "apps", nome: "Aplicativos e corridas", categorias: ["iFood", "Zé Delivery", "99Food", "Uber Eats", "99", "Uber", "Táxi", "Entrega particular", "Corrida particular"] },
   { chave: "servicos", nome: "Serviços e vendas", categorias: ["Serviço prestado", "Venda de produto", "Pacote ou plano de cliente"] },
   { chave: "geral", nome: "Geral", categorias: ["Gorjeta", "Outros"] }
 ]);
@@ -778,12 +778,18 @@ function aoSalvarRemuneracao() {
   aviso("mensagemRemuneracao", remuneracaoAtiva() ? "Remuneração salva! Vale para os próximos turnos." : "Remuneração removida. Os ganhos voltam a ser digitados à mão.", false);
 }
 
-// Preenche o campo de ganhos com o total calculado (só se a configuração estiver ativa; o usuário ainda pode editar)
-function aplicarRemuneracao(idGanhos, idEntregas) {
-  if (!remuneracaoAtiva()) return;
+// Preenche o campo de ganhos com o total calculado (só se a configuração estiver ativa; o usuário ainda pode editar).
+// A tarifa global antiga vale SÓ para turno de entrega sem fonte: nunca para plataforma, fonte própria ou corrida.
+function tarifaGlobalVale(idFonte) {
+  const sel = $(idFonte);
+  return remuneracaoAtiva() && atividadeDoSelect(idFonte) === "entrega" && !(sel && sel.value);
+}
+function aplicarRemuneracao(idGanhos, idEntregas, idFonte) {
+  if (idFonte ? !tarifaGlobalVale(idFonte) : !remuneracaoAtiva()) return false;
   const texto = $(idEntregas).value.trim(), entregas = texto === "" ? 0 : Number(texto);
-  if (!Number.isInteger(entregas) || entregas < 0) return;
+  if (!Number.isInteger(entregas) || entregas < 0) return false;
   $(idGanhos).value = calcularRemuneracao(entregas);
+  return true;
 }
 
 /* --- Ganho do turno como movimentação (fechamento inteligente de turno) --- */
@@ -848,8 +854,13 @@ function itemExtraValido(nome, i) {
     && (!["servicos", "atendimentos", "clientes", "fontes"].includes(nome) || (typeof i.nome === "string" && i.nome.trim() !== ""))
     && !(nome === "atendimentos" && i.brinde === true && i.valor !== 0)   // brinde de fidelidade sempre tem valor zero
     && !(nome === "atendimentos" && i.recebido !== undefined && typeof i.recebido !== "boolean")
-    && (nome !== "fontes" || (/^\d{4}-\d{2}-\d{2}$/.test(i.dataInicio) && typeof i.ativa === "boolean"))
-    && (nome !== "turnoFontes" || (typeof i.fonteId === "string" && i.fonteId !== ""))
+    && (nome !== "fontes" || (/^\d{4}-\d{2}-\d{2}$/.test(i.dataInicio) && typeof i.ativa === "boolean"
+      && (i.atividade === undefined || atividadeValida(i.atividade)) && (i.tipo === undefined || TIPOS_FONTE.includes(i.tipo))
+      && (i.codigo === undefined || FONTES_PREDEFINIDAS.some((p) => p.codigo === i.codigo))
+      && (i.tarifa === undefined || (tarifaValida(i.tarifa) && i.tipo === "propria" && i.atividade === "entrega"))))
+    // ligação turno ↔ fonte, ou turno sem fonte com a atividade guardada (05/12/2026)
+    && (nome !== "turnoFontes" || (((typeof i.fonteId === "string" && i.fonteId !== "") || (i.fonteId === undefined && atividadeValida(i.atividade)))
+      && (i.atividade === undefined || atividadeValida(i.atividade))))
     && (nome !== "pagamentosFonte" || (typeof i.fonteId === "string" && i.fonteId !== "" && i.valor > 0))
     && CAMPOS_NUM[nome].every((c) => typeof i[c] === "number" && isFinite(i[c]));
 }
@@ -876,7 +887,7 @@ function removerExtra(nome, id) {
   // apaga SOMENTE o lançamento ligado a este registro (despesa do abastecimento/manutenção ou ganho do turno)
   const tipoOrigem = { combustivel: "combustivel", manutencoes: "manutencao", turnos: "turno", atendimentos: "servico" }[nome];
   if (tipoOrigem) removerMovimentacaoDaOrigem(tipoOrigem, id);
-  if (nome === "turnos") definirFonteDoTurno(id, "");   // etapa 3b: a ligação com a fonte sai junto
+  if (nome === "turnos") soltarTurnoDaFonte(id);   // etapa 3b: a ligação com a fonte (e a atividade) sai junto
   salvarDados();
   atualizarTela();
   toast("Registro excluído.");
@@ -1285,7 +1296,10 @@ function aoSalvarTurno(ev) {
   const automatico = prefillTurno && prefillTurno.data === data && prefillTurno.ini === ini && prefillTurno.fim === fim;
   const novoTurno = { id: gerarId(), data, inicio: ini, fim, minutos, ganhos: arred(ganhos), entregas, pausaMin: pausaPendente, registro: automatico ? "automático" : "manual", veiculoId: veiculoIdValido(prefillTurno && prefillTurno.veiculoId) || veiculoIdValido(veiculoAtivo), ...(isFinite(km) && km >= 0 ? { km } : {}) };
   extras.turnos.push(novoTurno);
-  definirFonteDoTurno(novoTurno.id, $("fonteTurno") ? $("fonteTurno").value : "");   // etapa 3b
+  definirFonteDoTurno(novoTurno.id, $("fonteTurno") ? $("fonteTurno").value : "", atividadeDoSelect("fonteTurno"));   // etapa 3b + atividade
+  atividadeFormTurno = undefined;
+  if ($("calcTurno")) delete $("calcTurno").dataset.fonte;
+  marcarPreenchidoPeloApp(CALCULADORAS.fonteTurno, false);
   pausaPendente = 0;
   prefillTurno = null;
   salvarExtras("turnos");
@@ -1294,6 +1308,7 @@ function aoSalvarTurno(ev) {
   $("kmTurno").value = "";
   aviso("mensagemTurno", "Turno registrado!", false);
   atualizarTela();
+  renderizarCalculadora("fonteTurno");
 }
 
 function renderizarTurnos() {
@@ -1304,19 +1319,24 @@ function renderizarTurnos() {
     resumo.append(el("p", "dica", "Registre um turno para ver suas médias."));
     return listaVazia(ul, "Nenhum turno registrado ainda.");
   }
-  const t = extras.turnos.reduce((s, x) => ({ min: s.min + x.minutos, g: s.g + x.ganhos, e: s.e + x.entregas }), { min: 0, g: 0, e: 0 });
+  const t = extras.turnos.reduce((s, x) => ({ min: s.min + x.minutos, g: s.g + x.ganhos }), { min: 0, g: 0 });
+  // média por entrega e por corrida separadas: cada turno conta na sua atividade (da fonte, da ligação ou da profissão)
+  const porAtividade = { entrega: { g: 0, q: 0, n: 0 }, corrida: { g: 0, q: 0, n: 0 } };
+  extras.turnos.forEach((x) => { const p = porAtividade[atividadeDoTurno(x.id)]; p.g += x.ganhos; p.q += x.entregas; p.n++; });
+  const medias = ["entrega", "corrida"].filter((a) => porAtividade[a].n > 0);
   resumo.append(
     linhaInfo("Horas trabalhadas (total)", horasTexto(t.min)),
     linhaInfo("Ganhos nos turnos", formatarMoeda(arred(t.g)), "g"),
     linhaInfo("Média por hora", formatarMoeda(arred(t.g / (t.min / 60))), "g"),
-    linhaInfo("Média por " + rotuloQuantidade(1), t.e > 0 ? formatarMoeda(arred(t.g / t.e)) : "—", "l g")
+    ...medias.map((a, i) => linhaInfo("Média por " + ATIVIDADES[a].um + (medias.length > 1 ? " (" + porAtividade[a].q + ")" : ""),
+      porAtividade[a].q > 0 ? formatarMoeda(arred(porAtividade[a].g / porAtividade[a].q)) : "—", i === 0 ? "l g" : "g"))
   );
   maisRecentes(extras.turnos).forEach((x) => {
     const ganhoLancado = movimentacaoDoTurno(x.id), lancado = Boolean(ganhoLancado);
     const li = criarItem(
       "ganho",
       formatarData(x.data) + " • " + x.inicio + " às " + x.fim + " (" + horasTexto(x.minutos) + ")" + (x.registro === "manual" ? " • horário manual" : ""),
-      (moduloAtivo("garagem") ? (veiculoIdValido(x.veiculoId) ? nomeDoVeiculo(x.veiculoId) : "Sem veículo associado") + " • " : "") + formatarMoeda(arred(x.ganhos / (x.minutos / 60))) + "/h • " + x.entregas + " " + rotuloQuantidade(x.entregas) + (x.entregas > 0 ? " • " + formatarMoeda(arred(x.ganhos / x.entregas)) + "/" + rotuloQuantidade(1) : "") + (fonteDoTurno(x.id) ? " • " + fonteDoTurno(x.id).nome : "") + (lancado ? " • ganho lançado" : ""),
+      (moduloAtivo("garagem") ? (veiculoIdValido(x.veiculoId) ? nomeDoVeiculo(x.veiculoId) : "Sem veículo associado") + " • " : "") + formatarMoeda(arred(x.ganhos / (x.minutos / 60))) + "/h • " + x.entregas + " " + rotuloQuantidade(x.entregas, atividadeDoTurno(x.id)) + (x.entregas > 0 ? " • " + formatarMoeda(arred(x.ganhos / x.entregas)) + "/" + rotuloQuantidade(1, atividadeDoTurno(x.id)) : "") + (fonteDoTurno(x.id) ? " • " + fonteDoTurno(x.id).nome : "") + (lancado ? " • ganho lançado" : ""),
       formatarMoeda(x.ganhos),
       () => removerExtra("turnos", x.id),
       lancado ? "Excluir este turno? O ganho de " + formatarMoeda(ganhoLancado.valor) + " lançado por ele no Financeiro também será excluído." : undefined
@@ -1333,7 +1353,7 @@ function renderizarTurnos() {
 
 function lancarGanhoDoHistorico(turno) {
   if (!confirmarPossivelDuplicidade(turno)) return;
-  const r = sincronizarMovimentacaoDoTurno(turno, CATEGORIA_GANHO_TURNO);
+  const r = sincronizarMovimentacaoDoTurno(turno, categoriaDoTurno(turno.id));   // a categoria segue a fonte e a atividade
   if (r === "criado") toast(formatarMoeda(turno.ganhos) + " lançados em " + formatarData(turno.data) + ".");
   atualizarTela();
 }
@@ -2168,7 +2188,7 @@ function renderizarServicos() {
   if (!extras.servicos.length) listaVazia(cat, "Cadastre os serviços que você faz para registrar atendimentos mais rápido.");
   [...extras.servicos].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).forEach((x) => {
     const inativo = x.ativo === false;
-    const li = criarItem(inativo ? "serv-item serv-inativo" : "serv-item", x.nome, (inativo ? "Desativado (não aparece na escolha)" : "Preço sugerido") + (x.descricao ? " • " + x.descricao : ""), formatarMoeda(x.preco), () => excluirServico(x.id),
+    const li = criarItem(inativo ? "serv-item com-acoes serv-inativo" : "serv-item com-acoes", x.nome, (inativo ? "Desativado (não aparece na escolha)" : "Preço sugerido") + (x.descricao ? " • " + x.descricao : ""), formatarMoeda(x.preco), () => excluirServico(x.id),
       "Excluir este serviço do catálogo? Os atendimentos já registrados continuam.");
     const b = el("button", "btn-alternar", inativo ? "Ativar" : "Desativar");
     b.type = "button";
@@ -2461,6 +2481,7 @@ function carregarTurnoAtual() {
     const t = JSON.parse(localStorage.getItem(CHAVE_TURNO));
     turnoAtual = t && typeof t.inicio === "number" && Array.isArray(t.pausas) ? { ...t, gps: normalizarGps(t.gps) } : null;
     if (turnoAtual && typeof turnoAtual.fonteId !== "string") delete turnoAtual.fonteId;   // turno antigo: a fonte padrão vale no resumo
+    if (turnoAtual && !atividadeValida(turnoAtual.atividade)) delete turnoAtual.atividade;  // turno antigo: vale a atividade da Jornada
   } catch (erro) { turnoAtual = null; }
 }
 function salvarTurnoAtual() {
@@ -2504,7 +2525,7 @@ function carregarTurnoEncerrado() {
     turnoEncerrado = t && typeof t.id === "string" && isFinite(t.inicio) && isFinite(t.fim) && t.fim >= t.inicio
       ? { id: t.id, inicio: t.inicio, fim: t.fim, pausaMin: Math.max(0, Number(t.pausaMin) || 0), veiculoId: veiculoIdValido(t.veiculoId),
           ...(typeof t.kmAuto === "number" && isFinite(t.kmAuto) && t.kmAuto >= 0 ? { kmAuto: t.kmAuto } : {}), ...(t.kmLacuna === true ? { kmLacuna: true } : {}),
-          ...(typeof t.fonteId === "string" ? { fonteId: t.fonteId } : {}) } : null;
+          ...(typeof t.fonteId === "string" ? { fonteId: t.fonteId } : {}), ...(atividadeValida(t.atividade) ? { atividade: t.atividade } : {}) } : null;
   } catch (erro) { turnoEncerrado = null; }
 }
 
@@ -2516,7 +2537,9 @@ function preencherFormularioDoTurno(t) {
   $("fimTurno").value = horaLocal(t.fim);
   prefillTurno = { data: $("dataTurno").value, ini: $("inicioTurno").value, fim: $("fimTurno").value, veiculoId: veiculoIdValido(t.veiculoId) };
   if (typeof t.kmAuto === "number") $("kmTurno").value = t.kmAuto;   // km medido pelo GPS
+  atividadeFormTurno = atividadeValida(t.atividade) ? t.atividade : undefined;   // a atividade do turno encerrado
   escolherFonteNoSelect("fonteTurno", t.fonteId);                     // a fonte escolhida no início do turno
+  renderizarCalculadora("fonteTurno");
   $("formTurno").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
@@ -2524,7 +2547,7 @@ function aoClicarTurnoPrincipal() { comLogGpsAtualizado(aoClicarTurnoPrincipalAg
 function aoClicarTurnoPrincipalAgora() {
   if (!turnoAtual) {
     if (turnoEncerrado) { toast("Registre o turno encerrado antes de iniciar outro."); abrirResumoTurno(); return; }
-    turnoAtual = { inicio: Date.now(), pausas: [], veiculoId: veiculoIdValido(veiculoAtivo), gps: normalizarGps(null), fonteId: fonteEscolhidaAoVivo() };   // etapa 3b: fonte escolhida no início
+    turnoAtual = { inicio: Date.now(), pausas: [], veiculoId: veiculoIdValido(veiculoAtivo), gps: normalizarGps(null), fonteId: fonteEscolhidaAoVivo(), atividade: atividadeJornada() };   // etapa 3b: fonte escolhida no início
     fonteAoVivoEscolhida = undefined;
     salvarTurnoAtual();
     iniciarGps();                                    // km automático: começa a contar junto com o turno
@@ -2537,7 +2560,7 @@ function aoClicarTurnoPrincipalAgora() {
     const g = turnoAtual.gps || normalizarGps(null);
     turnoEncerrado = { id: gerarId(), inicio: turnoAtual.inicio, fim: agora, pausaMin: Math.round(msPausado(agora) / 60000), veiculoId: veiculoIdValido(turnoAtual.veiculoId),
       ...(g.m > 0 ? { kmAuto: Math.round(g.m / 100) / 10 } : {}), ...(g.lacuna ? { kmLacuna: true } : {}),
-      ...(typeof turnoAtual.fonteId === "string" ? { fonteId: turnoAtual.fonteId } : {}) };
+      ...(typeof turnoAtual.fonteId === "string" ? { fonteId: turnoAtual.fonteId } : {}), ...(atividadeValida(turnoAtual.atividade) ? { atividade: turnoAtual.atividade } : {}) };
     salvarTurnoEncerrado();                          // guardado antes de qualquer coisa: nada se perde
     turnoAtual = null;
     salvarTurnoAtual();
@@ -2757,9 +2780,12 @@ function abrirResumoTurno() {
   $("notaEncerramento").textContent = notas.join(" ");
   ["ganhosResumo", "entregasResumo", "kmResumo"].forEach((id) => { $(id).value = ""; });
   if (typeof t.kmAuto === "number") $("kmResumo").value = t.kmAuto;
-  aplicarRemuneracao("ganhosResumo", "entregasResumo");   // com remuneração ativa, já mostra o ganho fixo
-  $("categoriaResumo").value = CATEGORIA_GANHO_TURNO;
-  escolherFonteNoSelect("fonteResumo", t.fonteId);   // etapa 3b: a do início do turno; sem ela, a fonte padrão
+  marcarPreenchidoPeloApp(CALCULADORAS.fonteResumo, false);
+  escolherFonteNoSelect("fonteResumo", t.fonteId);   // etapa 3b: a do início do turno; sem ela, a padrão da atividade
+  sugerirCategoriaNoResumo();   // segue a fonte e a atividade; continua editável
+  delete $("calcResumo").dataset.fonte;                // turno novo: calculadora zerada
+  renderizarCalculadora("fonteResumo");
+  if (aplicarRemuneracao("ganhosResumo", "entregasResumo", "fonteResumo")) $("ganhosResumo").dataset.auto = "1";   // tarifa global: só entrega sem fonte
   mostrarAvisoSemFonte();
   aviso("msgResumo", "", false);
   if (!dlg.open) dlg.showModal();
@@ -2780,7 +2806,7 @@ function registrarTurnoEncerrado(lancar) {
   if (vaiLancar && !confirmarPossivelDuplicidade(turno)) return;   // o usuário decide; nada foi gravado ainda
 
   if (!extras.turnos.some((x) => x.id === turno.id)) { extras.turnos.push(turno); salvarExtras("turnos"); }   // mesmo id: nunca duplica o turno
-  definirFonteDoTurno(turno.id, $("fonteResumo") ? $("fonteResumo").value : "");   // etapa 3b (idempotente)
+  definirFonteDoTurno(turno.id, $("fonteResumo") ? $("fonteResumo").value : "", atividadeDoSelect("fonteResumo"));   // etapa 3b (idempotente)
   const resultado = vaiLancar ? sincronizarMovimentacaoDoTurno(turno, $("categoriaResumo").value) : "";
   turnoEncerrado = null;
   salvarTurnoEncerrado();
@@ -2977,8 +3003,9 @@ function iniciarNovos() {
   $("btnSalvarMetaMensal").addEventListener("click", aoSalvarMetaMensal);
   if (metaMensal > 0) $("campoMetaMensal").value = metaMensal;
   $("btnSalvarRemuneracao").addEventListener("click", aoSalvarRemuneracao);
-  $("entregasResumo").addEventListener("input", () => aplicarRemuneracao("ganhosResumo", "entregasResumo"));
-  $("entregasTurno").addEventListener("input", () => aplicarRemuneracao("ganhosTurno", "entregasTurno"));
+  $("entregasResumo").addEventListener("input", () => aoDigitarQuantidade("fonteResumo"));
+  $("entregasTurno").addEventListener("input", () => aoDigitarQuantidade("fonteTurno"));
+  ["ganhosResumo", "ganhosTurno", "entregasResumo", "entregasTurno"].forEach((id) => $(id).addEventListener("input", () => { delete $(id).dataset.auto; }));   // digitou: é do usuário
   if (remuneracao.fixo > 0) $("ganhoFixoTurno").value = remuneracao.fixo;
   if (remuneracao.porEntrega > 0) $("valorEntregaTurno").value = remuneracao.porEntrega;
   setInterval(renderizarTurnoAtual, 1000);
@@ -3000,34 +3027,230 @@ function iniciarNovos() {
    (pagamentos dela desde dataInicio). O total soma só os saldos POSITIVOS das fontes ATIVAS.
    Nada aqui altera ganhos, despesas, lucro ou despesas pessoais. */
 const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
-const PROFISSOES_CORRIDA = ["motorista_app", "motorista_particular"];
+
+/* --- Atividade da Jornada: entregas x corridas (05/12/2026) ---
+   A atividade decide campos, rótulos, calculadora e categoria do ganho. Ela NÃO fica no turno (o turno volta da nuvem
+   sem campos extras): vem da fonte ligada ao turno; sem fonte (ou com fonte antiga sem atividade), fica guardada na
+   própria ligação turnoFontes { id, atividade }. Turnos antigos sem nada disso usam a atividade padrão da profissão.
+   - Fonte: { id, nome, dataInicio, ativa, padrao?, atividade?, tipo?, codigo?, tarifa? }
+     atividade "entrega" | "corrida"; tipo "plataforma" (iFood, 99...: ganho REAL) | "propria" (personalizada);
+     codigo = id da predefinida; tarifa = { fixo, valores: [R$ por entrega, ...] } só em fonte PRÓPRIA de ENTREGA.
+     Fonte antiga (sem atividade) continua valendo nas duas atividades e pode ser classificada na lista.
+   - Uma fonte padrão por atividade; nome único dentro da atividade.
+   - Tarifa global antiga (remuneracao): mantida, vale SÓ em turno de entrega sem fonte. */
+const ATIVIDADES = Object.freeze({
+  entrega: { nome: "Entregas", um: "entrega", varios: "entregas", campo: "Entregas realizadas", categoria: "Entrega particular" },
+  corrida: { nome: "Corridas", um: "corrida", varios: "corridas", campo: "Corridas realizadas", categoria: "Corrida particular" }
+});
+const FONTES_PREDEFINIDAS = Object.freeze([
+  { codigo: "ifood", nome: "iFood", atividade: "entrega", categoria: "iFood" },
+  { codigo: "ze_delivery", nome: "Zé Delivery", atividade: "entrega", categoria: "Zé Delivery" },
+  { codigo: "99food", nome: "99Food", atividade: "entrega", categoria: "99Food" },
+  { codigo: "uber_eats", nome: "Uber Eats", atividade: "entrega", categoria: "Uber Eats" },
+  { codigo: "99", nome: "99", atividade: "corrida", categoria: "99" },
+  { codigo: "uber", nome: "Uber", atividade: "corrida", categoria: "Uber" },
+  { codigo: "taxi", nome: "Táxi", atividade: "corrida", categoria: "Táxi" }
+]);
+const atividadeValida = (a) => a === "entrega" || a === "corrida";
+const TIPOS_FONTE = ["plataforma", "propria"];
+const CHAVE_ATIVIDADE = "motograna:atividadeJornada";   // escolha do aparelho (como o veículo ativo)
+const PROFISSOES_CORRIDA = ["motorista_app", "motorista_particular"];   // padrão "corridas" (como antes da escolha)
+const PROFISSOES_ESCOLHEM_ATIVIDADE = ["motorista_particular", "outro"];
+const mesmoNome = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+function tarifaValida(t) {
+  return Boolean(t) && typeof t === "object" && typeof t.fixo === "number" && isFinite(t.fixo) && t.fixo >= 0 && t.fixo <= 100000
+    && Array.isArray(t.valores) && t.valores.length >= 1 && t.valores.length <= 10
+    && t.valores.every((v) => typeof v === "number" && isFinite(v) && v > 0 && v <= 10000);
+}
+// grupo da fonte para "uma padrão" e "nome único": a atividade (fonte antiga = grupo próprio)
+const grupoDaFonte = (f) => (atividadeValida(f.atividade) ? f.atividade : "");
+const predefinidaDe = (f) => (f ? FONTES_PREDEFINIDAS.find((p) => p.codigo === f.codigo) || null : null);
+const fonteComCalculadora = (f) => Boolean(f && f.ativa !== false && f.tipo === "propria" && f.atividade === "entrega" && tarifaValida(f.tarifa));
+
 const fontesAtivas = () => extras.fontes.filter((f) => f.ativa !== false).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+const fontesDaAtividade = (a) => fontesAtivas().filter((f) => !atividadeValida(a) || !atividadeValida(f.atividade) || f.atividade === a);
 const fontePorId = (id) => (id ? extras.fontes.find((f) => f.id === id) || null : null);
-const fontePadrao = () => extras.fontes.find((f) => f.padrao === true && f.ativa !== false) || null;
+// sem atividade: qualquer padrão (como antes); com atividade: a padrão dela, senão uma padrão antiga (sem atividade)
+const fontePadrao = (a) => {
+  const vivas = extras.fontes.filter((f) => f.padrao === true && f.ativa !== false);
+  if (!atividadeValida(a)) return vivas[0] || null;
+  return vivas.find((f) => f.atividade === a) || vivas.find((f) => !atividadeValida(f.atividade)) || null;
+};
 const fonteDoTurno = (turnoId) => { const v = extras.turnoFontes.find((x) => x.id === turnoId); return v ? fontePorId(v.fonteId) : null; };
-// Motoristas contam corridas; os demais, entregas (o turno guarda a quantidade no mesmo campo "entregas")
-const contaCorridas = () => Boolean(perfilProfissional && PROFISSOES_CORRIDA.includes(perfilProfissional.profissao));
-const rotuloQuantidade = (n) => (contaCorridas() ? (n === 1 ? "corrida" : "corridas") : (n === 1 ? "entrega" : "entregas"));
+
+const atividadePadraoDoPerfil = () => (perfilProfissional && PROFISSOES_CORRIDA.includes(perfilProfissional.profissao) ? "corrida" : "entrega");
+const profissaoEscolheAtividade = () => !perfilProfissional || PROFISSOES_ESCOLHEM_ATIVIDADE.includes(perfilProfissional.profissao);
+// a escolha aparece para quem a profissão não define, ou para quem já tem fontes das duas atividades
+const mostrarEscolhaAtividade = () => profissaoEscolheAtividade()
+  || (fontesAtivas().some((f) => f.atividade === "entrega") && fontesAtivas().some((f) => f.atividade === "corrida"));
+function atividadeJornada() {
+  if (turnoAtual && atividadeValida(turnoAtual.atividade)) return turnoAtual.atividade;   // o turno em andamento manda
+  if (mostrarEscolhaAtividade()) {
+    let salva = null;
+    try { salva = localStorage.getItem(CHAVE_ATIVIDADE); } catch (erro) { /* ignora */ }
+    if (atividadeValida(salva)) return salva;
+  }
+  return atividadePadraoDoPerfil();
+}
+function escolherAtividadeJornada(a) {
+  if (!atividadeValida(a) || turnoAtual) return;   // durante o turno a atividade não muda
+  try { localStorage.setItem(CHAVE_ATIVIDADE, a); } catch (erro) { /* ignora */ }
+  fonteAoVivoEscolhida = undefined;                 // a lista de fontes muda: volta para a padrão da atividade
+  atualizarExtras();
+}
+// atividade de um turno registrado: da fonte; senão a guardada na ligação; senão a padrão da profissão
+function atividadeDoTurno(turnoId) {
+  const v = extras.turnoFontes.find((x) => x.id === turnoId), f = v ? fontePorId(v.fonteId) : null;
+  if (f && atividadeValida(f.atividade)) return f.atividade;
+  if (v && atividadeValida(v.atividade)) return v.atividade;
+  return atividadePadraoDoPerfil();
+}
+// o turno guarda a quantidade no mesmo campo "entregas"; o rótulo segue a atividade
+const rotuloQuantidade = (n, a = atividadeJornada()) => { const x = ATIVIDADES[atividadeValida(a) ? a : "entrega"]; return n === 1 ? x.um : x.varios; };
+const contaCorridas = () => atividadeJornada() === "corrida";
+
+// Categoria sugerida para o ganho do turno (o usuário pode trocar no resumo): plataforma = a dela;
+// fonte própria ou turno sem fonte = "Entrega particular" / "Corrida particular" conforme a atividade.
+function categoriaSugerida(fonte, atividade) {
+  if (fonte && fonte.tipo !== "propria") {
+    const pre = predefinidaDe(fonte) || FONTES_PREDEFINIDAS.find((p) => mesmoNome(p.nome, fonte.nome) && (!atividadeValida(fonte.atividade) || p.atividade === fonte.atividade));
+    if (pre) return pre.categoria;
+  }
+  const a = fonte && atividadeValida(fonte.atividade) ? fonte.atividade : atividade;
+  return atividadeValida(a) ? ATIVIDADES[a].categoria : CATEGORIA_GANHO_TURNO;
+}
+const categoriaDoTurno = (turnoId) => categoriaSugerida(fonteDoTurno(turnoId), atividadeDoTurno(turnoId));
 
 // Liga (ou solta, com fonteId vazio) o turno a uma fonte. Idempotente: nunca cria duas ligações para o mesmo turno.
-function definirFonteDoTurno(turnoId, fonteId) {
+// atividade: guardada só quando não sai da fonte (sem fonte, ou fonte antiga sem atividade); omitida = mantém a que havia.
+function definirFonteDoTurno(turnoId, fonteId, atividade) {
   if (typeof turnoId !== "string" || !turnoId) return "invalido";
   const fonte = fontePorId(fonteId), atual = extras.turnoFontes.find((x) => x.id === turnoId);
-  if (!fonte) {
+  const pedida = atividade !== undefined ? atividade : atual ? atual.atividade : undefined;
+  const guardar = atividadeValida(pedida) && !(fonte && atividadeValida(fonte.atividade)) ? pedida : undefined;
+  if (!fonte && !guardar) {
     if (!atual) return "sem_fonte";
     extras.turnoFontes = extras.turnoFontes.filter((x) => x.id !== turnoId);
     salvarExtras("turnoFontes");
     return "removido";
   }
+  const novo = { id: turnoId, ...(fonte ? { fonteId: fonte.id } : {}), ...(guardar ? { atividade: guardar } : {}) };
   if (atual) {
-    if (atual.fonteId === fonte.id) return "existente";
-    atual.fonteId = fonte.id;
+    if (atual.fonteId === novo.fonteId && atual.atividade === novo.atividade) return "existente";
+    delete atual.fonteId; delete atual.atividade;
+    Object.assign(atual, novo);
     salvarExtras("turnoFontes");
     return "atualizado";
   }
-  extras.turnoFontes.push({ id: turnoId, fonteId: fonte.id });
+  extras.turnoFontes.push(novo);
   salvarExtras("turnoFontes");
   return "criado";
+}
+// Turno excluído: a ligação inteira sai (fonte e atividade)
+function soltarTurnoDaFonte(turnoId) {
+  if (!extras.turnoFontes.some((x) => x.id === turnoId)) return;
+  extras.turnoFontes = extras.turnoFontes.filter((x) => x.id !== turnoId);
+  salvarExtras("turnoFontes");
+}
+
+/* --- Jornada por atividade: selects de fonte, dica dos ganhos e calculadora da fonte própria --- */
+let atividadeFormTurno;   // formulário manual preenchido por um turno encerrado: a atividade dele
+function atividadeDoSelect(id) {
+  if (id === "fonteResumo" && turnoEncerrado && atividadeValida(turnoEncerrado.atividade)) return turnoEncerrado.atividade;
+  if (id === "fonteTurno" && atividadeValida(atividadeFormTurno)) return atividadeFormTurno;
+  return atividadeJornada();
+}
+const CALCULADORAS = {
+  fonteTurno: { box: "calcTurno", ganhos: "ganhosTurno", qtd: "entregasTurno", dica: "dicaGanhosTurno", rotulo: "labelEntregasTurno" },
+  fonteResumo: { box: "calcResumo", ganhos: "ganhosResumo", qtd: "entregasResumo", dica: "dicaGanhosResumo", rotulo: "labelEntregasResumo" }
+};
+function textoDicaGanhos(fonte, atividade, idFonte) {
+  if (atividade === "corrida") return "Informe a quantidade de " + (fonte && fonte.codigo === "taxi" ? "viagens" : "corridas") + " e o valor real recebido no turno.";
+  if (fonte && fonte.tipo !== "propria" && (fonte.tipo === "plataforma" || predefinidaDe(fonte)))
+    return "Plataforma: digite o ganho real do turno (o que o app mostra). Não há tarifa fixa.";
+  if (fonteComCalculadora(fonte)) return "Use a calculadora abaixo ou digite o total. O total continua editável.";
+  if (!fonte && tarifaGlobalVale(idFonte)) return "Sem fonte: o ganho usa a tarifa global antiga. Cadastre uma fonte própria de entrega em Recebimentos para ter a tarifa por fonte.";
+  return "Digite o total recebido no turno.";
+}
+// ganhos/quantidade preenchidos pelo app (calculadora ou tarifa global) saem quando a fonte muda
+function marcarPreenchidoPeloApp(c, sim) {
+  [c.ganhos, c.qtd].forEach((id) => { if ($(id)) { if (sim) $(id).dataset.auto = "1"; else delete $(id).dataset.auto; } });
+}
+function linhaCalculadora(valor) {
+  const linha = el("div", "calc-linha"), q = el("input", "calc-qtd"), x = el("span", "calc-x", "×"), v = el("input", "calc-valor");
+  q.type = "number"; q.min = "0"; q.step = "1"; q.inputMode = "numeric"; q.placeholder = "Qtd."; q.setAttribute("aria-label", "Quantidade de entregas");
+  v.type = "number"; v.min = "0"; v.step = "0.01"; v.inputMode = "decimal"; v.placeholder = "R$ por entrega"; v.setAttribute("aria-label", "Valor por entrega");
+  if (typeof valor === "number") v.value = valor;
+  linha.append(q, x, v);
+  return linha;
+}
+function renderizarCalculadora(idFonte) {
+  const c = CALCULADORAS[idFonte];
+  if (!c || !$(idFonte)) return;
+  const atividade = atividadeDoSelect(idFonte), fonte = fontePorId($(idFonte).value), box = $(c.box);
+  if ($(c.rotulo)) $(c.rotulo).textContent = ATIVIDADES[atividade].campo;
+  if ($(c.dica)) $(c.dica).textContent = textoDicaGanhos(fonte, atividade, idFonte);
+  if (!box) return;
+  const usar = fonteComCalculadora(fonte) && atividade === "entrega";
+  box.hidden = !usar;
+  if (!usar) { box.innerHTML = ""; delete box.dataset.fonte; return; }
+  if (box.dataset.fonte === fonte.id) return;            // a mesma fonte: mantém o que já foi digitado
+  box.dataset.fonte = fonte.id;
+  box.innerHTML = "";
+  box.append(el("p", "calc-titulo", "Calculadora de " + fonte.nome));
+  if (fonte.tarifa.fixo > 0) box.append(el("p", "dica", "Fixo do turno: " + formatarMoeda(fonte.tarifa.fixo)));
+  const linhas = el("div", "calc-linhas");
+  fonte.tarifa.valores.forEach((v) => linhas.append(linhaCalculadora(v)));
+  const mais = el("button", "btn-secundario calc-mais", "+ Outra tarifa");
+  mais.type = "button";
+  mais.addEventListener("click", () => { if (linhas.children.length < 10) linhas.append(linhaCalculadora()); });
+  box.append(linhas, mais, el("p", "calc-total", ""));
+  box.addEventListener("input", (e) => { if (e.target.matches(".calc-qtd, .calc-valor")) calcularPelaCalculadora(idFonte); });
+}
+// total = fixo + Σ quantidade × valor; preenche ganhos e quantidade (os dois continuam editáveis)
+function calcularPelaCalculadora(idFonte) {
+  const c = CALCULADORAS[idFonte], box = c && $(c.box), fonte = fontePorId($(idFonte).value);
+  if (!box || !fonteComCalculadora(fonte)) return null;
+  let qtd = 0, total = fonte.tarifa.fixo, ok = true, algum = false;
+  box.querySelectorAll(".calc-linha").forEach((l) => {
+    const qt = l.querySelector(".calc-qtd").value.trim(), vt = l.querySelector(".calc-valor").value.trim();
+    if (qt === "") return;
+    const q = Number(qt), v = vt === "" ? NaN : Number(vt);
+    if (!Number.isInteger(q) || q < 0 || !isFinite(v) || v < 0) { ok = false; return; }
+    algum = true; qtd += q; total += q * v;
+  });
+  const saida = box.querySelector(".calc-total");
+  if (!ok) { if (saida) saida.textContent = "Confira: quantidade inteira e valor por entrega."; return null; }
+  if (!algum) { if (saida) saida.textContent = ""; return null; }
+  total = arred(total);
+  if (saida) saida.textContent = "Total: " + formatarMoeda(total) + " (" + qtd + " " + rotuloQuantidade(qtd, "entrega") + ")";
+  $(c.ganhos).value = total;
+  $(c.qtd).value = qtd;
+  marcarPreenchidoPeloApp(c, true);
+  return { total, qtd };
+}
+// troca de fonte no formulário/resumo: limpa o que o app preencheu, refaz calculadora, dica, categoria e tarifa global
+function aoTrocarFonteDoTurno(idFonte) {
+  const c = CALCULADORAS[idFonte];
+  if (!c) return;
+  [c.ganhos, c.qtd].forEach((id) => { if ($(id) && $(id).dataset.auto) { $(id).value = ""; delete $(id).dataset.auto; } });   // só o que o app preencheu
+  renderizarCalculadora(idFonte);
+  if (idFonte === "fonteResumo") sugerirCategoriaNoResumo();
+  if (aplicarRemuneracao(c.ganhos, c.qtd, idFonte)) marcarPreenchidoPeloApp(c, true);
+}
+// categoria fora das opções do perfil: cai para a da atividade e, por fim, para a de sempre
+function sugerirCategoriaNoResumo() {
+  const sel = $("categoriaResumo");
+  if (!sel) return;
+  const a = atividadeDoSelect("fonteResumo");
+  for (const c of [categoriaSugerida(fontePorId($("fonteResumo").value), a), ATIVIDADES[a].categoria, CATEGORIA_GANHO_TURNO]) {
+    if ([...sel.options].some((o) => o.value === c)) { sel.value = c; return; }
+  }
+}
+function aoDigitarQuantidade(idFonte) {
+  const c = CALCULADORAS[idFonte];
+  if (fonteComCalculadora(fontePorId($(idFonte).value))) return;   // a calculadora manda na quantidade
+  if (aplicarRemuneracao(c.ganhos, c.qtd, idFonte)) $(c.ganhos).dataset.auto = "1";
 }
 
 const ganhosDeOrigem = (tipo) => movimentacoes.filter((m) => m.tipo === "ganho" && m.origem && m.origem.tipo === tipo);
@@ -3049,24 +3272,94 @@ function resumoRecebimentos(inicio, fim) {
   const turnos = extras.turnos.filter((t) => idsTurnos.has(t.id));
   const pendentes = extras.atendimentos.filter((a) => idsAtend.has(a.id) && a.recebido === false);
   return {
-    produzidoTurnos: soma(doTurno), turnos: turnos.length, entregas: turnos.reduce((s, t) => s + t.entregas, 0),
+    produzidoTurnos: soma(doTurno), turnos: turnos.length,
+    entregas: turnos.filter((t) => atividadeDoTurno(t.id) === "entrega").reduce((s, t) => s + t.entregas, 0),   // a quantidade segue a atividade do turno
+    corridas: turnos.filter((t) => atividadeDoTurno(t.id) === "corrida").reduce((s, t) => s + t.entregas, 0),
     produzidoAtendimentos: soma(doServico), atendimentos: idsAtend.size,
     atendimentosAReceber: arred(pendentes.reduce((s, a) => s + a.valor, 0)),
     recebidoFontes: soma(extras.pagamentosFonte.filter((p) => dentro(p.data)))
   };
 }
 
+// Uma padrão por atividade: marcar uma tira a marca só das fontes do mesmo grupo
+function marcarPadrao(fonte) {
+  extras.fontes.forEach((f) => { if (f !== fonte && grupoDaFonte(f) === grupoDaFonte(fonte)) delete f.padrao; });
+  fonte.padrao = true;
+}
+// Fonte já existente com o mesmo nome na mesma atividade (uma fonte antiga, sem atividade, também conta)
+const fonteComNome = (nome, atividade) => extras.fontes.find((f) => mesmoNome(f.nome, nome) && (!atividadeValida(f.atividade) || f.atividade === atividade)) || null;
+// Fonte antiga sem atividade, com o mesmo nome: é classificada em vez de criar outra (nunca duplica)
+function classificarFonte(f, dados) {
+  Object.assign(f, dados);
+  if (!(f.tipo === "propria" && f.atividade === "entrega")) delete f.tarifa;
+  if (f.padrao) marcarPadrao(f);
+}
+
+// Plataforma predefinida: um toque adiciona (ou reaproveita a que já existe)
+function adicionarFontePredefinida(codigo) {
+  const pre = FONTES_PREDEFINIDAS.find((p) => p.codigo === codigo);
+  if (!pre) return "invalido";
+  const dataInicio = DATA_ISO.test($("fonteInicio").value) ? $("fonteInicio").value : dataParaTexto(new Date()), padrao = $("fontePadrao").checked;
+  const jaTem = extras.fontes.find((f) => f.codigo === codigo) || fonteComNome(pre.nome, pre.atividade);
+  if (jaTem && atividadeValida(jaTem.atividade) && (jaTem.codigo === codigo || jaTem.tipo !== "propria")) {
+    if (!jaTem.codigo && jaTem.tipo !== "propria") { classificarFonte(jaTem, { codigo, tipo: "plataforma" }); salvarExtras("fontes"); atualizarExtras(); }
+    aviso("mensagemFonte", pre.nome + " já está nas suas fontes" + (jaTem.ativa === false ? " (desativada: ative-a na lista)." : "."), false);
+    return "existente";
+  }
+  if (jaTem && atividadeValida(jaTem.atividade)) return aviso("mensagemFonte", "Você já tem uma fonte própria chamada " + jaTem.nome + " em " + ATIVIDADES[jaTem.atividade].nome.toLowerCase() + ".", true), "conflito";
+  if (jaTem) {                                    // fonte antiga com o mesmo nome: vira a plataforma, sem duplicar
+    classificarFonte(jaTem, { atividade: pre.atividade, tipo: "plataforma", codigo, ...(padrao ? { padrao: true } : {}) });
+    salvarExtras("fontes");
+    aviso("mensagemFonte", pre.nome + " já existia e agora está marcada como plataforma de " + ATIVIDADES[pre.atividade].nome.toLowerCase() + ".", false);
+    atualizarExtras();
+    return "classificada";
+  }
+  const nova = { id: gerarId(), nome: pre.nome, dataInicio, ativa: true, atividade: pre.atividade, tipo: "plataforma", codigo };
+  extras.fontes.push(nova);
+  if (padrao) marcarPadrao(nova);
+  salvarExtras("fontes");
+  $("fontePadrao").checked = false;
+  aviso("mensagemFonte", pre.nome + " adicionada" + (padrao ? " como padrão de " + ATIVIDADES[pre.atividade].nome.toLowerCase() : "") + ".", false);
+  atualizarExtras();
+  return "criada";
+}
+
+// valores da calculadora digitados no cadastro (campos .fonte-tarifa) e o fixo opcional
+function lerTarifaDoFormulario() {
+  const valores = [...document.querySelectorAll("#fonteTarifas .fonte-tarifa")].map((i) => i.value.trim()).filter((v) => v !== "").map(Number);
+  const fixoTxt = $("fonteFixo") ? $("fonteFixo").value.trim() : "", fixo = fixoTxt === "" ? 0 : Number(fixoTxt);
+  const tarifa = { fixo: isFinite(fixo) ? arred(fixo) : NaN, valores: valores.map((v) => (isFinite(v) ? arred(v) : NaN)) };
+  return tarifaValida(tarifa) ? tarifa : null;
+}
+
 function aoCriarFonte(ev) {
   ev.preventDefault();
   const nome = $("fonteNome").value.trim(), dataInicio = $("fonteInicio").value, padrao = $("fontePadrao").checked;
-  if (!nome) return aviso("mensagemFonte", "Dê um nome à fonte (ex.: iFood, Uber, Empresa X).", true);
+  const atividade = $("fonteAtividade") && atividadeValida($("fonteAtividade").value) ? $("fonteAtividade").value : "entrega";
+  const querCalc = atividade === "entrega" && Boolean($("fonteCalc") && $("fonteCalc").checked);
+  if (!nome) return aviso("mensagemFonte", "Dê um nome à fonte (ex.: Restaurante do bairro, Empresa X).", true);
   if (!DATA_ISO.test(dataInicio)) return aviso("mensagemFonte", "Informe a data de início da fonte.", true);
-  if (extras.fontes.some((f) => f.nome.toLowerCase() === nome.toLowerCase())) return aviso("mensagemFonte", "Essa fonte já existe.", true);
-  if (padrao) extras.fontes.forEach((f) => { delete f.padrao; });
-  extras.fontes.push({ id: gerarId(), nome: nome.slice(0, 40), dataInicio, ativa: true, ...(padrao ? { padrao: true } : {}) });
+  const pre = FONTES_PREDEFINIDAS.find((p) => mesmoNome(p.nome, nome) && p.atividade === atividade);
+  const tarifa = querCalc && !pre ? lerTarifaDoFormulario() : null;
+  if (querCalc && !pre && !tarifa) return aviso("mensagemFonte", "Informe ao menos um valor por entrega (maior que zero) para a calculadora.", true);
+  const igual = fonteComNome(nome, atividade);
+  if (igual && atividadeValida(igual.atividade)) return aviso("mensagemFonte", "Essa fonte já existe em " + ATIVIDADES[atividade].nome.toLowerCase() + ".", true);
+  const dados = pre ? { atividade, tipo: "plataforma", codigo: pre.codigo } : { atividade, tipo: "propria", ...(tarifa ? { tarifa } : {}) };
+  if (igual) {                                     // fonte antiga com o mesmo nome: classifica, não duplica
+    classificarFonte(igual, { ...dados, ...(padrao ? { padrao: true } : {}) });
+    salvarExtras("fontes");
+    aviso("mensagemFonte", igual.nome + " já existia e agora está em " + ATIVIDADES[atividade].nome.toLowerCase() + ".", false);
+    atualizarExtras();
+    return;
+  }
+  const nova = { id: gerarId(), nome: pre ? pre.nome : nome.slice(0, 40), dataInicio, ativa: true, ...dados };
+  extras.fontes.push(nova);
+  if (padrao) marcarPadrao(nova);
   salvarExtras("fontes");
   $("fonteNome").value = ""; $("fontePadrao").checked = false;
-  aviso("mensagemFonte", "Fonte criada!" + (padrao ? " Ela vem escolhida nos próximos turnos." : ""), false);
+  if ($("fonteCalc")) { $("fonteCalc").checked = false; mostrarCamposCalcFonte(); }
+  aviso("mensagemFonte", "Fonte criada!" + (padrao ? " Ela vem escolhida nos próximos turnos de " + ATIVIDADES[atividade].nome.toLowerCase() + "." : "")
+    + (pre && querCalc ? " " + pre.nome + " é plataforma: registre o ganho real, sem tarifa fixa." : ""), false);
   atualizarExtras();
 }
 function alternarFonte(id) {                 // desativar tira da escolha e do total a receber; o histórico fica
@@ -3080,8 +3373,18 @@ function alternarFonte(id) {                 // desativar tira da escolha e do t
 function tornarFontePadrao(id) {
   const f = fontePorId(id);
   if (!f || f.ativa === false) return;
-  extras.fontes.forEach((x) => { delete x.padrao; });
-  f.padrao = true;
+  marcarPadrao(f);
+  salvarExtras("fontes");
+  atualizarExtras();
+}
+// Fonte antiga (sem atividade): a pessoa diz se é entrega de plataforma, entrega própria ou corrida
+function classificarFonteAntiga(id, escolha) {
+  const f = fontePorId(id), mapa = { entrega_plataforma: ["entrega", "plataforma"], entrega_propria: ["entrega", "propria"], corrida_plataforma: ["corrida", "plataforma"], corrida_propria: ["corrida", "propria"] };
+  if (!f || atividadeValida(f.atividade) || !mapa[escolha]) return;
+  const [atividade, tipo] = mapa[escolha];
+  if (extras.fontes.some((x) => x !== f && x.atividade === atividade && mesmoNome(x.nome, f.nome))) return toast("Já existe outra fonte com esse nome em " + ATIVIDADES[atividade].nome.toLowerCase() + ".", true);
+  const pre = tipo === "plataforma" ? FONTES_PREDEFINIDAS.find((p) => p.atividade === atividade && mesmoNome(p.nome, f.nome)) : null;
+  classificarFonte(f, { atividade, tipo, ...(pre && !extras.fontes.some((x) => x.codigo === pre.codigo) ? { codigo: pre.codigo } : {}) });
   salvarExtras("fontes");
   atualizarExtras();
 }
@@ -3128,14 +3431,15 @@ function marcarAtendimentoRecebido(id) {     // só muda a situação: o ganho j
 }
 
 // Opções de fonte num select de turno: "Sem fonte" + fontes ativas; sem escolha anterior válida, vem a padrão
-function preencherSelectFontes(id, escolhido) {
+function preencherSelectFontes(id, escolhido, atividade) {
   const sel = $(id);
   if (!sel) return;
   const atual = escolhido !== undefined ? escolhido : sel.value;
+  const a = atividadeValida(atividade) ? atividade : CALCULADORAS[id] || id === "fonteAoVivo" ? atividadeDoSelect(id) : undefined;
   sel.innerHTML = "";
   const nenhuma = el("option", "", "Sem fonte"); nenhuma.value = ""; sel.append(nenhuma);
-  fontesAtivas().forEach((f) => { const o = el("option", "", f.nome); o.value = f.id; sel.append(o); });
-  const padrao = fontePadrao();
+  fontesDaAtividade(a).forEach((f) => { const o = el("option", "", f.nome); o.value = f.id; sel.append(o); });   // só as da atividade (e as antigas)
+  const padrao = fontePadrao(a);
   sel.value = [...sel.options].some((o) => o.value === atual && atual !== "") ? atual : padrao ? padrao.id : "";
 }
 // Escolha guardada num turno: fonteId de uma fonte = ela (se ainda ativa); "" = "Sem fonte" de propósito; ausente = padrão
@@ -3156,8 +3460,10 @@ function aoTrocarFonteAoVivo() {
 }
 // Sem fonte ativa, os selects de turno mostram só "Sem fonte": o aviso leva ao cadastro em Recebimentos
 function mostrarAvisoSemFonte() {
-  const semFonte = !fontesAtivas().length;
-  document.querySelectorAll(".aviso-sem-fonte").forEach((p) => { p.hidden = !semFonte; });
+  document.querySelectorAll(".aviso-sem-fonte").forEach((p) => {
+    const id = p.dataset.select, a = id ? atividadeDoSelect(id) : atividadeJornada();
+    p.hidden = fontesDaAtividade(a).length > 0;   // sem fonte desta atividade: leva ao cadastro
+  });
 }
 function irParaCadastroDeFontes() {
   if ($("dlgTurno") && $("dlgTurno").open) $("dlgTurno").close();   // o turno encerrado fica guardado ("Registrar turno encerrado")
@@ -3172,17 +3478,21 @@ function irParaCadastroDeFontes() {
 const PERIODOS_RECEBIMENTO = { dia: 0, semana: 1, mes: 2 };
 function renderizarRecebimentos() {
   const box = $("resumoRecebimentos");
-  ["labelEntregasTurno", "labelEntregasResumo"].forEach((id) => { if ($(id)) $(id).textContent = contaCorridas() ? "Corridas realizadas" : "Entregas realizadas"; });
   preencherSelectFontes("fonteTurno");
+  renderizarCalculadora("fonteTurno");
+  if ($("labelEntregasResumo")) $("labelEntregasResumo").textContent = ATIVIDADES[atividadeDoSelect("fonteResumo")].campo;
   preencherFonteAoVivo();
+  renderizarAtividadeJornada();
   mostrarAvisoSemFonte();
+  renderizarFontesPredefinidas();
   if (!box) return;
   const p = obterPeriodos()[PERIODOS_RECEBIMENTO[$("recPeriodo").value] ?? 2], r = resumoRecebimentos(p.inicio, p.fim);
   const jornada = moduloAtivo("jornada"), servicos = moduloAtivo("servicos");
   box.innerHTML = "";
   box.append(
     ...(jornada ? [linhaInfo("Produzido nos turnos", formatarMoeda(r.produzidoTurnos), "g"),
-      linhaInfo("Turnos com ganho lançado", r.turnos + " • " + r.entregas + " " + rotuloQuantidade(r.entregas))] : []),
+      linhaInfo("Turnos com ganho lançado", [r.turnos + "", r.entregas || !r.corridas ? r.entregas + " " + rotuloQuantidade(r.entregas, "entrega") : "",
+        r.corridas ? r.corridas + " " + rotuloQuantidade(r.corridas, "corrida") : ""].filter(Boolean).join(" • "))] : []),
     ...(servicos ? [linhaInfo("Produzido em atendimentos", formatarMoeda(r.produzidoAtendimentos), "g"),
       linhaInfo("Atendimentos com valor", String(r.atendimentos)),
       linhaInfo("Desses, ainda a receber", formatarMoeda(r.atendimentosAReceber))] : []),
@@ -3222,8 +3532,8 @@ function renderizarRecebimentos() {
   if (!extras.fontes.length) listaVazia(ulF, "Nenhuma fonte cadastrada.");
   [...extras.fontes].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).forEach((f) => {
     const inativa = f.ativa === false;
-    const li = criarItem(inativa ? "serv-item rec-fonte serv-inativo" : "serv-item rec-fonte", f.nome + (f.padrao ? " (padrão)" : ""),
-      (inativa ? "Desativada" : "Ativa") + " • desde " + formatarData(f.dataInicio), "", () => excluirFonte(f.id), "Excluir esta fonte?");
+    const li = criarItem(inativa ? "serv-item rec-fonte com-acoes serv-inativo" : "serv-item rec-fonte com-acoes", f.nome + (f.padrao ? " (padrão)" : ""),
+      [inativa ? "Desativada" : "Ativa", descricaoDaFonte(f), "desde " + formatarData(f.dataInicio)].filter(Boolean).join(" • "), "", () => excluirFonte(f.id), "Excluir esta fonte?");
     const b = el("button", "btn-alternar", inativa ? "Ativar" : "Desativar");
     b.type = "button";
     b.addEventListener("click", () => alternarFonte(f.id));
@@ -3234,6 +3544,7 @@ function renderizarRecebimentos() {
       bp.addEventListener("click", () => tornarFontePadrao(f.id));
       li.insertBefore(bp, b);
     }
+    if (!atividadeValida(f.atividade)) li.querySelector(".info").append(seletorClassificacao(f));   // fonte antiga: classificar
     ulF.append(li);
   });
 
@@ -3251,8 +3562,79 @@ function renderizarRecebimentos() {
   });
 }
 
+// "Entrega • plataforma", "Entrega • própria • 10 × R$ 8,00 + R$ 10,00", "Corrida • plataforma"; antiga = "sem atividade"
+function descricaoDaFonte(f) {
+  if (!atividadeValida(f.atividade)) return "sem atividade definida";
+  const partes = [ATIVIDADES[f.atividade].um[0].toUpperCase() + ATIVIDADES[f.atividade].um.slice(1), f.tipo === "propria" ? "própria" : "plataforma"];
+  if (fonteComCalculadora(f) || (f.tipo === "propria" && tarifaValida(f.tarifa))) {
+    partes.push("tarifa " + f.tarifa.valores.map(formatarMoeda).join(" / ") + (f.tarifa.fixo > 0 ? " + fixo " + formatarMoeda(f.tarifa.fixo) : ""));
+  }
+  return partes.join(" • ");
+}
+function seletorClassificacao(f) {
+  const sel = el("select", "fonte-classificar");
+  sel.setAttribute("aria-label", "Classificar a fonte " + f.nome);
+  [["", "Classificar: de que é esta fonte?"], ["entrega_plataforma", "Entrega • plataforma"], ["entrega_propria", "Entrega • própria"],
+    ["corrida_plataforma", "Corrida • plataforma"], ["corrida_propria", "Corrida • própria"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; sel.append(o); });
+  sel.addEventListener("change", () => { if (sel.value) classificarFonteAntiga(f.id, sel.value); });
+  return sel;
+}
+// Chips das plataformas predefinidas: as já adicionadas aparecem marcadas (e não duplicam)
+function renderizarFontesPredefinidas() {
+  ["entrega", "corrida"].forEach((a) => {
+    const box = $(a === "entrega" ? "preEntregas" : "preCorridas");
+    if (!box) return;
+    box.innerHTML = "";
+    FONTES_PREDEFINIDAS.filter((p) => p.atividade === a).forEach((p) => {
+      const ja = extras.fontes.some((f) => f.codigo === p.codigo);
+      const b = el("button", "chip-fonte" + (ja ? " chip-ja" : ""), (ja ? "✓ " : "+ ") + p.nome);
+      b.type = "button";
+      b.dataset.codigo = p.codigo;
+      b.setAttribute("aria-pressed", ja ? "true" : "false");
+      b.addEventListener("click", () => adicionarFontePredefinida(p.codigo));
+      box.append(b);
+    });
+  });
+}
+// Escolha da atividade na Jornada (motorista particular, outro, ou quem tem fontes das duas)
+function renderizarAtividadeJornada() {
+  const bloco = $("blocoAtividade"), a = atividadeJornada();
+  document.documentElement.dataset.atividade = a;
+  if (!bloco) return;
+  bloco.hidden = !mostrarEscolhaAtividade();
+  bloco.querySelectorAll("[data-atividade]").forEach((b) => {
+    const sim = b.dataset.atividade === a;
+    b.classList.toggle("ativo", sim);
+    b.setAttribute("aria-pressed", sim ? "true" : "false");
+    b.disabled = Boolean(turnoAtual) && !sim;     // durante o turno a atividade fica travada
+  });
+  if ($("avisoTarifaGlobal")) $("avisoTarifaGlobal").hidden = !remuneracaoAtiva();   // tarifa global antiga em uso: sugere fonte própria
+  const nota = $("notaAtividade");
+  if (nota) nota.textContent = turnoAtual ? "A atividade fica fixa até encerrar o turno." : "";
+}
+// Formulário de fonte: campos da calculadora só para entrega própria
+function mostrarCamposCalcFonte() {
+  const ent = !$("fonteAtividade") || $("fonteAtividade").value === "entrega";
+  if ($("blocoCalcFonte")) $("blocoCalcFonte").hidden = !ent;
+  if ($("camposCalcFonte")) $("camposCalcFonte").hidden = !(ent && $("fonteCalc") && $("fonteCalc").checked);
+}
+function adicionarCampoTarifa() {
+  const box = $("fonteTarifas");
+  if (!box || box.children.length >= 10) return;
+  const i = el("input", "fonte-tarifa");
+  i.type = "number"; i.min = "0"; i.step = "0.01"; i.inputMode = "decimal"; i.placeholder = "R$ por entrega";
+  i.setAttribute("aria-label", "Valor por entrega");
+  box.append(i);
+}
+
 function iniciarRecebimentos() {
   if (!$("formFonte")) return;
+  if ($("fonteAtividade")) $("fonteAtividade").addEventListener("change", mostrarCamposCalcFonte);
+  if ($("fonteCalc")) $("fonteCalc").addEventListener("change", mostrarCamposCalcFonte);
+  if ($("btnMaisTarifa")) $("btnMaisTarifa").addEventListener("click", adicionarCampoTarifa);
+  if ($("blocoAtividade")) $("blocoAtividade").addEventListener("click", (e) => { const b = e.target.closest("[data-atividade]"); if (b) escolherAtividadeJornada(b.dataset.atividade); });
+  ["fonteTurno", "fonteResumo"].forEach((id) => { if ($(id)) $(id).addEventListener("change", () => aoTrocarFonteDoTurno(id)); });
+  mostrarCamposCalcFonte();
   $("formFonte").addEventListener("submit", aoCriarFonte);
   $("formPagamentoFonte").addEventListener("submit", aoRegistrarPagamentoFonte);
   $("recPeriodo").addEventListener("change", renderizarRecebimentos);

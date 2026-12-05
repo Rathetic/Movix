@@ -775,10 +775,15 @@
         <strong id="cronometro">00:00:00</strong>
         <p id="estadoTurno" class="dica"></p>
         <p id="kmTurnoAoVivo" class="dica" hidden></p>
+        <div id="blocoAtividade" class="jor-atividade" role="group" aria-label="Atividade do turno" hidden>
+          <button type="button" data-atividade="entrega" aria-pressed="false">Entregas</button>
+          <button type="button" data-atividade="corrida" aria-pressed="false">Corridas</button>
+          <p id="notaAtividade" class="dica"></p>
+        </div>
         <div class="jor-fonte-ao-vivo">
           <label for="fonteAoVivo">Fonte de recebimento deste turno</label>
           <select id="fonteAoVivo"></select>
-          <p class="dica aviso-sem-fonte" hidden>Nenhuma fonte cadastrada. <a href="#/recebimentos" data-ir-fontes>Cadastrar fonte em Recebimentos</a></p>
+          <p class="dica aviso-sem-fonte" data-select="fonteAoVivo" hidden>Nenhuma fonte desta atividade. <a href="#/recebimentos" data-ir-fontes>Cadastrar fonte em Recebimentos</a></p>
         </div>
         <div class="botoes-backup jor-acoes">
           <button type="button" id="btnTurnoPrincipal" class="btn-principal">▶ Iniciar turno</button>
@@ -807,16 +812,19 @@
             </div>
             <label for="fonteTurno">Fonte de recebimento</label>
             <select id="fonteTurno"></select>
-            <p class="dica aviso-sem-fonte" hidden>Nenhuma fonte cadastrada. <a href="#/recebimentos" data-ir-fontes>Cadastrar fonte em Recebimentos</a></p>
+            <p class="dica aviso-sem-fonte" data-select="fonteTurno" hidden>Nenhuma fonte desta atividade. <a href="#/recebimentos" data-ir-fontes>Cadastrar fonte em Recebimentos</a></p>
+            <p id="dicaGanhosTurno" class="dica"></p>
+            <div id="calcTurno" class="calc-fonte" hidden></div>
             <button type="button" id="btnGanhosDoDia" class="btn-link">Usar os ganhos já registrados nesta data</button>
             <p id="mensagemTurno" class="aviso" role="status"></p>
             <button type="submit" class="btn-principal">Registrar turno</button>
           </form>
         </div>
 
-        <div class="jor-card">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg> Remuneração por turno</h3>
-          <p class="dica">Opcional. Com valores aqui, o ganho do turno é calculado: fixo + (entregas × valor por entrega). Mudanças valem só para os próximos turnos. Deixe 0 e 0 para lançar os ganhos à mão.</p>
+        <div class="jor-card so-entrega">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg> Tarifa global (turnos sem fonte)</h3>
+          <p class="dica">Opcional. Vale só para turnos de <strong>entrega sem fonte</strong>: fixo + (entregas × valor por entrega). Nunca é usada em plataformas (iFood, Uber...) nem em corridas. Mudanças valem só para os próximos turnos.</p>
+          <p id="avisoTarifaGlobal" class="dica aviso-tarifa" hidden>Dica: cadastre uma fonte própria de entrega em Recebimentos com a sua tarifa. Assim cada fonte tem a calculadora dela, com vários valores por turno.</p>
           <div class="linha-2">
             <div><label for="ganhoFixoTurno">Ganho fixo por turno (R$)</label><input type="number" id="ganhoFixoTurno" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 50,00"></div>
             <div><label for="valorEntregaTurno">Valor por entrega (R$)</label><input type="number" id="valorEntregaTurno" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 7,00"></div>
@@ -884,12 +892,28 @@
         <div class="jor-card rec-fontes">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-wallet"/></svg> Fontes de recebimento</h3>
           <form id="formFonte" novalidate>
+            <p class="rec-sub">Plataformas de entrega</p>
+            <div id="preEntregas" class="chips-fontes"></div>
+            <p class="rec-sub">Plataformas de corrida</p>
+            <div id="preCorridas" class="chips-fontes"></div>
+            <p class="dica">Plataformas registram a quantidade e o ganho real de cada turno, sem tarifa fixa.</p>
+            <p class="rec-sub">Fonte própria</p>
             <div class="linha-2">
-              <div><label for="fonteNome">Nome</label><input type="text" id="fonteNome" maxlength="40" placeholder="Ex.: iFood, Uber, Empresa X"></div>
-              <div><label for="fonteInicio">Começa a contar em</label><input type="date" id="fonteInicio"></div>
+              <div><label for="fonteNome">Nome</label><input type="text" id="fonteNome" maxlength="40" placeholder="Ex.: Restaurante do bairro, Empresa X"></div>
+              <div><label for="fonteAtividade">Atividade</label><select id="fonteAtividade"><option value="entrega">Entregas</option><option value="corrida">Corridas</option></select></div>
             </div>
-            <label class="check"><input type="checkbox" id="fontePadrao"> Usar como fonte padrão nos turnos</label>
-            <p class="dica">Fonte é quem paga você, não a categoria do ganho. Cada turno pode trocar a fonte padrão.</p>
+            <label for="fonteInicio">Começa a contar em</label><input type="date" id="fonteInicio">
+            <div id="blocoCalcFonte">
+              <label class="check"><input type="checkbox" id="fonteCalc"> Usar calculadora de tarifa fixa nesta fonte</label>
+              <div id="camposCalcFonte" class="calc-cadastro" hidden>
+                <label for="fonteFixo">Fixo por turno (R$, opcional)</label><input type="number" id="fonteFixo" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 0,00">
+                <p class="rec-sub">Valores por entrega</p>
+                <div id="fonteTarifas" class="calc-tarifas"><input type="number" class="fonte-tarifa" min="0" step="0.01" inputmode="decimal" placeholder="R$ por entrega" aria-label="Valor por entrega"></div>
+                <button type="button" id="btnMaisTarifa" class="btn-secundario">+ Outra tarifa</button>
+              </div>
+            </div>
+            <label class="check"><input type="checkbox" id="fontePadrao"> Usar como fonte padrão nos turnos desta atividade</label>
+            <p class="dica">Fonte é quem paga você, não a categoria do ganho. Cada turno pode trocar a fonte padrão. A padrão vale também para as plataformas que você tocar acima.</p>
             <p id="mensagemFonte" class="aviso" role="status"></p>
             <button type="submit" class="btn-secundario">Adicionar fonte</button>
           </form>
@@ -1311,6 +1335,18 @@
             <p>Sim. Use o formulário "Registrar turno" da Jornada, com a data, o horário e os ganhos.</p>
           </details>
           <details class="ajuda-item">
+            <summary>Entregas ou corridas: como a Jornada sabe?</summary>
+            <p>Pela sua profissão: motoboy registra entregas e motorista de aplicativo registra corridas. Motorista particular e "Outro" escolhem Entregas ou Corridas antes de iniciar o turno, e quem tem fontes das duas atividades também vê essa escolha. Durante o turno a atividade fica fixa. Os campos, as fontes e a categoria do ganho seguem a atividade escolhida.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como funciona a calculadora de tarifa?</summary>
+            <p>Ela aparece só nas fontes próprias de entrega que você cadastrou com valores por entrega. Informe quantas entregas fez em cada valor, por exemplo 10 a R$ 8 e 10 a R$ 10, e o total (R$ 180) e a quantidade são preenchidos. O total continua editável. Nas plataformas (iFood, Uber...) e nas corridas não há tarifa: registre o ganho real do turno.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>E a remuneração por turno que eu já tinha?</summary>
+            <p>Ela foi mantida como "Tarifa global" e vale só para turnos de entrega sem fonte. Para ter a tarifa por fonte, cadastre uma fonte própria de entrega em <a href="#/recebimentos">Recebimentos</a>.</p>
+          </details>
+          <details class="ajuda-item">
             <summary>Posso usar o app dirigindo?</summary>
             <p>Não. Use o Movix com o veículo parado. Nunca mexa no app enquanto estiver dirigindo ou pilotando.</p>
           </details>
@@ -1365,6 +1401,10 @@
           <details class="ajuda-item">
             <summary>O que é a fonte de recebimento?</summary>
             <p>É quem paga você, como iFood, Uber ou uma empresa. Não é a categoria do ganho. A fonte padrão vem escolhida em cada turno, e você pode trocar. Só os ganhos e pagamentos a partir da data de início da fonte entram no saldo dela.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como cadastro iFood, Zé Delivery, 99, Uber...?</summary>
+            <p>Em Fontes de recebimento, toque na plataforma: iFood, Zé Delivery, 99Food e Uber Eats (entregas) ou 99, Uber e Táxi (corridas). Ela não é duplicada se você tocar de novo. Para uma empresa ou cliente seu, use "Fonte própria", escolha a atividade e, se for entrega com valor fixo, ligue a calculadora. Cada atividade tem a sua fonte padrão. Uma fonte cadastrada antes desta versão pode ser classificada no próprio cartão.</p>
           </details>
         </div>
         <div class="jor-card ajuda-topico" id="ajudaPlanos">
@@ -1492,7 +1532,9 @@
     </div>
     <label for="fonteResumo">Fonte de recebimento</label>
     <select id="fonteResumo"></select>
-    <p class="dica aviso-sem-fonte" hidden>Nenhuma fonte cadastrada. <a href="#/recebimentos" data-ir-fontes>Cadastrar fonte em Recebimentos</a></p>
+    <p class="dica aviso-sem-fonte" data-select="fonteResumo" hidden>Nenhuma fonte desta atividade. <a href="#/recebimentos" data-ir-fontes>Cadastrar fonte em Recebimentos</a></p>
+    <p id="dicaGanhosResumo" class="dica"></p>
+    <div id="calcResumo" class="calc-fonte" hidden></div>
     <button type="button" id="btnResumoGanhosDia" class="btn-link">Usar os ganhos já registrados nesta data</button>
     <p id="msgResumo" class="aviso" role="status"></p>
     <button type="button" id="btnResumoLancar" class="btn-principal">Registrar e lançar ganhos</button>
