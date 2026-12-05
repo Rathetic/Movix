@@ -869,6 +869,44 @@
     }
 
     /* ---------- Plano de restauração ---------- */
+    /* Hodômetro na restauração: o km nunca diminui automaticamente e veículos que só existem no estado atual são mantidos.
+       Candidatos por veículo: kmAtual (atual e snapshot), kmFinal dos abastecimentos e km das manutenções (atuais e do snapshot);
+       só números finitos >= 0, senão 0. A mescla acontece NO PLANO, antes dos hashes esperados: o payload do snapshot não muda. */
+    const CHAVE_VEICULOS = PREFIXO + "veiculos", CHAVE_COMBUSTIVEL = PREFIXO + "combustivel", CHAVE_MANUTENCOES = PREFIXO + "manutencoes";
+    function listaDeTexto(texto) {
+      if (texto === null || texto === undefined) return [];
+      try { const v = JSON.parse(texto); return Array.isArray(v) ? v : null; } catch (e) { return null; }
+    }
+    function mesclarVeiculosNoPlano(textoSnap, textoAtual, registros) {     // registros: textos das listas de abastecimentos/manutenções
+      if (textoSnap === null && textoAtual === null) return null;
+      const snapV = listaDeTexto(textoSnap), atualV = listaDeTexto(textoAtual);
+      if (!snapV || !atualV) return null;                                    // ilegível: segue a regra original da chave
+      const kmOk = (v) => (typeof v === "number" && isFinite(v) && v >= 0 ? v : null);
+      const maiores = {};
+      const considerar = (id, valor) => { const km = kmOk(valor); if (typeof id === "string" && km !== null && !(maiores[id] >= km)) maiores[id] = km; };
+      snapV.concat(atualV).forEach((v) => { if (v && typeof v === "object") considerar(v.id, v.kmAtual); });
+      const regs = [];
+      registros.forEach((r) => { const l = listaDeTexto(r.texto); (l || []).forEach((x) => { if (x && typeof x === "object") { regs.push(x); considerar(x.veiculoId, r.campo === "kmFinal" ? x.kmFinal : x.km); } }); });
+      const avisosM = [];
+      let mudou = false;
+      const ajustar = (v) => {
+        if (!v || typeof v !== "object" || typeof v.id !== "string") return v;
+        const km = Object.prototype.hasOwnProperty.call(maiores, v.id) ? maiores[v.id] : 0;
+        if (v.kmAtual === km) return v;
+        mudou = true; avisosM.push("km_preservado:" + v.id + ":" + (kmOk(v.kmAtual) === null ? "invalido" : v.kmAtual) + "->" + km);
+        return Object.assign({}, v, { kmAtual: km });
+      };
+      const resultado = snapV.map(ajustar);
+      const ids = new Set(snapV.filter((v) => v && typeof v.id === "string").map((v) => v.id));
+      const padraoVazio = (v) => v.apelido === "Minha moto" && !v.marca && !v.modelo && !v.placa && !(kmOk(v.kmAtual) > 0) && !regs.some((x) => x.veiculoId === v.id);
+      atualV.forEach((v) => {
+        if (!v || typeof v !== "object" || typeof v.id !== "string" || ids.has(v.id)) return;
+        if (ids.size && padraoVazio(v)) return;                              // veículo padrão automático e nunca usado
+        mudou = true; avisosM.push("veiculo_mantido:" + v.id);
+        resultado.push(ajustar(v));
+      });
+      return { texto: mudou || textoSnap === null ? JSON.stringify(resultado) : textoSnap, avisos: avisosM };
+    }
     function contarItem(chave, texto) { const it = CATALOGO_POR_CHAVE[chave]; if (!it || texto === null) return null; const r = avaliarItem(it, texto); return r.n !== undefined ? r.n : (r.estado === "presente_legivel" ? 1 : -1); }
     async function montarPlano(db, id, opcoes) {
       opcoes = opcoes || {};
@@ -903,6 +941,17 @@
           const s = vs(k), a = va(k);
           comparativo[k] = { atual: contarItem(k, a), snapshot: contarItem(k, s) };
           let acao, motivoConflito = null;
+          if (k === CHAVE_VEICULOS) {                                             // hodômetro: mescla antes dos hashes esperados
+            const m = mesclarVeiculosNoPlano(s, a, [{ texto: vs(CHAVE_COMBUSTIVEL), campo: "kmFinal" }, { texto: va(CHAVE_COMBUSTIVEL), campo: "kmFinal" },
+              { texto: vs(CHAVE_MANUTENCOES), campo: "km" }, { texto: va(CHAVE_MANUTENCOES), campo: "km" }]);
+            if (m) {
+              m.avisos.forEach((x) => avisos.push(x));
+              acao = m.texto === a ? "manter" : "gravar";
+              comparativo[k].aplicado = contarItem(k, m.texto);                  // contagem esperada após a mescla (validação final)
+              itens.push({ chave: k, grupo: g, acao, valor: acao === "gravar" ? m.texto : undefined });
+              return;
+            }
+          }
           if (g === "turno_encerrado" || g === "turno_em_andamento") {            // ausência no snapshot nunca remove o estado atual
             if (s === null) { acao = "manter"; if (a !== null) avisos.push("preservado_sem_equivalente_no_snapshot:" + k); }
             else if (s === a) acao = "manter";
@@ -1002,7 +1051,8 @@
             if (it.acao !== "gravar") continue;
             if ((await sha256(capC.dados[it.chave])) !== esperado[it.chave]) { erroValidar = "hash:" + it.chave; break; }
             const c = plano.comparativo && plano.comparativo[it.chave];
-            if (c && c.snapshot !== null && inv.contagens[it.chave] !== undefined && inv.contagens[it.chave] !== c.snapshot) { erroValidar = "contagem:" + it.chave; break; }
+            const nEsperado = c ? (c.aplicado !== undefined ? c.aplicado : c.snapshot) : null;   // veiculos: contagem após a mescla
+            if (c && nEsperado !== null && inv.contagens[it.chave] !== undefined && inv.contagens[it.chave] !== nEsperado) { erroValidar = "contagem:" + it.chave; break; }
           }
         }
       }

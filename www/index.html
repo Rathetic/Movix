@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=17">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script src="capacitor.js"></script>
@@ -63,6 +63,8 @@
     <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
     <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
     <symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></symbol>
+    <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
     <symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
     <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
@@ -76,6 +78,9 @@
     <symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
     <symbol id="i-log-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+    <symbol id="i-crown" viewBox="0 0 24 24"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/></symbol>
+    <symbol id="i-circle-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
   </svg>
   <!-- LOBBY: tela inicial para quem não está logado (conteúdo ilustrativo, sem dados reais) -->
   <div id="lobby" class="lobby">
@@ -121,10 +126,13 @@
       <p class="menu-titulo" aria-hidden="true">Principal</p>
       <a href="#/inicio" data-rota="inicio"><svg class="icone" aria-hidden="true"><use href="#i-house"/></svg><span class="rotulo">Início</span></a>
       <a href="#/jornada" data-rota="jornada"><svg class="icone" aria-hidden="true"><use href="#i-timer"/></svg><span class="rotulo">Jornada</span></a>
+      <a href="#/servicos" data-rota="servicos"><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg><span class="rotulo">Serviços</span></a>
+      <a href="#/clientes" data-rota="clientes"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg><span class="rotulo">Clientes</span></a>
     </div>
     <div class="menu-grupo" role="group" aria-label="Financeiro">
       <p class="menu-titulo" aria-hidden="true">Financeiro</p>
       <a href="#/financeiro" data-rota="financeiro"><svg class="icone" aria-hidden="true"><use href="#i-wallet"/></svg><span class="rotulo">Financeiro</span></a>
+      <a href="#/recebimentos" data-rota="recebimentos"><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg><span class="rotulo">Recebimentos</span></a>
       <a href="#/graficos" data-rota="graficos"><svg class="icone" aria-hidden="true"><use href="#i-chart-column"/></svg><span class="rotulo">Gráficos</span></a>
       <a href="#/cofrinho" data-rota="cofrinho"><svg class="icone" aria-hidden="true"><use href="#i-piggy-bank"/></svg><span class="rotulo">Cofrinho</span></a>
       <a href="#/recordes" data-rota="recordes"><svg class="icone" aria-hidden="true"><use href="#i-trophy"/></svg><span class="rotulo">Recordes</span></a>
@@ -132,13 +140,15 @@
     <div class="menu-grupo" role="group" aria-label="Ferramentas">
       <p class="menu-titulo" aria-hidden="true">Ferramentas</p>
       <a href="#/frete" data-rota="frete"><svg class="icone" aria-hidden="true"><use href="#i-route"/></svg><span class="rotulo">Frete</span></a>
-      <a href="#/combustivel" data-rota="combustivel"><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg><span class="rotulo">Combustível</span></a>
       <a href="#/garagem" data-rota="garagem"><svg class="icone" aria-hidden="true"><use href="#i-car"/></svg><span class="rotulo">Garagem</span></a>
     </div>
     <div class="menu-grupo" role="group" aria-label="Sistema">
       <p class="menu-titulo" aria-hidden="true">Sistema</p>
+      <a href="#/planos" data-rota="planos"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg><span class="rotulo">Planos</span></a>
       <a href="#/conta" data-rota="conta"><svg class="icone" aria-hidden="true"><use href="#i-user"/></svg><span class="rotulo">Conta</span></a>
       <a href="#/backup" data-rota="backup"><svg class="icone" aria-hidden="true"><use href="#i-hard-drive"/></svg><span class="rotulo">Backup</span></a>
+      <a href="#/ajuda" data-rota="ajuda"><svg class="icone" aria-hidden="true"><use href="#i-circle-help"/></svg><span class="rotulo">Ajuda e suporte</span></a>
+      <a href="#/sobre" data-rota="sobre"><svg class="icone" aria-hidden="true"><use href="#i-info"/></svg><span class="rotulo">Sobre o Movix</span></a>
     </div>
     <button type="button" id="btnMenuRecolher" class="menu-recolher" aria-expanded="true" aria-label="Recolher menu"><svg class="icone" aria-hidden="true"><use href="#i-panel-left"/></svg><span class="rotulo">Recolher menu</span></button>
   </nav>
@@ -147,6 +157,7 @@
     <a href="#/inicio" data-rota="inicio"><svg class="icone" aria-hidden="true"><use href="#i-house"/></svg><span>Início</span></a>
     <a href="#/jornada" data-rota="jornada"><svg class="icone" aria-hidden="true"><use href="#i-timer"/></svg><span>Jornada</span></a>
     <a href="#/frete" data-rota="frete"><svg class="icone" aria-hidden="true"><use href="#i-route"/></svg><span>Frete</span></a>
+    <a href="#/servicos" data-rota="servicos"><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg><span>Serviços</span></a>
     <a href="#/financeiro" data-rota="financeiro"><svg class="icone" aria-hidden="true"><use href="#i-wallet"/></svg><span>Financeiro</span></a>
     <button type="button" id="btnMais" aria-haspopup="dialog" aria-expanded="false" aria-controls="menuMais"><svg class="icone" aria-hidden="true"><use href="#i-ellipsis"/></svg><span>Mais</span></button>
   </nav>
@@ -154,13 +165,17 @@
   <div class="menu-mais" id="menuMais" role="dialog" aria-modal="true" aria-label="Mais opções" hidden>
     <div class="mais-puxador" aria-hidden="true"></div>
     <div class="mais-grade">
+      <a href="#/clientes" data-rota="clientes"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg><span>Clientes</span></a>
+      <a href="#/recebimentos" data-rota="recebimentos"><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg><span>Recebimentos</span></a>
       <a href="#/graficos" data-rota="graficos"><svg class="icone" aria-hidden="true"><use href="#i-chart-column"/></svg><span>Gráficos</span></a>
-      <a href="#/combustivel" data-rota="combustivel"><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg><span>Combustível</span></a>
       <a href="#/garagem" data-rota="garagem"><svg class="icone" aria-hidden="true"><use href="#i-car"/></svg><span>Garagem</span></a>
       <a href="#/cofrinho" data-rota="cofrinho"><svg class="icone" aria-hidden="true"><use href="#i-piggy-bank"/></svg><span>Cofrinho</span></a>
       <a href="#/recordes" data-rota="recordes"><svg class="icone" aria-hidden="true"><use href="#i-trophy"/></svg><span>Recordes</span></a>
+      <a href="#/planos" data-rota="planos"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg><span>Planos</span></a>
       <a href="#/conta" data-rota="conta"><svg class="icone" aria-hidden="true"><use href="#i-user"/></svg><span>Conta</span></a>
       <a href="#/backup" data-rota="backup"><svg class="icone" aria-hidden="true"><use href="#i-hard-drive"/></svg><span>Backup</span></a>
+      <a href="#/ajuda" data-rota="ajuda"><svg class="icone" aria-hidden="true"><use href="#i-circle-help"/></svg><span>Ajuda</span></a>
+      <a href="#/sobre" data-rota="sobre"><svg class="icone" aria-hidden="true"><use href="#i-info"/></svg><span>Sobre</span></a>
     </div>
   </div>
 
@@ -186,15 +201,18 @@
         <strong id="totalGanhos">R$ 0,00</strong>
       </article>
       <article class="card card-despesa">
-        <h2>Total de despesas</h2>
+        <h2>Despesas do trabalho</h2>
         <strong id="totalDespesas">R$ 0,00</strong>
       </article>
     </section>
+    <p data-pagina="inicio" id="resumoPessoal" class="dica resumo-pessoal" role="status" hidden></p>
+    <p data-pagina="inicio" id="dicaPerfil" class="dica dica-perfil" hidden>Personalize o MOVIX para a sua profissão: <a href="#/conta">escolher meu perfil</a>.</p>
 
     <section data-pagina="inicio" class="painel" id="sec-alertas">
       <h2><svg class="icone" aria-hidden="true"><use href="#i-bell"/></svg> Central de alertas</h2>
       <ul id="listaAlertas" class="historico"></ul>
     </section>
+
 
     <section data-pagina="inicio" class="painel" id="sec-hoje">
       <h2><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Resumo de hoje</h2>
@@ -247,6 +265,7 @@
               </div>
             </div>
 
+            <p class="dica">Combustível, manutenção e outras despesas do veículo são registrados na <a href="#/garagem">Garagem</a> e entram aqui automaticamente.</p>
             <p id="mensagemErro" class="erro" role="alert"></p>
             <button type="submit" class="btn-principal">Registrar</button>
           </form>
@@ -292,7 +311,14 @@
       <div id="blocoDesempenho" class="periodo"></div>
     </section>
 
+    <!-- MOVIX 2.0, etapa 8: primeiro recurso Premium (indicadores de rentabilidade). Free vê o que o recurso mostra, sem números. -->
+    <section data-pagina="inicio" class="painel ind-painel">
+      <h2><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Indicadores de rentabilidade <span class="selo-premium">Premium</span></h2>
+      <div id="blocoIndicadores" class="periodo"></div>
+    </section>
+
     <!-- GRÁFICOS (etapa 6: redesign visual; ids, filtros e canvas preservados) -->
+
     <section data-pagina="graficos" class="graficos" id="sec-graficos">
 
       <header class="jor-cabecalho">
@@ -339,44 +365,6 @@
           <div id="graficoCategorias" hidden></div>
         </div>
         <p id="legendaGrafico" class="dica graf-legenda"><span class="graf-chip graf-chip-g">Ganhos</span><span class="graf-chip graf-chip-d">Despesas</span><span class="graf-dica-toque">Toque ou passe o mouse nas barras para ver os valores.</span></p>
-      </div>
-    </section>
-
-    <!-- COMBUSTÍVEL (etapa 7: redesign visual; ids, campos e botões preservados) -->
-    <section data-pagina="combustivel" class="comb" id="sec-combustivel">
-
-      <header class="jor-cabecalho">
-        <div class="jor-titulo-bloco">
-          <h2><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg> Combustível</h2>
-          <p class="jor-sub">Calcule o custo de combustível de um trajeto e registre seus abastecimentos.</p>
-        </div>
-      </header>
-
-      <form id="formCombustivel" class="comb-grade" novalidate>
-        <div class="jor-card comb-dados">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-route"/></svg> Trajeto</h3>
-          <div class="linha-4">
-            <div><label for="kmInicial">Km inicial</label><input type="number" id="kmInicial" min="0" step="0.1" inputmode="decimal"></div>
-            <div><label for="kmFinal">Km final</label><input type="number" id="kmFinal" min="0" step="0.1" inputmode="decimal"></div>
-            <div><label for="consumo">Consumo (km/L)</label><input type="number" id="consumo" min="0.1" step="0.1" inputmode="decimal"></div>
-            <div><label for="precoLitro">Preço do litro (R$)</label><input type="number" id="precoLitro" min="0.01" step="0.01" inputmode="decimal"></div>
-          </div>
-          <label for="dataCombustivel">Data</label>
-          <input type="date" id="dataCombustivel">
-        </div>
-
-        <div class="jor-card comb-calculo">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Cálculo do trajeto</h3>
-          <div id="resultadoCombustivel" class="periodo resultado"></div>
-          <label class="check"><input type="checkbox" id="lancarCombustivel" checked> Lançar automaticamente nas despesas (desmarque se for lançar à mão)</label>
-          <p id="mensagemCombustivel" class="aviso" role="status"></p>
-          <button type="submit" class="btn-principal">Salvar cálculo</button>
-        </div>
-      </form>
-
-      <div class="jor-card comb-historico">
-        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Histórico de abastecimentos</h3>
-        <ul id="listaCombustivel" class="historico"></ul>
       </div>
     </section>
 
@@ -440,77 +428,334 @@
       </form>
     </section>
 
-    <!-- GARAGEM (etapa 8: redesign visual; ids, formulários e botões preservados) -->
+
+    <!-- SERVIÇOS (MOVIX 2.0, etapa 4): catálogo do profissional e atendimentos. Cada atendimento com valor gera UM ganho
+         "Serviço prestado" no Financeiro (origem servico); excluir o atendimento exclui esse ganho. Módulo do perfil profissional. -->
+    <section data-pagina="servicos" class="servicos" id="sec-servicos">
+
+      <header class="jor-cabecalho">
+        <div class="jor-titulo-bloco">
+          <h2><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg> Serviços</h2>
+          <p class="jor-sub">Registre cada atendimento em poucos toques. O valor cobrado entra no Financeiro como ganho.</p>
+        </div>
+      </header>
+
+      <div class="serv-grade">
+        <div class="jor-card serv-atendimento">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar atendimento</h3>
+          <form id="formAtendimento" novalidate>
+            <label for="atendServico">Serviço</label>
+            <select id="atendServico"></select>
+            <div id="blocoAtendNome" hidden>
+              <label for="atendNome">Nome do serviço</label>
+              <input type="text" id="atendNome" maxlength="60" placeholder="Ex.: Corte infantil">
+            </div>
+            <div data-modulo="clientes">
+              <label for="atendCliente">Cliente (opcional)</label>
+              <select id="atendCliente"></select>
+              <div data-modulo="fidelidade" id="blocoBrinde" hidden>
+                <label class="check"><input type="checkbox" id="atendBrinde"> Usar brinde de fidelidade: <span id="textoBrinde"></span></label>
+              </div>
+            </div>
+            <div class="linha-2">
+              <div><label for="atendPreco">Preço de tabela (R$)</label><input type="number" id="atendPreco" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+              <div><label for="atendDesconto">Desconto (R$)</label><input type="number" id="atendDesconto" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+            </div>
+            <div class="linha-2">
+              <div><label for="atendValor">Valor cobrado (R$)</label><input type="number" id="atendValor" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+              <div><label for="atendData">Data</label><input type="date" id="atendData"></div>
+            </div>
+            <label for="atendObs">Observação (opcional)</label>
+            <input type="text" id="atendObs" maxlength="120" placeholder="Ex.: cliente novo, pagou no Pix">
+            <label class="check"><input type="checkbox" id="atendRecebido" checked> Já recebi este valor</label>
+            <p class="dica">O preço de tabela é só uma sugestão: o valor cobrado pode ser outro. Valor zero (cortesia) não lança ganho. Desmarque "Já recebi" se o cliente vai pagar depois: o ganho entra no Financeiro do mesmo jeito e fica em Recebimentos até você marcar como recebido.</p>
+            <p id="mensagemAtendimento" class="aviso" role="status"></p>
+            <button type="submit" class="btn-principal">Registrar atendimento</button>
+          </form>
+        </div>
+
+        <div class="jor-card serv-resumo">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Resumo</h3>
+          <div id="resumoServicos"></div>
+        </div>
+
+        <div class="jor-card serv-lista">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Atendimentos</h3>
+          <ul id="listaAtendimentos" class="historico"></ul>
+        </div>
+
+        <div class="jor-card serv-catalogo">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Meus serviços</h3>
+          <form id="formServico" class="serv-novo" novalidate>
+            <div class="linha-2">
+              <div><label for="servicoNome">Nome</label><input type="text" id="servicoNome" maxlength="60" placeholder="Ex.: Corte masculino"></div>
+              <div><label for="servicoPreco">Preço sugerido (R$)</label><input type="number" id="servicoPreco" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+            </div>
+            <label for="servicoDescricao">Descrição (opcional)</label>
+            <input type="text" id="servicoDescricao" maxlength="120" placeholder="Ex.: inclui lavagem">
+            <p id="mensagemServico" class="aviso" role="status"></p>
+            <button type="submit" class="btn-secundario">Adicionar serviço</button>
+          </form>
+          <ul id="listaServicos" class="historico"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- CLIENTES (MOVIX 2.0, etapa 6): cadastro simples e histórico de atendimentos por cliente. Dados de terceiros que o
+         usuário guarda para o próprio trabalho: ficam neste aparelho e no backup. Módulo do perfil profissional. -->
+    <section data-pagina="clientes" class="clientes" id="sec-clientes">
+
+      <header class="jor-cabecalho">
+        <div class="jor-titulo-bloco">
+          <h2><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg> Clientes</h2>
+          <p class="jor-sub">Quem você atende, quanto cada um já gastou e quem não aparece há tempo.</p>
+        </div>
+      </header>
+
+      <div class="serv-grade">
+        <div class="jor-card cli-novo">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Novo cliente</h3>
+          <form id="formCliente" novalidate>
+            <label for="clienteNome">Nome</label>
+            <input type="text" id="clienteNome" maxlength="60" placeholder="Ex.: Ana Souza">
+            <label for="clienteTelefone">Telefone (opcional)</label>
+            <input type="tel" id="clienteTelefone" maxlength="20" inputmode="tel" placeholder="(11) 98888-7777">
+            <label for="clienteObs">Observação (opcional)</label>
+            <input type="text" id="clienteObs" maxlength="120" placeholder="Ex.: prefere máquina 2">
+            <p class="dica">Guarde só o necessário. Os clientes ficam neste aparelho e no seu backup.</p>
+            <p id="mensagemCliente" class="aviso" role="status"></p>
+            <button type="submit" class="btn-principal">Adicionar cliente</button>
+          </form>
+        </div>
+
+        <div class="jor-card cli-resumo">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Resumo</h3>
+          <div id="resumoClientes"></div>
+        </div>
+
+        <div class="jor-card cli-lista">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg> Meus clientes</h3>
+          <label for="buscaCliente">Buscar</label>
+          <input type="search" id="buscaCliente" maxlength="60" placeholder="Nome ou telefone">
+          <ul id="listaClientes" class="historico"></ul>
+        </div>
+
+        <div class="jor-card cli-fidelidade" data-modulo="fidelidade">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Programa de fidelidade</h3>
+          <form id="formFidelidade" novalidate>
+            <div class="linha-2">
+              <div><label for="fidMeta">Brinde a cada (atendimentos)</label><input type="number" id="fidMeta" min="2" max="50" step="1" inputmode="numeric"></div>
+              <div><label for="fidRecompensa">Brinde</label><input type="text" id="fidRecompensa" maxlength="60" placeholder="Ex.: 1 corte grátis"></div>
+            </div>
+            <p class="dica">Cada atendimento pago de um cliente vale um selo. Ao completar, o brinde aparece no registro do atendimento. O brinde não lança nada no Financeiro.</p>
+            <p id="mensagemFidelidade" class="aviso" role="status"></p>
+            <button type="submit" class="btn-principal">Salvar programa</button>
+          </form>
+        </div>
+
+        <div class="jor-card cli-historico" id="blocoHistoricoCliente" hidden>
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> <span id="tituloHistoricoCliente">Histórico</span></h3>
+          <div id="infoCliente"></div>
+          <ul id="listaHistoricoCliente" class="historico"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- GARAGEM (etapa 8; reorganizada em 04/12/2026): módulo central dos veículos, em quatro áreas.
+         Visão geral (#/garagem), Combustível (#/garagem/combustivel), Manutenção (#/garagem/manutencao) e Histórico (#/garagem/historico).
+         O Combustível deixou de ser página própria e veio para cá com os MESMOS ids, formulário (que é a calculadora) e lista.
+         O nav.js mostra a área escolhida (data-area); sem o nav.js, todas aparecem uma abaixo da outra. -->
     <section data-pagina="garagem" class="gar" id="sec-manutencao">
 
       <header class="jor-cabecalho">
         <div class="jor-titulo-bloco">
           <h2><svg class="icone" aria-hidden="true"><use href="#i-car"/></svg> Garagem</h2>
-          <p class="jor-sub">Seu veículo, lembretes de manutenção e histórico de serviços.</p>
+          <p class="jor-sub">Seu veículo, combustível, manutenções e o histórico de cada veículo.</p>
         </div>
       </header>
 
-      <div class="gar-topo">
-        <div class="jor-card gar-veiculo">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-car"/></svg> Veículo</h3>
-          <label for="veiculoAtivo">Veículo selecionado</label>
-          <select id="veiculoAtivo"></select>
-          <div id="resumoVeiculo" class="periodo resultado"></div>
-          <p id="kmAtual" class="dica"></p>
-          <details class="novo-veiculo">
-            <summary><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Cadastrar novo veículo</summary>
-            <form id="formVeiculo" novalidate>
-              <div class="linha-2">
-                <div><label for="tipoVeic">Tipo</label><select id="tipoVeic"><option>Motocicleta</option><option>Carro</option><option>Caminhão</option><option>Outro</option></select></div>
-                <div><label for="apelidoVeic">Apelido</label><input type="text" id="apelidoVeic" maxlength="30" placeholder="Ex.: Fazer 250"></div>
-              </div>
-              <div class="linha-2">
-                <div><label for="marcaVeic">Marca</label><input type="text" id="marcaVeic" maxlength="30"></div>
-                <div><label for="modeloVeic">Modelo</label><input type="text" id="modeloVeic" maxlength="30"></div>
-              </div>
-              <div class="linha">
-                <div><label for="anoVeic">Ano</label><input type="number" id="anoVeic" min="1950" step="1" inputmode="numeric"></div>
-                <div><label for="placaVeic">Placa (opcional)</label><input type="text" id="placaVeic" maxlength="8"></div>
-                <div><label for="kmVeic">Km atual</label><input type="number" id="kmVeic" min="0" step="1" inputmode="numeric"></div>
-              </div>
-              <button type="submit" class="btn-secundario btn-largo-topo">Salvar veículo</button>
+      <p id="garVeiculoAtual" class="gar-ativo"></p>
+
+      <nav class="abas gar-abas" id="abasGaragem" aria-label="Áreas da Garagem">
+        <a class="aba" href="#/garagem" data-aba-area="garagem/visao"><svg class="icone" aria-hidden="true"><use href="#i-car"/></svg> Visão geral</a>
+        <a class="aba" href="#/garagem/combustivel" data-aba-area="garagem/combustivel"><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg> Combustível</a>
+        <a class="aba" href="#/garagem/manutencao" data-aba-area="garagem/manutencao"><svg class="icone" aria-hidden="true"><use href="#i-wrench"/></svg> Manutenção</a>
+        <a class="aba" href="#/garagem/historico" data-aba-area="garagem/historico"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Histórico</a>
+      </nav>
+
+      <!-- Visão geral: veículo ativo, km, resumo e atalhos -->
+      <div class="gar-area" data-area="garagem/visao" id="garAreaVisao">
+        <div class="gar-topo">
+          <div class="jor-card gar-veiculo">
+            <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-car"/></svg> Veículo</h3>
+            <form id="formEscolhaVeiculo" class="escolha-veiculo" hidden novalidate>
+              <p id="textoEscolhaVeiculo" class="dica"></p>
+              <label for="escolhaVeiculoFree">Veículo que fica ativo</label>
+              <div class="hodometro-linha"><select id="escolhaVeiculoFree"></select><button type="submit" id="btnEscolherVeiculo" class="btn-principal">Escolher</button></div>
+              <p class="dica"><a href="#/planos">Conheça o Premium</a> para usar todos os seus veículos.</p>
+              <p id="mensagemEscolhaVeiculo" class="aviso" role="status"></p>
             </form>
-            <p id="mensagemVeiculo" class="aviso" role="status"></p>
-          </details>
-          <button type="button" id="btnExcluirVeiculo" class="btn-link">Excluir o veículo selecionado</button>
+            <label for="veiculoAtivo">Veículo selecionado</label>
+            <select id="veiculoAtivo"></select>
+            <div id="resumoVeiculo" class="periodo resultado"></div>
+            <p id="kmAtual" class="dica"></p>
+            <form id="formHodometro" class="hodometro" novalidate>
+              <label for="kmHodometro">Atualizar hodômetro (km)</label>
+              <div class="hodometro-linha"><input type="number" id="kmHodometro" min="0" step="0.1" inputmode="decimal"><button type="submit" class="btn-principal">Atualizar</button></div>
+              <p class="dica">Não aceita valor menor que o maior já registrado para este veículo.</p>
+              <p id="hodometroMsg" class="aviso" role="status"></p>
+            </form>
+            <details class="novo-veiculo">
+              <summary><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Cadastrar novo veículo</summary>
+              <form id="formVeiculo" novalidate>
+                <div class="linha-2">
+                  <div><label for="tipoVeic">Tipo</label><select id="tipoVeic"><option>Motocicleta</option><option>Carro</option><option>Caminhão</option><option>Outro</option></select></div>
+                  <div><label for="apelidoVeic">Apelido</label><input type="text" id="apelidoVeic" maxlength="30" placeholder="Ex.: Fazer 250"></div>
+                </div>
+                <div class="linha-2">
+                  <div><label for="marcaVeic">Marca</label><select id="marcaSel" hidden></select><input type="text" id="marcaVeic" maxlength="30"></div>
+                  <div><label for="modeloVeic">Modelo</label><select id="modeloSel" hidden></select><input type="text" id="modeloVeic" maxlength="30"></div>
+                </div>
+                <div class="linha">
+                  <div><label for="anoVeic">Ano</label><select id="anoSel" hidden></select><input type="number" id="anoVeic" min="1950" step="1" inputmode="numeric"></div>
+                  <div><label for="placaVeic">Placa (opcional)</label><input type="text" id="placaVeic" maxlength="8"></div>
+                  <div><label for="kmVeic">Km atual</label><input type="number" id="kmVeic" min="0" step="1" inputmode="numeric"></div>
+                </div>
+                <button type="submit" class="btn-secundario btn-largo-topo">Salvar veículo</button>
+              </form>
+              <p id="mensagemVeiculo" class="aviso" role="status"></p>
+            </details>
+            <button type="button" id="btnExcluirVeiculo" class="btn-link">Excluir o veículo selecionado</button>
+          </div>
+
+          <div class="jor-card gar-resumo">
+            <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Resumo do veículo</h3>
+            <div id="resumoGaragem" class="gar-numeros"></div>
+            <div class="gar-atalhos">
+              <a class="btn-principal" href="#/garagem/combustivel"><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg> Calcular e registrar abastecimento</a>
+              <a class="btn-secundario" href="#/garagem/manutencao"><svg class="icone" aria-hidden="true"><use href="#i-wrench"/></svg> Registrar manutenção</a>
+              <a class="btn-secundario" href="#/garagem/historico"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Ver histórico do veículo</a>
+            </div>
+          </div>
         </div>
 
+        <div class="jor-card gar-outras">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Outras despesas do veículo</h3>
+          <form id="formDespesaVeiculo" novalidate>
+            <div class="linha">
+              <div><label for="despVeicCategoria">Categoria</label><select id="despVeicCategoria"></select></div>
+              <div><label for="despVeicValor">Valor (R$)</label><input type="number" id="despVeicValor" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+              <div><label for="despVeicData">Data</label><input type="date" id="despVeicData"></div>
+            </div>
+            <label for="despVeicDescricao">Descrição (opcional)</label>
+            <input type="text" id="despVeicDescricao" maxlength="60" placeholder="Ex.: Pedágio da rodovia">
+            <p class="dica">Aluguel, pedágio, documentação/IPVA e multas. A despesa entra no Financeiro.</p>
+            <p id="mensagemDespesaVeiculo" class="aviso" role="status"></p>
+            <button type="submit" class="btn-principal">Registrar despesa</button>
+          </form>
+          <ul id="listaDespesasVeiculo" class="historico"></ul>
+        </div>
+      </div>
+
+      <!-- Combustível (antiga página própria): calculadora, registro e histórico de abastecimentos do veículo selecionado.
+           Mantém id="sec-combustivel" (endereços antigos) e class="comb" (estilos da etapa 7). -->
+      <div class="gar-area comb" data-pagina="garagem" data-area="garagem/combustivel" id="sec-combustivel">
+        <p class="dica gar-intro">Calcule o custo de combustível de um trajeto e registre seus abastecimentos. O registro vale para o veículo selecionado e, se marcado, entra nas despesas.</p>
+
+        <div class="jor-card comb-resumo">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg> Resumo do combustível</h3>
+          <div id="resumoCombustivel" class="gar-numeros"></div>
+        </div>
+
+        <form id="formCombustivel" class="comb-grade" novalidate>
+          <div class="jor-card comb-dados">
+            <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-route"/></svg> Trajeto</h3>
+            <div class="linha-4">
+              <div><label for="kmInicial">Km inicial</label><input type="number" id="kmInicial" min="0" step="0.1" inputmode="decimal"></div>
+              <div><label for="kmFinal">Km final</label><input type="number" id="kmFinal" min="0" step="0.1" inputmode="decimal"></div>
+              <div><label for="consumo">Consumo (km/L)</label><input type="number" id="consumo" min="0.1" step="0.1" inputmode="decimal"></div>
+              <div><label for="precoLitro">Preço do litro (R$)</label><input type="number" id="precoLitro" min="0.01" step="0.01" inputmode="decimal"></div>
+            </div>
+            <label for="dataCombustivel">Data</label>
+            <input type="date" id="dataCombustivel">
+          </div>
+
+          <div class="jor-card comb-calculo">
+            <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Cálculo do trajeto</h3>
+            <div id="resultadoCombustivel" class="periodo resultado"></div>
+            <label class="check"><input type="checkbox" id="lancarCombustivel" checked> Lançar automaticamente nas despesas (desmarque para guardar só o cálculo)</label>
+            <p id="mensagemCombustivel" class="aviso" role="status"></p>
+            <button type="submit" class="btn-principal">Salvar cálculo</button>
+          </div>
+        </form>
+
+        <div class="jor-card comb-abastecimento">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg> Registrar abastecimento</h3>
+          <form id="formAbastecimento" novalidate>
+            <p class="dica">Para o veículo selecionado. Informe o KM do hodômetro, os litros e o valor pago: o preço por litro é calculado e a despesa entra no Financeiro. A estimativa de consumo considera abastecimentos completos (método tanque cheio).</p>
+            <div class="linha">
+              <div><label for="kmCombDespesa">KM atual do veículo</label><input type="number" id="kmCombDespesa" min="0.1" step="0.1" inputmode="decimal" placeholder="Ex.: 37450"></div>
+              <div><label for="litrosCombDespesa">Litros abastecidos</label><input type="number" id="litrosCombDespesa" min="0.01" step="0.01" inputmode="decimal" placeholder="Ex.: 8,5"></div>
+              <div><label for="valorAbastecimento">Valor pago (R$)</label><input type="number" id="valorAbastecimento" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+            </div>
+            <div class="linha-2">
+              <div><label for="kmInicialCombDespesa">KM inicial de referência (primeiro registro)</label><input type="number" id="kmInicialCombDespesa" min="0" step="0.1" inputmode="decimal" placeholder="KM anterior do hodômetro"></div>
+              <div><label for="dataAbastecimento">Data</label><input type="date" id="dataAbastecimento"></div>
+            </div>
+            <p id="mensagemAbastecimento" class="aviso" role="status"></p>
+            <button type="submit" class="btn-principal">Registrar abastecimento</button>
+          </form>
+        </div>
+
+        <div class="jor-card comb-historico">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Histórico de abastecimentos</h3>
+          <ul id="listaCombustivel" class="historico"></ul>
+        </div>
+      </div>
+
+      <!-- Manutenção: lembretes, registro (com despesa vinculada) e histórico de serviços do veículo selecionado -->
+      <div class="gar-area" data-area="garagem/manutencao" id="garAreaManutencao">
         <div class="jor-card gar-lembretes">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-bell"/></svg> Lembretes</h3>
           <ul id="listaLembretes" class="historico"></ul>
         </div>
+
+        <div class="jor-card gar-manut">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-wrench"/></svg> Registrar manutenção</h3>
+          <form id="formManutencao" novalidate>
+            <div class="linha-2">
+              <div><label for="tipoManut">Tipo</label><select id="tipoManut"></select></div>
+              <div><label for="descManut">Descrição (obrigatória em "Outra")</label><input type="text" id="descManut" maxlength="60" placeholder="Ex.: Troca de vela"></div>
+            </div>
+            <div class="linha">
+              <div><label for="valorManut">Valor (R$)</label><input type="number" id="valorManut" min="0" step="0.01" inputmode="decimal"></div>
+              <div><label for="dataManut">Data</label><input type="date" id="dataManut"></div>
+              <div><label for="kmManut">Km do veículo</label><input type="number" id="kmManut" min="0" step="1" inputmode="numeric"></div>
+            </div>
+            <div class="linha-2">
+              <div><label for="lembreteKm">Lembrar daqui a (km) – opcional</label><input type="number" id="lembreteKm" min="1" step="1" inputmode="numeric" placeholder="Ex.: 3000"></div>
+              <div><label for="lembreteData">Lembrar na data – opcional</label><input type="date" id="lembreteData"></div>
+            </div>
+            <p class="dica">Se houver valor, ele entra automaticamente nas despesas (categoria Manutenção veicular).</p>
+            <p id="mensagemManut" class="aviso" role="status"></p>
+            <button type="submit" class="btn-principal">Registrar manutenção</button>
+          </form>
+        </div>
+
+        <div class="jor-card gar-historico">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Histórico de manutenções</h3>
+          <ul id="listaManutencao" class="historico"></ul>
+        </div>
       </div>
 
-      <div class="jor-card gar-manut">
-        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-wrench"/></svg> Registrar manutenção</h3>
-        <form id="formManutencao" novalidate>
-          <div class="linha-2">
-            <div><label for="tipoManut">Tipo</label><select id="tipoManut"></select></div>
-            <div><label for="descManut">Descrição (obrigatória em "Outra")</label><input type="text" id="descManut" maxlength="60" placeholder="Ex.: Troca de vela"></div>
-          </div>
-          <div class="linha">
-            <div><label for="valorManut">Valor (R$)</label><input type="number" id="valorManut" min="0" step="0.01" inputmode="decimal"></div>
-            <div><label for="dataManut">Data</label><input type="date" id="dataManut"></div>
-            <div><label for="kmManut">Km do veículo</label><input type="number" id="kmManut" min="0" step="1" inputmode="numeric"></div>
-          </div>
-          <div class="linha-2">
-            <div><label for="lembreteKm">Lembrar daqui a (km) – opcional</label><input type="number" id="lembreteKm" min="1" step="1" inputmode="numeric" placeholder="Ex.: 3000"></div>
-            <div><label for="lembreteData">Lembrar na data – opcional</label><input type="date" id="lembreteData"></div>
-          </div>
-          <p class="dica">Se houver valor, ele entra automaticamente nas despesas (categoria Manutenção veicular).</p>
-          <p id="mensagemManut" class="aviso" role="status"></p>
-          <button type="submit" class="btn-principal">Registrar manutenção</button>
-        </form>
-      </div>
-
-      <div class="jor-card gar-historico">
-        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Histórico</h3>
-        <ul id="listaManutencao" class="historico"></ul>
+      <!-- Histórico: abastecimentos e manutenções do veículo selecionado, juntos e só leitura (nada é misturado entre veículos) -->
+      <div class="gar-area" data-area="garagem/historico" id="garAreaHistorico">
+        <div class="jor-card gar-hist-veiculo">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Histórico do veículo</h3>
+          <p class="dica">Abastecimentos e manutenções do veículo selecionado, do mais recente para o mais antigo. Para excluir um registro, use a lista da área Combustível ou Manutenção: a despesa vinculada sai junto.</p>
+          <div id="totaisHistoricoVeiculo" class="gar-numeros"></div>
+          <ul id="listaHistoricoVeiculo" class="historico"></ul>
+        </div>
       </div>
     </section>
 
@@ -530,6 +775,16 @@
         <strong id="cronometro">00:00:00</strong>
         <p id="estadoTurno" class="dica"></p>
         <p id="kmTurnoAoVivo" class="dica" hidden></p>
+        <div id="blocoAtividade" class="jor-atividade" role="group" aria-label="Atividade do turno" hidden>
+          <button type="button" data-atividade="entrega" aria-pressed="false">Entregas</button>
+          <button type="button" data-atividade="corrida" aria-pressed="false">Corridas</button>
+          <p id="notaAtividade" class="dica"></p>
+        </div>
+        <div class="jor-fonte-ao-vivo">
+          <label for="fonteAoVivo">Fonte de recebimento deste turno</label>
+          <select id="fonteAoVivo"></select>
+          <p class="dica aviso-sem-fonte" data-select="fonteAoVivo" hidden>Nenhuma fonte desta atividade. <a href="#/recebimentos" data-ir-fontes>Cadastrar fonte em Recebimentos</a></p>
+        </div>
         <div class="botoes-backup jor-acoes">
           <button type="button" id="btnTurnoPrincipal" class="btn-principal">▶ Iniciar turno</button>
           <button type="button" id="btnTurnoPausa" class="btn-secundario" hidden>⏸ Pausar</button>
@@ -552,18 +807,24 @@
             </div>
             <div class="linha">
               <div><label for="ganhosTurno">Ganhos no turno (R$)</label><input type="number" id="ganhosTurno" min="0" step="0.01" inputmode="decimal"></div>
-              <div><label for="entregasTurno">Entregas realizadas</label><input type="number" id="entregasTurno" min="0" step="1" inputmode="numeric"></div>
+              <div><label for="entregasTurno" id="labelEntregasTurno">Entregas realizadas</label><input type="number" id="entregasTurno" min="0" step="1" inputmode="numeric"></div>
               <div><label for="kmTurno">Km rodados (opcional)</label><input type="number" id="kmTurno" min="0" step="0.1" inputmode="decimal"></div>
             </div>
+            <label for="fonteTurno">Fonte de recebimento</label>
+            <select id="fonteTurno"></select>
+            <p class="dica aviso-sem-fonte" data-select="fonteTurno" hidden>Nenhuma fonte desta atividade. <a href="#/recebimentos" data-ir-fontes>Cadastrar fonte em Recebimentos</a></p>
+            <p id="dicaGanhosTurno" class="dica"></p>
+            <div id="calcTurno" class="calc-fonte" hidden></div>
             <button type="button" id="btnGanhosDoDia" class="btn-link">Usar os ganhos já registrados nesta data</button>
             <p id="mensagemTurno" class="aviso" role="status"></p>
             <button type="submit" class="btn-principal">Registrar turno</button>
           </form>
         </div>
 
-        <div class="jor-card">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg> Remuneração por turno</h3>
-          <p class="dica">Opcional. Com valores aqui, o ganho do turno é calculado: fixo + (entregas × valor por entrega). Mudanças valem só para os próximos turnos. Deixe 0 e 0 para lançar os ganhos à mão.</p>
+        <div class="jor-card so-entrega">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg> Tarifa global (turnos sem fonte)</h3>
+          <p class="dica">Opcional. Vale só para turnos de <strong>entrega sem fonte</strong>: fixo + (entregas × valor por entrega). Nunca é usada em plataformas (iFood, Uber...) nem em corridas. Mudanças valem só para os próximos turnos.</p>
+          <p id="avisoTarifaGlobal" class="dica aviso-tarifa" hidden>Dica: cadastre uma fonte própria de entrega em Recebimentos com a sua tarifa. Assim cada fonte tem a calculadora dela, com vários valores por turno.</p>
           <div class="linha-2">
             <div><label for="ganhoFixoTurno">Ganho fixo por turno (R$)</label><input type="number" id="ganhoFixoTurno" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 50,00"></div>
             <div><label for="valorEntregaTurno">Valor por entrega (R$)</label><input type="number" id="valorEntregaTurno" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 7,00"></div>
@@ -580,6 +841,92 @@
     </section>
 
     <!-- COFRINHO (etapa 9: redesign visual; ids, formulário e comportamentos preservados) -->
+    <!-- RECEBIMENTOS (MOVIX 2.0, etapa 3b): produzido x recebido. Fontes de recebimento (quem paga), pagamentos recebidos
+         das fontes (não são receita nova: nunca criam movimentação) e atendimentos a receber. Nada aqui altera o lucro. -->
+    <section data-pagina="recebimentos" class="recebimentos" id="sec-recebimentos">
+
+      <header class="jor-cabecalho">
+        <div class="jor-titulo-bloco">
+          <h2><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg> Recebimentos</h2>
+          <p class="jor-sub">O que você produziu, o que já recebeu e o que ainda falta receber.</p>
+        </div>
+      </header>
+
+      <div class="serv-grade">
+        <div class="jor-card rec-resumo">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Resumo</h3>
+          <label for="recPeriodo">Período</label>
+          <select id="recPeriodo">
+            <option value="dia">Hoje</option>
+            <option value="semana">Esta semana</option>
+            <option value="mes" selected>Este mês</option>
+          </select>
+          <div id="resumoRecebimentos" class="periodo resultado"></div>
+        </div>
+
+        <div class="jor-card rec-saldos">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clock"/></svg> A receber das fontes</h3>
+          <p class="rec-total">Total a receber: <strong id="totalAReceber">R$ 0,00</strong></p>
+          <ul id="listaSaldosFontes" class="historico"></ul>
+          <p class="dica">Saldo = ganhos lançados dos turnos ligados à fonte − pagamentos que ela já fez, desde a data de início da fonte. O total soma só as fontes ativas com saldo positivo.</p>
+        </div>
+
+        <div class="jor-card rec-pagamento">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar pagamento recebido</h3>
+          <form id="formPagamentoFonte" novalidate>
+            <label for="pagFonte">Fonte</label>
+            <select id="pagFonte"></select>
+            <div class="linha-2">
+              <div><label for="pagValor">Valor recebido (R$)</label><input type="number" id="pagValor" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+              <div><label for="pagData">Data</label><input type="date" id="pagData"></div>
+            </div>
+            <label for="pagObs">Observação (opcional)</label>
+            <input type="text" id="pagObs" maxlength="120" placeholder="Ex.: repasse semanal">
+            <p class="dica">O pagamento não é um ganho novo: o dinheiro já entrou no Financeiro quando o ganho do turno foi lançado. Ele só baixa o valor a receber.</p>
+            <p id="mensagemPagamento" class="aviso" role="status"></p>
+            <button type="submit" class="btn-principal">Registrar pagamento</button>
+          </form>
+          <ul id="listaPagamentosFonte" class="historico"></ul>
+        </div>
+
+        <div class="jor-card rec-fontes">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-wallet"/></svg> Fontes de recebimento</h3>
+          <form id="formFonte" novalidate>
+            <p class="rec-sub">Plataformas de entrega</p>
+            <div id="preEntregas" class="chips-fontes"></div>
+            <p class="rec-sub">Plataformas de corrida</p>
+            <div id="preCorridas" class="chips-fontes"></div>
+            <p class="dica">Plataformas registram a quantidade e o ganho real de cada turno, sem tarifa fixa.</p>
+            <p class="rec-sub">Fonte própria</p>
+            <div class="linha-2">
+              <div><label for="fonteNome">Nome</label><input type="text" id="fonteNome" maxlength="40" placeholder="Ex.: Restaurante do bairro, Empresa X"></div>
+              <div><label for="fonteAtividade">Atividade</label><select id="fonteAtividade"><option value="entrega">Entregas</option><option value="corrida">Corridas</option></select></div>
+            </div>
+            <label for="fonteInicio">Começa a contar em</label><input type="date" id="fonteInicio">
+            <div id="blocoCalcFonte">
+              <label class="check"><input type="checkbox" id="fonteCalc"> Usar calculadora de tarifa fixa nesta fonte</label>
+              <div id="camposCalcFonte" class="calc-cadastro" hidden>
+                <label for="fonteFixo">Fixo por turno (R$, opcional)</label><input type="number" id="fonteFixo" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 0,00">
+                <p class="rec-sub">Valores por entrega</p>
+                <div id="fonteTarifas" class="calc-tarifas"><input type="number" class="fonte-tarifa" min="0" step="0.01" inputmode="decimal" placeholder="R$ por entrega" aria-label="Valor por entrega"></div>
+                <button type="button" id="btnMaisTarifa" class="btn-secundario">+ Outra tarifa</button>
+              </div>
+            </div>
+            <label class="check"><input type="checkbox" id="fontePadrao"> Usar como fonte padrão nos turnos desta atividade</label>
+            <p class="dica">Fonte é quem paga você, não a categoria do ganho. Cada turno pode trocar a fonte padrão. A padrão vale também para as plataformas que você tocar acima.</p>
+            <p id="mensagemFonte" class="aviso" role="status"></p>
+            <button type="submit" class="btn-secundario">Adicionar fonte</button>
+          </form>
+          <ul id="listaFontes" class="historico"></ul>
+        </div>
+
+        <div class="jor-card rec-atendimentos" data-modulo="servicos">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg> Atendimentos a receber</h3>
+          <ul id="listaAtendAReceber" class="historico"></ul>
+        </div>
+      </div>
+    </section>
+
     <section data-pagina="cofrinho" class="cof" id="sec-cofrinho">
 
       <header class="jor-cabecalho">
@@ -653,6 +1000,7 @@
             <label for="authConfirmar">Confirmar senha</label>
             <input type="password" id="authConfirmar" autocomplete="new-password">
           </div>
+          <p id="authDocumentos" class="dica auth-documentos" data-documento-texto hidden>Ao criar a conta, você concorda com os <a href="termos.html" data-documento="termos">Termos de Uso</a> e declara que leu a <a href="privacidade.html" data-documento="privacidade">Política de Privacidade</a>.</p>
           <p id="mensagemAuth" class="aviso" role="alert"></p>
           <button type="submit" id="btnAuth" class="btn-principal">Entrar</button>
         </form>
@@ -660,9 +1008,23 @@
       </div>
 
       <div id="contaLogada" hidden>
+        <div id="avisoExclusao" class="alerta alerta-erro aviso-exclusao" role="alert" hidden>
+          <p id="textoExclusao"></p>
+          <div class="botoes-backup">
+            <button type="button" id="btnCancelarExclusao" class="btn-principal">Cancelar a exclusão</button>
+            <button type="button" id="btnSairExclusao" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-log-out"/></svg> Sair</button>
+          </div>
+        </div>
+
         <div class="conta-card conta-id">
           <h3 class="subtitulo"><svg class="icone" aria-hidden="true"><use href="#i-user"/></svg> Dados da conta</h3>
           <div id="resumoConta" class="periodo"></div>
+        </div>
+
+        <div class="conta-card conta-plano">
+          <h3 class="subtitulo"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Plano</h3>
+          <div id="planoContaResumo" class="periodo"></div>
+          <a href="#/planos" class="btn-secundario btn-largo espaco-topo">Ver planos</a>
         </div>
 
         <div class="conta-card conta-sync">
@@ -684,6 +1046,43 @@
         <h3 class="subtitulo" id="tituloRelatorio" hidden><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Relatório da última migração</h3>
         <div id="relatorioMigracao" class="periodo" hidden></div>
 
+        <div class="conta-card conta-exclusao" id="blocoExcluirConta">
+          <h3 class="subtitulo"><svg class="icone" aria-hidden="true"><use href="#i-triangle-alert"/></svg> Excluir conta</h3>
+          <!-- Pedido por e-mail: aparece quando a exclusão automática não está instalada no servidor (ou não deu para
+               conferir). Sempre funciona: o responsável atende o pedido (docs/legal/PROCEDIMENTO-exclusao-por-email.md). -->
+          <div id="exclusaoPorEmail">
+            <p id="textoExclusaoEmail" class="dica">Você pode pedir a exclusão da conta por e-mail.</p>
+            <ul class="lista-exclusao">
+              <li>Envie o pedido a partir do e-mail desta conta: é assim que o Movix confirma que a conta é sua.</li>
+              <li>A conta e os dados dela no servidor (receitas, despesas, veículos, jornadas e metas) são apagados em até 30 dias depois do pedido confirmado, sem volta. Você recebe a confirmação por e-mail.</li>
+              <li>Excluir a conta não cancela uma assinatura da Google Play: cancele a renovação na Google Play, em Pagamentos e assinaturas.</li>
+              <li>Os dados que estão neste aparelho continuam aqui.</li>
+            </ul>
+            <a id="linkExclusaoEmail" class="btn-secundario btn-largo" href="mailto:movix.privacidade@gmail.com"><svg class="icone" aria-hidden="true"><use href="#i-message-circle"/></svg> Pedir a exclusão por e-mail</a>
+          </div>
+          <!-- Pedido com senha: só quando o servidor tem a exclusão instalada (Etapa 9: migration 008 + Edge Function). -->
+          <div id="exclusaoAutomatica" hidden>
+            <p class="dica">Apaga do servidor todos os dados desta conta. Você tem 30 dias para desistir.</p>
+            <button type="button" id="btnExcluirConta" class="btn-secundario btn-largo" aria-expanded="false" aria-controls="formExcluirConta">Excluir minha conta</button>
+            <form id="formExcluirConta" class="espaco-topo" hidden novalidate>
+              <ul class="lista-exclusao">
+                <li>A conta é bloqueada agora e você sai de todos os aparelhos.</li>
+                <li>Em 30 dias, receitas, despesas, veículos, jornadas e metas são apagados do servidor, sem volta. Até lá, para desistir, basta entrar de novo.</li>
+                <li>Se você tem assinatura, a renovação é cancelada agora, sem reembolso automático.</li>
+                <li>Os registros de pagamento ficam guardados sem o seu nome, por obrigação fiscal.</li>
+                <li>Os dados que estão neste aparelho continuam aqui.</li>
+              </ul>
+              <label for="senhaExclusao">Senha da conta</label>
+              <input type="password" id="senhaExclusao" autocomplete="current-password" maxlength="200">
+              <label class="check"><input type="checkbox" id="confirmaExclusao"> Entendi que os dados desta conta serão apagados do servidor em 30 dias</label>
+              <p id="mensagemExclusao" class="aviso" role="alert"></p>
+              <button type="submit" id="btnConfirmarExclusao" class="btn-principal btn-perigo">Excluir conta</button>
+            </form>
+          </div>
+          <p class="dica espaco-topo" data-documento-bloco><a href="excluir-conta.html" data-documento="exclusao">O que é apagado, o que é mantido e como a identidade é confirmada</a></p>
+          <button type="button" id="btnExportarAntesExcluir" class="btn-secundario btn-largo espaco-topo"><svg class="icone" aria-hidden="true"><use href="#i-download"/></svg> Exportar meus dados antes</button>
+        </div>
+
         <div class="conta-rodape">
           <p class="dica dica-bloco">Os dados continuam salvos neste aparelho e funcionam sem internet.</p>
           <button type="button" id="btnSair" class="btn-secundario btn-largo"><svg class="icone" aria-hidden="true"><use href="#i-log-out"/></svg> Sair da conta</button>
@@ -699,6 +1098,125 @@
         <p id="mensagemNovaSenha" class="aviso" role="alert"></p>
         <button type="submit" class="btn-principal">Salvar nova senha</button>
       </form>
+
+      <!-- PERFIL PROFISSIONAL (MOVIX 2.0, etapa 2): a profissão sugere os módulos; o usuário liga e desliga cada um. Funciona sem conta. -->
+      <div class="conta-card perfil-card" id="blocoPerfil">
+        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-user"/></svg> Perfil profissional</h3>
+        <p class="dica">Escolha sua profissão para o MOVIX mostrar o que você usa no trabalho. Você pode ligar ou desligar cada módulo quando quiser: os dados de um módulo desligado continuam guardados.</p>
+        <form id="formPerfil" novalidate>
+          <label for="perfilProfissao">Profissão</label>
+          <select id="perfilProfissao"></select>
+          <fieldset class="perfil-modulos">
+            <legend>Módulos</legend>
+            <label class="check"><input type="checkbox" id="modulo-garagem" checked> Garagem (veículo, combustível e manutenção)</label>
+            <label class="check"><input type="checkbox" id="modulo-jornada" checked> Jornada (turnos e entregas)</label>
+            <label class="check"><input type="checkbox" id="modulo-frete" checked> Frete (calculadora por km)</label>
+            <label class="check"><input type="checkbox" id="modulo-servicos"> Serviços (catálogo e atendimentos)</label>
+            <label class="check"><input type="checkbox" id="modulo-clientes"> Clientes (cadastro e histórico)</label>
+            <label class="check"><input type="checkbox" id="modulo-fidelidade"> Fidelidade (brinde a cada N atendimentos)</label>
+          </fieldset>
+          <p id="mensagemPerfil" class="aviso" role="status"></p>
+          <button type="submit" class="btn-principal">Salvar perfil</button>
+        </form>
+      </div>
+
+      <!-- App Android: reabre a escolha de consentimento dos anúncios (formulário do Google). Só aparece quando o Google exige. -->
+      <button type="button" id="btnPrivacidadeAnuncios" class="btn-secundario btn-largo espaco-topo" hidden>Privacidade dos anúncios</button>
+    </section>
+
+    <!-- PLANOS (Etapa 3): só exibe o plano e oferece teste e código de fundador. Nada é bloqueado aqui;
+         o plano vem sempre do servidor (planos.js) -->
+    <section data-pagina="planos" class="planos" id="sec-planos">
+      <header class="jor-cabecalho">
+        <div class="jor-titulo-bloco">
+          <h2><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Planos</h2>
+          <p class="jor-sub">O Free é gratuito para sempre. O Premium tira os limites de cadastro e soma os indicadores avançados de rentabilidade.</p>
+        </div>
+      </header>
+
+      <p id="planoSemConfig" class="alerta" hidden>Contas não configuradas neste aparelho: o Movix funciona no plano Free, só aqui.</p>
+      <div id="planoVisitante" class="conta-card" hidden>
+        <p class="dica">Entre na sua conta para ver seu plano, experimentar o Premium ou usar um código de fundador.</p>
+        <a href="#/conta" class="btn-principal btn-largo">Entrar ou criar conta</a>
+      </div>
+      <div id="planoAtual" class="periodo" hidden></div>
+
+      <div id="blocoTestePremium" class="conta-card plano-destaque" hidden>
+        <p class="dica">Experimente todos os recursos Premium por 7 dias. Sem cartão e sem cobrança ao final: depois do teste a conta volta ao Free.</p>
+        <button type="button" id="btnTestePremium" class="btn-principal btn-largo">Experimentar Premium por 7 dias</button>
+      </div>
+
+      <div class="planos-grade">
+        <article class="conta-card plano-card">
+          <h3 class="subtitulo">Free</h3>
+          <p class="plano-preco">Grátis para sempre</p>
+          <ul class="plano-lista">
+            <li>Ganhos e despesas</li>
+            <li>Movimentações</li>
+            <li>Jornada e turnos</li>
+            <li>Fontes de recebimento</li>
+            <li>Metas e Cofrinho</li>
+            <li>Calculadora de combustível</li>
+            <li>Fretes</li>
+            <li>Garagem com até 1 veículo</li>
+            <li>Histórico de manutenção</li>
+            <li>Recordes e desempenho</li>
+            <li>Até 5 serviços, 10 clientes e 1 programa de fidelidade</li>
+            <li>Backup e sincronização</li>
+          </ul>
+        </article>
+        <article class="conta-card plano-card plano-premium">
+          <h3 class="subtitulo"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Premium</h3>
+          <p class="plano-preco">R$ 12,90/mês <span>ou R$ 119,90/ano</span></p>
+          <ul class="plano-lista">
+            <li>Tudo do Free</li>
+            <li>Veículos, serviços e clientes ilimitados</li>
+            <li>Indicadores avançados de rentabilidade</li>
+          </ul>
+          <div id="premiumPlanejado" class="plano-em-breve">
+            <p class="dica"><span class="selo-em-breve">Em breve</span> Ainda não disponíveis, sem data definida. Não fazem parte do Premium enquanto não aparecerem acima:</p>
+            <ul class="plano-lista plano-lista-breve">
+              <li>Programas de fidelidade ilimitados</li>
+              <li>Relatórios financeiros avançados</li>
+              <li>Análises detalhadas de ganhos e despesas</li>
+              <li>Recursos ampliados de acompanhamento financeiro</li>
+            </ul>
+          </div>
+          <div id="blocoAssinar" class="plano-assinar" hidden>
+            <button type="button" id="btnAssinarMensal" class="btn-principal btn-largo">Assinar mensal: R$ 12,90</button>
+            <button type="button" id="btnAssinarAnual" class="btn-secundario btn-largo">Assinar anual: R$ 119,90</button>
+            <form id="formDadosPagador" novalidate hidden>
+              <p class="dica">O Asaas, que processa o pagamento, pede seu nome completo e CPF para emitir a cobrança. O Movix não guarda esses dados.</p>
+              <label for="nomePagador">Nome completo</label>
+              <input type="text" id="nomePagador" maxlength="100" autocomplete="name">
+              <label for="cpfPagador">CPF</label>
+              <input type="text" id="cpfPagador" maxlength="14" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00">
+              <button type="submit" id="btnContinuarPagamento" class="btn-principal">Continuar para o pagamento</button>
+            </form>
+            <p id="mensagemAssinatura" class="aviso" role="status"></p>
+            <p class="dica">Pagamento por Pix, boleto ou cartão na página segura do Asaas. O Premium é liberado assim que o pagamento é confirmado.</p>
+          </div>
+          <div id="blocoAssinarPlay" class="plano-assinar" hidden>
+            <button type="button" id="btnPlayMensal" class="btn-principal btn-largo">Assinar mensal pela Google Play</button>
+            <button type="button" id="btnPlayAnual" class="btn-secundario btn-largo">Assinar anual pela Google Play</button>
+            <p id="mensagemPlay" class="aviso" role="status"></p>
+            <p class="dica">A cobrança é feita pela Google Play. Para cancelar, use as assinaturas da Google Play.</p>
+          </div>
+          <p id="assinarIndisponivel" class="dica">A contratação do Premium estará disponível em breve.</p>
+          <button type="button" id="btnCancelarAssinatura" class="btn-link" hidden>Cancelar a renovação</button>
+          <a id="linkGerenciarPlay" class="btn-link" href="https://play.google.com/store/account/subscriptions?sku=movix_premium&amp;package=br.com.movixfinance.app" target="_blank" rel="noopener" hidden>Gerenciar assinatura na Google Play</a>
+        </article>
+      </div>
+
+      <div id="blocoFundador" class="conta-card" hidden>
+        <button type="button" id="btnTenhoCodigo" class="btn-link" aria-expanded="false" aria-controls="formFundador">Tenho um código de fundador</button>
+        <form id="formFundador" novalidate hidden>
+          <label for="codigoFundador">Código de fundador</label>
+          <input type="text" id="codigoFundador" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="MOVIX-XXXX-XXXX-XXXX-XXXX">
+          <p id="mensagemFundador" class="aviso" role="alert"></p>
+          <button type="submit" id="btnResgatarCodigo" class="btn-principal">Resgatar código</button>
+        </form>
+      </div>
     </section>
 
     <section data-pagina="backup" class="painel" id="sec-backup">
@@ -712,9 +1230,302 @@
       <p id="mensagemBackup" class="aviso" role="status"></p>
     </section>
 
+    <!-- AJUDA E SUPORTE (04/12/2026). Só informações reais do app. Contato, privacidade e termos aparecem apenas quando
+         configurados em config.js (MOVIX_CONFIG.links); nada é inventado. Uma das duas telas onde a política permite um banner. -->
+    <section data-pagina="ajuda" class="ajuda" id="sec-ajuda">
+
+      <header class="jor-cabecalho">
+        <div class="jor-titulo-bloco">
+          <h2><svg class="icone" aria-hidden="true"><use href="#i-circle-help"/></svg> Ajuda e suporte</h2>
+          <p class="jor-sub">Como usar o Movix e respostas para as dúvidas mais comuns.</p>
+        </div>
+      </header>
+
+      <div class="jor-card ajuda-intro">
+        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-route"/></svg> Primeiros passos</h3>
+        <ol class="ajuda-passos">
+          <li data-modulo="garagem">Na <a href="#/garagem">Garagem</a>, confira o veículo selecionado e o km atual.</li>
+          <li data-modulo="servicos">Em <a href="#/servicos">Serviços</a>, cadastre os serviços que você faz e registre cada atendimento.</li>
+          <li>No <a href="#/financeiro">Financeiro</a>, registre seus ganhos e despesas.</li>
+          <li data-modulo="jornada">Na <a href="#/jornada">Jornada</a>, controle o tempo e os ganhos de cada turno.</li>
+          <li data-modulo="garagem">Em <a href="#/garagem/combustivel">Garagem › Combustível</a>, calcule o custo dos trajetos e registre os abastecimentos.</li>
+        </ol>
+      </div>
+
+      <div class="ajuda-topicos">
+        <div class="jor-card ajuda-topico" id="ajudaConta">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-user"/></svg> Conta e acesso</h3>
+          <details class="ajuda-item">
+            <summary>Preciso criar uma conta?</summary>
+            <p>Não. Em "Usar sem conta", os dados ficam só neste aparelho. Com uma conta, eles são sincronizados e você pode usar o Movix em mais de um aparelho.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Esqueci minha senha. O que faço?</summary>
+            <p>Na tela de entrada, digite seu e-mail e toque em "Esqueci minha senha". Você recebe um link por e-mail para criar uma senha nova.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como guardo uma cópia dos meus dados?</summary>
+            <p>Em <a href="#/backup">Backup</a>, toque em "Exportar backup" para salvar um arquivo. Para trazer os dados de volta, use "Importar backup".</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>O perfil profissional limita o que posso usar?</summary>
+            <p>Não. O perfil só escolhe quais módulos aparecem no começo. Em <a href="#/conta">Conta</a> › Perfil profissional você troca a profissão e liga ou desliga Garagem, Jornada, Frete, Serviços, Clientes e Fidelidade quando quiser. Desligar um módulo só esconde as telas: os dados continuam guardados.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como excluo minha conta?</summary>
+            <p>Em <a href="#/conta">Conta</a> › Excluir conta. Quando a exclusão automática ainda não está disponível, o próprio card mostra o pedido por e-mail: escreva para <a href="mailto:movix.privacidade@gmail.com" data-contato-email>movix.privacidade@gmail.com</a> a partir do e-mail da conta. Os dados são apagados do servidor em até 30 dias. Os dados guardados neste aparelho continuam nele.<span data-documento-bloco> Detalhes na página <a href="excluir-conta.html" data-documento="exclusao">Exclusão de conta</a>.</span></p>
+          </details>
+        </div>
+        <div class="jor-card ajuda-topico" id="ajudaMovimentacoes">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-wallet"/></svg> Movimentações</h3>
+          <details class="ajuda-item">
+            <summary>Como registro um ganho ou uma despesa?</summary>
+            <p>No <a href="#/financeiro">Financeiro</a>, em Nova movimentação: escolha o tipo, a categoria, o valor e a data.</p>
+          </details>
+          <details class="ajuda-item" data-modulo="garagem">
+            <summary>Onde lanço combustível e outras despesas do veículo?</summary>
+            <p>Na <a href="#/garagem">Garagem</a>: o abastecimento em Combustível, a manutenção em Manutenção, e aluguel, pedágio, documentação e multas em "Outras despesas do veículo". Cada registro vira uma única despesa no Financeiro, ligada a ele. Nada é lançado em dobro.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Se eu excluir a despesa, o que acontece?</summary>
+            <p>Ao excluir uma despesa ligada a um abastecimento ou a uma manutenção, o registro ligado sai junto. As outras movimentações não mudam.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Onde vejo minhas metas?</summary>
+            <p>No <a href="#/financeiro">Financeiro</a>, nas áreas Meta semanal e Meta mensal.</p>
+          </details>
+        </div>
+        <div class="jor-card ajuda-topico" id="ajudaGaragem" data-modulo="garagem">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-car"/></svg> Garagem e veículos</h3>
+          <details class="ajuda-item">
+            <summary>Como cadastro um veículo?</summary>
+            <p>Em <a href="#/garagem">Garagem</a> › Visão geral, abra "Cadastrar novo veículo". O veículo selecionado é o que recebe os novos abastecimentos e manutenções.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Por que o hodômetro não aceita um valor menor?</summary>
+            <p>O km do veículo nunca diminui: o Movix não aceita valor menor que o maior já registrado para ele. Registros antigos, restaurações e sincronizações também não reduzem o km.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Posso excluir um veículo?</summary>
+            <p>Sim, quando ele não tem abastecimentos nem manutenções e não está num turno aberto. Os turnos já registrados continuam salvos.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Quantos veículos posso usar?</summary>
+            <p>No Free, até 1 veículo; se a conta já tiver mais (por exemplo, ao sair do Premium), os outros ficam arquivados com todo o histórico preservado. No Premium, veículos ilimitados.</p>
+          </details>
+        </div>
+        <div class="jor-card ajuda-topico" id="ajudaCombustivel" data-modulo="garagem">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg> Combustível</h3>
+          <details class="ajuda-item">
+            <summary>Onde fica o Combustível?</summary>
+            <p>Dentro da <a href="#/garagem/combustivel">Garagem › Combustível</a>. Ali ficam a calculadora, o registro e o histórico de abastecimentos do veículo selecionado.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como funciona a calculadora?</summary>
+            <p>Informe km inicial, km final, consumo (km/L) e preço do litro. O Movix mostra a distância, os litros, o custo e o lucro do dia depois do combustível.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>O abastecimento entra nas despesas?</summary>
+            <p>Entra quando a opção "Lançar automaticamente nas despesas" estiver marcada: o abastecimento vira uma única despesa no Financeiro, ligada a ele. Desmarque para guardar só o cálculo, sem despesa.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como é calculado o consumo médio?</summary>
+            <p>Distância somada dividida pelos litros somados dos abastecimentos do veículo. Precisa de pelo menos dois abastecimentos com dados completos.</p>
+          </details>
+        </div>
+        <div class="jor-card ajuda-topico" id="ajudaJornada" data-modulo="jornada">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-timer"/></svg> Jornada</h3>
+          <details class="ajuda-item">
+            <summary>Como registro um turno?</summary>
+            <p>Na <a href="#/jornada">Jornada</a>, toque em "Iniciar turno". Você pode pausar e, ao encerrar, registrar o turno com os ganhos e as entregas.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Posso registrar um turno que já passou?</summary>
+            <p>Sim. Use o formulário "Registrar turno" da Jornada, com a data, o horário e os ganhos.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Entregas ou corridas: como a Jornada sabe?</summary>
+            <p>Pela sua profissão: motoboy registra entregas e motorista de aplicativo registra corridas. Motorista particular e "Outro" escolhem Entregas ou Corridas antes de iniciar o turno, e quem tem fontes das duas atividades também vê essa escolha. Durante o turno a atividade fica fixa. Os campos, as fontes e a categoria do ganho seguem a atividade escolhida.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como funciona a calculadora de tarifa?</summary>
+            <p>Ela aparece só nas fontes próprias de entrega que você cadastrou com valores por entrega. Informe quantas entregas fez em cada valor, por exemplo 10 a R$ 8 e 10 a R$ 10, e o total (R$ 180) e a quantidade são preenchidos. O total continua editável. Nas plataformas (iFood, Uber...) e nas corridas não há tarifa: registre o ganho real do turno.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>E a remuneração por turno que eu já tinha?</summary>
+            <p>Ela foi mantida como "Tarifa global" e vale só para turnos de entrega sem fonte. Para ter a tarifa por fonte, cadastre uma fonte própria de entrega em <a href="#/recebimentos">Recebimentos</a>.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Posso usar o app dirigindo?</summary>
+            <p>Não. Use o Movix com o veículo parado. Nunca mexa no app enquanto estiver dirigindo ou pilotando.</p>
+          </details>
+        </div>
+        <div class="jor-card ajuda-topico" id="ajudaServicos" data-modulo="servicos">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg> Serviços</h3>
+          <details class="ajuda-item">
+            <summary>Como registro um atendimento?</summary>
+            <p>Em <a href="#/servicos">Serviços</a>, escolha o serviço (ou "Serviço avulso"), confira o valor cobrado e toque em "Registrar atendimento". O valor entra no Financeiro como ganho "Serviço prestado".</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Posso cobrar diferente do preço da lista?</summary>
+            <p>Sim. O preço da lista é só uma sugestão: informe um desconto ou digite o valor cobrado que quiser. Valor zero (cortesia) registra o atendimento sem lançar ganho.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Se eu excluir um atendimento, o que acontece?</summary>
+            <p>O ganho lançado por ele no Financeiro sai junto (o app avisa antes). Excluir um serviço da lista não apaga os atendimentos já registrados.</p>
+          </details>
+        </div>
+        <div class="jor-card ajuda-topico" id="ajudaClientes" data-modulo="clientes">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg> Clientes</h3>
+          <details class="ajuda-item">
+            <summary>Como ligo um atendimento a um cliente?</summary>
+            <p>Cadastre o cliente em <a href="#/clientes">Clientes</a>. Depois, ao registrar o atendimento em Serviços, escolha o cliente no campo "Cliente (opcional)".</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Se eu excluir um cliente, perco os atendimentos?</summary>
+            <p>Não. Os atendimentos e os ganhos continuam; eles só deixam de mostrar o nome do cliente.</p>
+          </details>
+        </div>
+        <div class="jor-card ajuda-topico" id="ajudaFidelidade" data-modulo="fidelidade">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Fidelidade</h3>
+          <details class="ajuda-item">
+            <summary>Como funciona o programa de fidelidade?</summary>
+            <p>Em <a href="#/clientes">Clientes</a>, defina a cada quantos atendimentos o cliente ganha um brinde. Cada atendimento pago ligado ao cliente vale um selo. Quando ele completa, a opção "Usar brinde de fidelidade" aparece ao registrar o próximo atendimento.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>O brinde mexe no meu dinheiro?</summary>
+            <p>Não. O brinde fica registrado como atendimento de valor zero: não lança ganho nem despesa e não conta como desconto.</p>
+          </details>
+        </div>
+        <div class="jor-card ajuda-topico" id="ajudaRecebimentos">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg> Recebimentos</h3>
+          <details class="ajuda-item">
+            <summary>Qual a diferença entre produzido e recebido?</summary>
+            <p>Produzido é o ganho que já está no <a href="#/financeiro">Financeiro</a>, lançado por um turno ou por um atendimento. Recebido é o dinheiro que a fonte (o aplicativo, a empresa) ou o cliente já pagou. Em <a href="#/recebimentos">Recebimentos</a> você vê os dois e o que ainda falta receber.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Registrar um pagamento recebido conta como ganho?</summary>
+            <p>Não. O ganho já entrou quando o turno foi lançado. O pagamento só baixa o valor a receber da fonte, então o seu lucro não muda e nada é contado duas vezes.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>O que é a fonte de recebimento?</summary>
+            <p>É quem paga você, como iFood, Uber ou uma empresa. Não é a categoria do ganho. A fonte padrão vem escolhida em cada turno, e você pode trocar. Só os ganhos e pagamentos a partir da data de início da fonte entram no saldo dela.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como cadastro iFood, Zé Delivery, 99, Uber...?</summary>
+            <p>Em Fontes de recebimento, toque na plataforma: iFood, Zé Delivery, 99Food e Uber Eats (entregas) ou 99, Uber e Táxi (corridas). Ela não é duplicada se você tocar de novo. Para uma empresa ou cliente seu, use "Fonte própria", escolha a atividade e, se for entrega com valor fixo, ligue a calculadora. Cada atividade tem a sua fonte padrão. Uma fonte cadastrada antes desta versão pode ser classificada no próprio cartão.</p>
+          </details>
+        </div>
+        <div class="jor-card ajuda-topico" id="ajudaPlanos">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Planos e assinaturas</h3>
+          <details class="ajuda-item">
+            <summary>O que o Free inclui?</summary>
+            <p>Ganhos e despesas, movimentações, Jornada e turnos, fontes de recebimento, metas, Cofrinho, calculadora de combustível, fretes, histórico de manutenção, recordes e desempenho, backup e sincronização. Limites: até 1 veículo, 5 serviços, 10 clientes e 1 programa de fidelidade. Ao chegar no limite, o que você já cadastrou continua para consultar, editar, exportar e excluir; só não dá para cadastrar mais. É gratuito para sempre.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>O que o Premium acrescenta?</summary>
+            <p>Tudo do Free, com veículos, serviços e clientes ilimitados e os indicadores avançados de rentabilidade no Início. R$ 12,90 por mês ou R$ 119,90 por ano, com teste grátis de 7 dias (uma vez por conta, sem cartão e sem cobrança automática). Veja os detalhes em <a href="#/planos">Planos</a>.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Existe teste grátis?</summary>
+            <p>Sim, 7 dias de Premium sem cartão e sem cobrança ao final. Depois do teste, a conta volta ao Free.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como cancelo a assinatura?</summary>
+            <p>Assinatura feita pela Google Play: cancele nas assinaturas da Google Play. Assinatura feita pelo site: use "Cancelar a renovação" em <a href="#/planos">Planos</a>.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Por que vejo anúncios?</summary>
+            <p>Só no plano Free e só nas telas Ajuda e suporte e Sobre o Movix, com no máximo um banner discreto. O Premium mensal, o anual, o Vitalício e o teste de 7 dias não têm anúncios.</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="jor-card ajuda-contato">
+        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-message-circle"/></svg> Fale com o Movix</h3>
+        <p id="ajudaContato" class="dica">Dúvidas, sugestões, problemas ou pedidos sobre os seus dados (acesso, correção ou exclusão): escreva para o e-mail abaixo.</p>
+        <p class="contato-email"><a href="mailto:movix.privacidade@gmail.com" data-contato-email>movix.privacidade@gmail.com</a></p>
+        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Documentos</h3>
+        <ul id="ajudaLinks" class="links-institucionais">
+          <li><a href="privacidade.html" data-documento="privacidade">Política de Privacidade</a></li>
+          <li><a href="termos.html" data-documento="termos">Termos de Uso</a></li>
+          <li><a href="excluir-conta.html" data-documento="exclusao">Exclusão de conta</a></li>
+        </ul>
+      </div>
+
+      <aside class="anuncio" data-pagina="ajuda" data-anuncio="ajuda" aria-label="Publicidade" hidden></aside>
+    </section>
+
+    <!-- SOBRE O MOVIX (04/12/2026). Só dados confirmados: nome, logo oficial, slogan e versão do app (build.gradle).
+         Privacidade e termos aparecem apenas quando configurados em config.js. Uma das duas telas onde a política permite um banner. -->
+    <section data-pagina="sobre" class="sobre" id="sec-sobre">
+
+      <div class="jor-card sobre-marca">
+        <img src="img/logo-movix-finance-540.png" width="540" height="317" alt="MOVIX Finance" decoding="async" loading="lazy">
+        <h2>MOVIX</h2>
+        <p class="sobre-slogan">Sua jornada. Seu dinheiro. Seu controle.</p>
+        <p class="sobre-versao">Versão <span id="versaoApp">1.2.0</span></p>
+      </div>
+
+      <div class="jor-card sobre-texto">
+        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-info"/></svg> O que é o Movix</h3>
+        <p>O Movix é uma plataforma de gestão financeira e profissional para trabalhadores autônomos. Ele reúne o dinheiro que entra e sai, as despesas do trabalho separadas das pessoais e as ferramentas da sua profissão (veículo, jornada, serviços e clientes), para você saber quanto realmente ganha.</p>
+        <p>Você escolhe um perfil profissional e liga só os módulos que usa. O perfil não limita a conta: dá para trocar a qualquer momento, e desligar um módulo não apaga os dados.</p>
+        <p>Funciona sem internet. Com uma conta, seus dados são sincronizados entre aparelhos. O Movix é uma ferramenta de organização: não é banco nem consultoria financeira.</p>
+      </div>
+
+      <div class="jor-card sobre-recursos">
+        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Funcionalidades</h3>
+        <ul class="sobre-lista">
+          <li>Controle financeiro: ganhos, despesas e movimentações</li>
+          <li>Garagem e veículos</li>
+          <li>Combustível e calculadora</li>
+          <li>Manutenção, com lembretes</li>
+          <li>Jornada (turnos)</li>
+          <li>Frete por km</li>
+          <li>Cofrinho e metas</li>
+          <li>Recordes e indicadores</li>
+          <li>Perfis profissionais e módulos</li>
+          <li>Serviços e atendimentos</li>
+          <li>Clientes e histórico</li>
+          <li>Programa de fidelidade</li>
+        </ul>
+        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-user"/></svg> Para quem</h3>
+        <p>Trabalhadores autônomos e profissionais independentes: motoboys e entregadores, motoristas de aplicativo, motoristas particulares, barbeiros, cabeleireiros, manicures, maquiadores e outros autônomos.</p>
+      </div>
+
+      <div class="jor-card sobre-links">
+        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-user"/></svg> Responsável</h3>
+        <dl class="sobre-dados">
+          <div class="sobre-par" data-responsavel="nome" hidden><dt>Desenvolvedor responsável</dt><dd id="sobreResponsavel"></dd></div>
+          <div class="sobre-par" data-responsavel="localidade" hidden><dt>Localidade</dt><dd id="sobreLocalidade"></dd></div>
+          <dt>Contato</dt><dd><a href="mailto:movix.privacidade@gmail.com" data-contato-email>movix.privacidade@gmail.com</a></dd>
+        </dl>
+        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Informações legais</h3>
+        <ul id="sobreLinks" class="links-institucionais">
+          <li><a href="privacidade.html" data-documento="privacidade">Política de Privacidade</a></li>
+          <li><a href="termos.html" data-documento="termos">Termos de Uso</a></li>
+          <li><a href="excluir-conta.html" data-documento="exclusao">Exclusão de conta</a></li>
+        </ul>
+        <p class="dica">Dúvidas? Veja a <a href="#/ajuda">Ajuda e suporte</a>.</p>
+      </div>
+
+      <aside class="anuncio" data-pagina="sobre" data-anuncio="sobre" aria-label="Publicidade" hidden></aside>
+    </section>
+
   </main>
 
   <footer class="rodape">Movix • Sua jornada. Seu dinheiro. Seu controle.</footer>
+  <!-- LEITOR DOS DOCUMENTOS (Política de Privacidade e Termos de Uso). Abre privacidade.html / termos.html, que vêm
+       com o app (funcionam sem internet). Se houver endereço público configurado (MOVIX_CONFIG.links), o link vai para ele. -->
+  <dialog id="dlgDocumento" class="dlg-documento" aria-labelledby="tituloDocumento">
+    <div class="dlg-documento-topo">
+      <h2 id="tituloDocumento">Documento</h2>
+      <button type="button" id="btnFecharDocumento" class="btn-secundario">Fechar</button>
+    </div>
+    <iframe id="quadroDocumento" title="Documento do Movix"></iframe>
+  </dialog>
+
   <!-- RESUMO DE ENCERRAMENTO DO TURNO -->
   <dialog id="dlgTurno" class="dlg-turno" aria-labelledby="tituloResumo">
     <h3 id="tituloResumo">Resumo do turno ⏹</h3>
@@ -722,12 +1533,17 @@
     <p id="notaEncerramento" class="dica"></p>
     <div class="linha-2">
       <div><label for="ganhosResumo">Ganhos no turno (R$)</label><input type="number" id="ganhosResumo" min="0" step="0.01" inputmode="decimal"></div>
-      <div><label for="entregasResumo">Entregas realizadas</label><input type="number" id="entregasResumo" min="0" step="1" inputmode="numeric"></div>
+      <div><label for="entregasResumo" id="labelEntregasResumo">Entregas realizadas</label><input type="number" id="entregasResumo" min="0" step="1" inputmode="numeric"></div>
     </div>
     <div class="linha-2">
       <div><label for="kmResumo">Km rodados (opcional)</label><input type="number" id="kmResumo" min="0" step="0.1" inputmode="decimal"></div>
       <div><label for="categoriaResumo">Categoria do ganho</label><select id="categoriaResumo"></select></div>
     </div>
+    <label for="fonteResumo">Fonte de recebimento</label>
+    <select id="fonteResumo"></select>
+    <p class="dica aviso-sem-fonte" data-select="fonteResumo" hidden>Nenhuma fonte desta atividade. <a href="#/recebimentos" data-ir-fontes>Cadastrar fonte em Recebimentos</a></p>
+    <p id="dicaGanhosResumo" class="dica"></p>
+    <div id="calcResumo" class="calc-fonte" hidden></div>
     <button type="button" id="btnResumoGanhosDia" class="btn-link">Usar os ganhos já registrados nesta data</button>
     <p id="msgResumo" class="aviso" role="status"></p>
     <button type="button" id="btnResumoLancar" class="btn-principal">Registrar e lançar ganhos</button>
@@ -743,12 +1559,12 @@
   <script src="backup-local.js"></script>
   <script>
     /* E1 (FALHA FECHADA): o aplicativo só EXECUTA depois que esta aba obtiver a participação no lock "movix-dados".
-       Só carrega os seis scripts se: (1) backup-local.js executou, (2) MovixBackup existe, (3) aguardarInicio é uma
+       Só carrega os sete scripts se: (1) backup-local.js executou, (2) MovixBackup existe, (3) aguardarInicio é uma
        função, (4) ela devolve uma promessa e (5) a promessa resolve exatamente com "ok" (lock obtido).
        Qualquer falha (arquivo ausente/HTTP, erro de execução, objeto ou função ausentes, rejeição, resposta diferente
        de "ok" ou módulo que não responde) mostra a tela de erro e NÃO carrega nem inicializa o app: sem fallback. */
     (function () {
-      var lista = ["script.js", "auth.js", "sync.js", "frete.js", "lobby.js", "nav.js"];
+      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "nav.js"];
       var bloqueado = false, resolvido = false;
       window.__movixProtecaoLocal = true;
       function bloquear(detalhe) {
