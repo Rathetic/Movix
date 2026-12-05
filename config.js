@@ -18,11 +18,38 @@
      orsBaseUrl -> (opcional) endereço da API de rotas. Já vem pronto.
      orsGeocodeUrl -> (opcional) endereço da busca de endereços. Já vem pronto.
                    Só mude estes dois se o ORS mudar os endereços.
+
+   Anúncios (só no plano Free; Premium, teste e vitalício nunca veem anúncio):
+     anuncios.adsenseCliente -> site: id do AdSense ("ca-pub-0000000000000000"). Vazio = sem anúncios no site.
+     anuncios.adsenseBlocos  -> site: id de cada bloco de anúncio criado no AdSense (só números).
+     anuncios.admobBanner    -> app Android: id do bloco de banner do AdMob ("ca-app-pub-.../..."). Vazio = sem anúncios
+                                no app. Precisa do plugin do AdMob instalado no projeto Android.
+     anuncios.admobTeste     -> true enquanto o app estiver em teste (anúncios de teste do Google).
+
+   Contato e documentos (telas Ajuda e suporte, Sobre o Movix e cadastro):
+     links.suporteEmail -> e-mail oficial do responsável pelo Movix.
+     links.privacidade  -> endereço https PÚBLICO da Política de Privacidade, quando estiver publicada
+                           (ex.: "https://movixfinance.com.br/privacidade.html"). Vazio = abre a cópia que vem com o app.
+     links.termos       -> o mesmo, para os Termos de Uso.
+     links.exclusaoConta -> o mesmo, para a página de exclusão de conta (ex.: "https://movixfinance.com.br/excluir-conta.html").
+                           Só preencha com endereços REAIS, já publicados e conferidos (abrem sem login, com https).
    ===================================================== */
 const MOVIX_CONFIG = {
   supabaseUrl: "https://ddszhuueuvgshicplfft.supabase.co",
   supabaseAnonKey: "sb_publishable_WG_h0cNt25Yqv3vqVmjhlg_jS-ngaFk",
   orsApiKey: "eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjE1Y2E2NDc5MjQzMzQ1ZjdiYWY3MzFjYTM0ZWM1MTlmIiwiaCI6Im11cm11cjY0In0=",
   orsBaseUrl: "https://api.heigit.org/openrouteservice",
-  orsGeocodeUrl: "https://api.heigit.org/pelias/v1"
+  orsGeocodeUrl: "https://api.heigit.org/pelias/v1",
+  anuncios: {
+    adsenseCliente: "",
+    adsenseBlocos: {},   // só as telas autorizadas pela política visual (planos.js): "ajuda" e "sobre". Planos e o resto, nunca
+    admobBanner: "",
+    admobTeste: true
+  },
+  links: {
+    suporteEmail: "movix.privacidade@gmail.com",
+    privacidade: "",
+    termos: "",
+    exclusaoConta: ""
+  }
 };

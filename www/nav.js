@@ -1,8 +1,10 @@
 /* =====================================================
    Movix – Navegação por páginas (etapa 2)
    O que este arquivo faz:
-     1. Roteamento por hash: #/inicio, #/jornada, #/frete, #/financeiro ...
+     1. Roteamento por hash: #/inicio, #/jornada, #/frete, #/servicos, #/financeiro ...
         Cada seção do index.html tem data-pagina="rota"; aqui só se mostra a página escolhida.
+        Áreas dentro de uma página (sub-rotas, 04/12/2026): #/garagem/combustivel, #/garagem/manutencao, #/garagem/historico.
+        Cada área tem data-area="rota/area" e cada aba data-aba-area="rota/area"; #/garagem abre a área padrão (Visão geral).
         Funciona no GitHub Pages (não precisa de servidor) e com Voltar/Avançar do navegador.
      2. Marca o item ativo (aria-current="page") na barra lateral, na barra inferior e no "Mais".
      3. Celular: abre e fecha o painel "Mais".
@@ -20,29 +22,46 @@
     inicio: "Início",
     jornada: "Jornada",
     frete: "Frete",
+    servicos: "Serviços",
+    clientes: "Clientes",
     financeiro: "Financeiro",
+    recebimentos: "Recebimentos",
     graficos: "Gráficos",
-    combustivel: "Combustível",
     garagem: "Garagem",
     cofrinho: "Cofrinho",
     recordes: "Recordes",
+    planos: "Planos",
     conta: "Conta",
-    backup: "Backup"
+    backup: "Backup",
+    ajuda: "Ajuda e suporte",
+    sobre: "Sobre o Movix"
   };
+  // Áreas dentro de uma página. A área padrão não aparece no endereço (#/garagem = Visão geral).
+  // O Combustível era página própria: agora é a área "combustivel" da Garagem.
+  const AREAS = {
+    garagem: { padrao: "visao", nomes: { visao: "Visão geral", combustivel: "Combustível", manutencao: "Manutenção", historico: "Histórico" } }
+  };
+  // Rotas que deixaram de existir e para onde levam hoje (links e favoritos antigos continuam funcionando)
+  const ROTAS_ANTIGAS = { combustivel: { rota: "garagem", area: "combustivel" } };
   const ROTA_PADRAO = "inicio";
   // Rotas que no celular ficam dentro do botão "Mais" (para ele ficar destacado quando uma delas está aberta)
-  const ROTAS_DO_MAIS = ["graficos", "combustivel", "garagem", "cofrinho", "recordes", "conta", "backup"];
+  const ROTAS_DO_MAIS = ["clientes", "recebimentos", "graficos", "garagem", "cofrinho", "recordes", "planos", "conta", "backup", "ajuda", "sobre"];
   // Endereços antigos (#sec-...) continuam funcionando: levam para a página que hoje contém a seção
   const ENDERECOS_ANTIGOS = {
     "sec-resumo": "inicio", "sec-alertas": "inicio", "sec-hoje": "inicio",
-    "sec-graficos": "graficos", "sec-combustivel": "combustivel", "sec-frete": "frete",
+    "sec-graficos": "graficos", "sec-combustivel": "garagem/combustivel", "sec-frete": "frete", "sec-servicos": "servicos", "sec-clientes": "clientes", "sec-recebimentos": "recebimentos",
     "sec-manutencao": "garagem", "sec-jornada": "jornada", "sec-cofrinho": "cofrinho",
-    "sec-recordes": "recordes", "sec-conta": "conta", "sec-backup": "backup"
+    "sec-recordes": "recordes", "sec-conta": "conta", "sec-backup": "backup",
+    "sec-ajuda": "ajuda", "sec-sobre": "sobre"
   };
   const CHAVE_MENU_RECOLHIDO = "movix-menu-recolhido";   // sessionStorage (não é LocalStorage)
 
   const raiz = document.documentElement;
+  // módulos do perfil profissional (MOVIX 2.0, etapa 2): o script.js põe estas classes no <html> quando o módulo está desligado
+  const CLASSES_SEM_MODULO = { garagem: "sem-modulo-garagem", jornada: "sem-modulo-jornada", frete: "sem-modulo-frete", servicos: "sem-modulo-servicos", clientes: "sem-modulo-clientes", fidelidade: "sem-modulo-fidelidade" };
+  const moduloDesligado = (rota) => Boolean(CLASSES_SEM_MODULO[rota]) && raiz.classList.contains(CLASSES_SEM_MODULO[rota]);
   let rotaAtual = null;
+  let areaAtual = null;    // área aberta dentro da página (null = página sem áreas)
   let eraLobby = raiz.classList.contains("lobby-ativo");
   let temporizadorDica = null;
 
@@ -51,38 +70,76 @@
 
   /* ---------- 1. Endereço (hash) ---------- */
 
-  // Lê o hash e diz o que ele significa: rota válida, endereço antigo, link de e-mail ou nada
+  // Área válida da página (ou a padrão); página sem áreas: null
+  function areaDe(rota, area) {
+    const a = AREAS[rota];
+    if (!a) return null;
+    return area && a.nomes[area] ? area : a.padrao;
+  }
+  // Texto do endereço: a área padrão não aparece (#/garagem), as outras sim (#/garagem/combustivel)
+  function enderecoDe(rota, area) {
+    const a = AREAS[rota];
+    return "#/" + rota + (a && area && area !== a.padrao ? "/" + area : "");
+  }
+
+  // Lê o hash e diz o que ele significa: rota válida, endereço antigo, link de e-mail ou nada.
+  // "antigo" = leva a uma página válida, mas o endereço precisa ser reescrito (sem criar entrada no histórico).
   function lerEndereco() {
     const h = location.hash;
     if (/access_token|error_description/.test(h)) return { tipo: "email" };   // link de confirmação/recuperação: não mexer!
-    const m = /^#\/([a-z]+)\/?$/.exec(h);
-    if (m && ROTAS[m[1]]) return { tipo: "rota", rota: m[1] };
+    const m = /^#\/([a-z]+)(?:\/([a-z]+))?\/?$/.exec(h);
+    if (m && ROTAS[m[1]]) {
+      const area = areaDe(m[1], m[2]);
+      const exato = enderecoDe(m[1], area) === h.replace(/\/$/, "");   // área inválida, padrão escrita ou sub-rota em página sem áreas
+      return { tipo: exato ? "rota" : "antigo", rota: m[1], area };
+    }
+    if (m && !m[2] && ROTAS_ANTIGAS[m[1]]) return { tipo: "antigo", rota: ROTAS_ANTIGAS[m[1]].rota, area: ROTAS_ANTIGAS[m[1]].area };
     const a = /^#(sec-[a-z-]+)$/.exec(h);
-    if (a && ENDERECOS_ANTIGOS[a[1]]) return { tipo: "antigo", rota: ENDERECOS_ANTIGOS[a[1]] };
+    if (a && ENDERECOS_ANTIGOS[a[1]]) {
+      const [rota, area] = ENDERECOS_ANTIGOS[a[1]].split("/");
+      return { tipo: "antigo", rota, area: areaDe(rota, area) };
+    }
     return { tipo: "nenhum" };
   }
 
   // Troca o endereço SEM criar nova entrada no histórico (preserva o state usado pelo Lobby)
-  function gravarEndereco(rota) {
-    try { history.replaceState(history.state, "", "#/" + rota); } catch (erro) { /* ignora */ }
+  function gravarEndereco(rota, area) {
+    try { history.replaceState(history.state, "", enderecoDe(rota, areaDe(rota, area))); } catch (erro) { /* ignora */ }
   }
 
   /* ---------- 2. Mostrar a página ---------- */
 
-  function mostrarRota(rota) {
+  function mostrarRota(rota, area) {
+    area = areaDe(rota, area);
     const mudou = rota !== rotaAtual;
+    const mudouArea = !mudou && area !== areaAtual;
     rotaAtual = rota;
+    areaAtual = area;
     document.querySelectorAll("[data-pagina]").forEach((el) => el.classList.toggle("pagina-ativa", el.dataset.pagina === rota));
     document.querySelectorAll("[data-rota]").forEach((el) => {
       if (el.dataset.rota === rota) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current");
     });
+    // áreas da página (ex.: Garagem): mostra só a escolhida e marca a aba dela
+    const chave = area ? rota + "/" + area : "";
+    document.querySelectorAll("[data-area]").forEach((el) => el.classList.toggle("area-ativa", el.dataset.area === chave));
+    document.querySelectorAll("[data-aba-area]").forEach((el) => {
+      const ativa = el.dataset.abaArea === chave;
+      el.classList.toggle("ativa", ativa);
+      if (ativa) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current");
+    });
     const botaoMais = porId("btnMais");
     if (botaoMais) botaoMais.classList.toggle("tem-ativo", ROTAS_DO_MAIS.indexOf(rota) !== -1);
     raiz.dataset.rota = rota;
-    document.title = ROTAS[rota] + " – Movix";
+    if (area) raiz.dataset.area = area; else delete raiz.dataset.area;
+    const nomeArea = area && area !== AREAS[rota].padrao ? AREAS[rota].nomes[area] + " – " : "";
+    document.title = nomeArea + ROTAS[rota] + " – Movix";
     fecharMais(false);
     esconderDica();
     if (mudou) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    else if (mudouArea) {   // trocou só de aba: mantém as abas à vista em vez de voltar ao topo da página
+      const abas = document.querySelector('[data-aba-area^="' + rota + '/"]');
+      if (abas && abas.parentElement.getBoundingClientRect().top < 0) abas.parentElement.scrollIntoView({ block: "start", behavior: "instant" });
+    }
     // O gráfico mede a largura da tela ao desenhar; escondido ele mede 0. Ao abrir a página, pede para redesenhar.
     if (rota === "graficos") requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
   }
@@ -91,9 +148,11 @@
   function seguirEndereco(corrigir) {
     const e = lerEndereco();
     if (e.tipo === "email") { mostrarRota(rotaAtual || "conta"); return; }   // o auth.js limpa o hash sozinho
-    const rota = e.tipo === "nenhum" ? ROTA_PADRAO : e.rota;
-    mostrarRota(rota);
-    if (corrigir && e.tipo !== "rota" && !emLobby()) gravarEndereco(rota);
+    let rota = e.tipo === "nenhum" ? ROTA_PADRAO : e.rota;
+    // módulo desligado no perfil profissional (classe sem-modulo-ROTA no <html>, posta pelo script.js): a página não abre
+    if (moduloDesligado(rota)) { rota = ROTA_PADRAO; e.tipo = "antigo"; e.area = null; }
+    mostrarRota(rota, e.area);
+    if (corrigir && e.tipo !== "rota" && !emLobby()) gravarEndereco(rota, e.area);
   }
 
   /* ---------- 3. Painel "Mais" (celular) ---------- */
@@ -179,12 +238,14 @@
   /* ---------- 6. Ligações ---------- */
 
   function iniciarNavegacao() {
-    // Clique em qualquer link de rota: fecha o "Mais"; se já está nessa página, só volta ao topo
+    // Clique em qualquer link de rota: fecha o "Mais"; se já está nessa página (na área padrão), só volta ao topo.
+    // Numa área da página (ex.: Garagem › Combustível), o link do menu leva de volta à área padrão (Visão geral).
     document.addEventListener("click", (ev) => {
       const link = ev.target.closest && ev.target.closest("a[data-rota]");
       if (link) {
         fecharMais(false);
-        if (link.dataset.rota === rotaAtual) { ev.preventDefault(); window.scrollTo({ top: 0, left: 0, behavior: "smooth" }); }
+        const naPadrao = !AREAS[rotaAtual] || areaAtual === AREAS[rotaAtual].padrao;
+        if (link.dataset.rota === rotaAtual && naPadrao) { ev.preventDefault(); window.scrollTo({ top: 0, left: 0, behavior: "smooth" }); }
         return;
       }
       if (ev.target.closest && ev.target.closest("#btnMais")) { maisAberto() ? fecharMais(true) : abrirMais(); return; }
@@ -207,9 +268,21 @@
 
     // Voltar / Avançar do navegador e links com #/rota
     window.addEventListener("hashchange", () => seguirEndereco(true));
+    // perfil profissional mudou (módulos ligados/desligados): se a página aberta foi desligada, volta ao Início
+    document.addEventListener("movix:modulos", () => { if (rotaAtual && moduloDesligado(rotaAtual)) seguirEndereco(true); });
 
     // Girar o celular / redimensionar: o painel "Mais" só existe no layout de celular
     window.matchMedia("(max-width: 700px)").addEventListener("change", (mq) => { if (!mq.matches) fecharMais(false); esconderDica(); });
+
+    // Celular com o teclado na tela: a barra inferior fixa subiria junto e cobriria o formulário (caixas e botões
+    // logo abaixo do campo). Enquanto um campo de texto tem o foco, ela sai; volta quando o foco sai dos campos.
+    const CAMPO_TEXTO = "textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=date]):not([type=time]):not([type=range]):not([type=file])";
+    const atualizarTeclado = () => {
+      const a = document.activeElement;
+      raiz.classList.toggle("teclado-aberto", Boolean(a && a.matches && a.matches(CAMPO_TEXTO)));
+    };
+    document.addEventListener("focusin", atualizarTeclado);
+    document.addEventListener("focusout", () => setTimeout(atualizarTeclado, 0));   // de um campo para outro: sem piscar
 
     // Dicas (mouse e teclado)
     const menu = porId("menuLateral");

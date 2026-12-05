@@ -39,7 +39,7 @@ const ESPERA_BACKUP_MS = 2000, ESPERA_BACKUP_MAX_MS = 30000;   // nova consulta 
 // Chaves do LocalStorage que representam dados sincronizáveis. As demais chaves "motograna:" (veiculoAtivo, frete,
 // turnoAtual, turnoEncerrado) são preferências/estado do aparelho: gravá-las não dispara envio.
 const CHAVES_DADOS = ["motograna:movimentacoes", "motograna:combustivel", "motograna:manutencoes", "motograna:turnos", "motograna:objetivos",
-  "motograna:veiculos", "motograna:metaSemanal", "motograna:metaMensal", "motograna:remuneracao"];
+  "motograna:veiculos", "motograna:metaSemanal", "motograna:metaMensal", "motograna:remuneracao", "motograna:perfil"];
 
 let estadoSync = null;      // { ativo, usuario, ultimoPull:{}, snapshot:{}, ultimaSync }
 let sincronizando = false, refazer = false, timerSync = null, aplicandoRemoto = false;
@@ -52,6 +52,10 @@ let resultadoSync = { erro: "", offline: false, rejeitados: [], descartados: [],
 const hashTexto = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return h.toString(36) + ":" + s.length; };
 const hashLinha = (t, item) => hashTexto(JSON.stringify(t.paraLinha(item)));
 const numOuNulo = (v) => (typeof v === "number" && isFinite(v) ? v : null);
+// Hodômetro nunca diminui pela sincronização: entre os valores válidos conhecidos (número finito >= 0) vale o MAIOR.
+// Os demais campos do veículo continuam seguindo a regra normal (alteração local pendente vence; senão, a nuvem).
+const kmValido = (v) => (typeof v === "number" && isFinite(v) && v >= 0 ? v : null);
+const maiorKmValido = (...valores) => { const ok = valores.map(kmValido).filter((v) => v !== null); return ok.length ? Math.max(...ok) : null; };
 
 function carregarEstadoSync() {
   try { estadoSync = JSON.parse(localStorage.getItem(SYNC_CHAVE)); } catch (erro) { estadoSync = null; }
@@ -61,7 +65,10 @@ function salvarEstadoSync() {
   try { if (estadoSync) localStorage.setItem(SYNC_CHAVE, JSON.stringify(estadoSync)); } catch (erro) { /* ignora */ }
 }
 const usuarioAtual = () => (typeof sessao !== "undefined" && sessao ? sessao.user.id : null);
-const podeSincronizar = () => Boolean(estadoSync && estadoSync.ativo && usuarioAtual() === estadoSync.usuario && lerConfiguracao().ok);
+// Conta com exclusão pendente (planos.js, Etapa 9): o banco recusa gravações dessa conta até ela desistir. A sync fica
+// parada (nada local se perde) e volta sozinha se a exclusão for cancelada (evento "movix:plano").
+const contaEmExclusao = () => Boolean(typeof window !== "undefined" && window.MovixPlanos && typeof window.MovixPlanos.exclusao === "function" && window.MovixPlanos.exclusao());
+const podeSincronizar = () => Boolean(estadoSync && estadoSync.ativo && usuarioAtual() === estadoSync.usuario && lerConfiguracao().ok && !contaEmExclusao());
 
 /* ---------- 2. Tabelas: como cada registro local vira linha do banco ---------- */
 // paraLinha: local -> banco (só colunas gravávelis; colunas calculadas ficam de fora)
@@ -82,8 +89,8 @@ const TABELAS = [
     paraLocal: (r) => { const m = { id: r.id, tipo: r.tipo, descricao: r.descricao, valor: Number(r.valor), km: Number(r.km), data: r.data, veiculoId: r.veiculo_id }; if (r.prox_km != null) m.proxKm = Number(r.prox_km); if (r.prox_data) m.proxData = r.prox_data; return m; } },
   { nome: "turnos", lista: () => extras.turnos, gravar: (l) => { extras.turnos = l; salvarExtras("turnos"); },
     validar: (i) => itemExtraValido("turnos", i),
-    paraLinha: (t) => ({ id: t.id, data: t.data, inicio: t.inicio, fim: t.fim, minutos: t.minutos, ganhos: t.ganhos, entregas: t.entregas, pausa_min: t.pausaMin || 0, registro: t.registro === "automático" ? "automatico" : "manual", km: numOuNulo(t.km), veiculo_id: null }),
-    paraLocal: (r) => { const t = { id: r.id, data: r.data, inicio: String(r.inicio).slice(0, 5), fim: String(r.fim).slice(0, 5), minutos: Number(r.minutos), ganhos: Number(r.ganhos), entregas: Number(r.entregas), pausaMin: Number(r.pausa_min), registro: r.registro === "automatico" ? "automático" : "manual" }; if (r.km != null) t.km = Number(r.km); return t; } },
+    paraLinha: (t) => ({ id: t.id, data: t.data, inicio: t.inicio, fim: t.fim, minutos: t.minutos, ganhos: t.ganhos, entregas: t.entregas, pausa_min: t.pausaMin || 0, registro: t.registro === "automático" ? "automatico" : "manual", km: numOuNulo(t.km), veiculo_id: typeof t.veiculoId === "string" && t.veiculoId ? t.veiculoId : null }),
+    paraLocal: (r) => { const t = { id: r.id, data: r.data, inicio: String(r.inicio).slice(0, 5), fim: String(r.fim).slice(0, 5), minutos: Number(r.minutos), ganhos: Number(r.ganhos), entregas: Number(r.entregas), pausaMin: Number(r.pausa_min), registro: r.registro === "automatico" ? "automático" : "manual", veiculoId: r.veiculo_id || null }; if (r.km != null) t.km = Number(r.km); return t; } },
   { nome: "movimentacoes", lista: () => movimentacoes, gravar: (l) => { movimentacoes = l; salvarDados(); },
     validar: (i) => registroValido(i),
     paraLinha: (m) => ({ id: m.id, descricao: String(m.descricao).trim().slice(0, 60) || "Sem descrição", tipo: m.tipo, categoria: String(m.categoria).slice(0, 40), valor: m.valor, data: m.data,
@@ -208,10 +215,33 @@ async function excluirLogicamente(t, ids, snap) {
   });
 }
 
+// Aparelho com cópia antiga não derruba o hodômetro da nuvem: antes do upsert, lê o km_atual que a nuvem já tem para os
+// veículos que serão enviados e, se ele for maior que o local, adota o maior (aqui e na linha enviada). Só o km muda.
+async function protegerKmAntesDeEnviar(t, sujos) {
+  const remotos = new Map();
+  for (let k = 0; k < sujos.length; k += 100) {
+    const ids = sujos.slice(k, k + 100).map((x) => x.linha.id);
+    const linhas = await restFetch(t.nome + "?select=id,km_atual&id=in." + listaFiltro(ids));
+    (Array.isArray(linhas) ? linhas : []).forEach((r) => { if (r && typeof r.id === "string") remotos.set(r.id, Number(r.km_atual)); });
+  }
+  checar();
+  let mudou = false;
+  sujos.forEach((x) => {
+    const maior = maiorKmValido(x.linha.km_atual, remotos.get(x.linha.id));
+    if (maior === null || maior === x.linha.km_atual) return;
+    const local = t.lista().find((v) => v.id === x.linha.id);
+    if (local) { local.kmAtual = maior; mudou = true; }
+    x.linha = { ...x.linha, km_atual: maior };
+    x.h = hashTexto(JSON.stringify(x.linha));
+  });
+  if (mudou) { aplicandoRemoto = true; try { t.gravar(t.lista()); } finally { aplicandoRemoto = false; } }
+}
+
 async function enviarTabela(t, E) {
   const snap = (E.snapshot[t.nome] = E.snapshot[t.nome] || {});
   const locais = t.lista(), ids = new Set(), sujos = [];
   locais.forEach((i) => { ids.add(i.id); const linha = t.paraLinha(i), h = hashTexto(JSON.stringify(linha)); if (snap[i.id] !== h) sujos.push({ linha, h }); });
+  if (t.nome === "veiculos" && sujos.length) await protegerKmAntesDeEnviar(t, sujos);
   for (let k = 0; k < sujos.length; k += LOTE) await enviarLote(t, sujos.slice(k, k + LOTE), snap);
 
   const apagados = Object.keys(snap).filter((id) => !ids.has(id)); // existiam e sumiram daqui
@@ -227,8 +257,13 @@ const linhaConfig = () => ({ meta_semanal: metaSemanal > 0 ? metaSemanal : null,
 // e tenta de novo na próxima vez que o app for aberto.
 let colunasRemuneracao = true;
 const linhaRemuneracao = () => ({ ganho_fixo_turno: remuneracao.fixo > 0 ? remuneracao.fixo : null, valor_por_entrega: remuneracao.porEntrega > 0 ? remuneracao.porEntrega : null });
-const linhaConfigCompleta = () => ({ ...linhaConfig(), ...(colunasRemuneracao ? linhaRemuneracao() : {}) });
-const erroColunaRemuneracao = (e) => Boolean(e) && e.status === 400 && /ganho_fixo_turno|valor_por_entrega|column|coluna/i.test(e.message || "");
+// Perfil profissional (MOVIX 2.0, etapa 2): vai em configuracoes.preferencias.perfil (coluna jsonb que já existe; sem migration).
+// Só é enviado quando este aparelho tem um perfil: aparelho novo, sem perfil, nunca apaga o perfil da nuvem. As outras chaves
+// de preferencias que vierem da nuvem são preservadas no envio.
+let preferenciasNuvem = {};
+const linhaPreferencias = () => (typeof perfilProfissional !== "undefined" && perfilProfissional ? { preferencias: { ...preferenciasNuvem, perfil: perfilProfissional } } : {});
+const linhaConfigCompleta = () => ({ ...linhaConfig(), ...(colunasRemuneracao ? { ...linhaRemuneracao(), ...linhaPreferencias() } : {}) });
+const erroColunaRemuneracao = (e) => Boolean(e) && e.status === 400 && /ganho_fixo_turno|valor_por_entrega|preferencias|column|coluna/i.test(e.message || "");
 
 async function enviarConfig(E) {
   const snap = (E.snapshot.configuracoes = E.snapshot.configuracoes || {});
@@ -248,6 +283,23 @@ async function enviarConfig(E) {
     await enviar(base);
     checar();
     snap.hash = hashTexto(JSON.stringify(base));
+  }
+}
+
+// Veículo ativo da conta (Planos, etapa 4): no Free, "se não escolher, fica o último veículo ativo"; para o servidor saber
+// qual é, o app envia o veículo ativo deste aparelho para configuracoes.veiculo_ativo_id. Só ENVIA: nunca muda o veículo
+// ativo deste aparelho nem as metas. É opcional: se a coluna não existir, se o veículo ainda não estiver confirmado na
+// nuvem ou se a nuvem recusar, nada quebra; tenta de novo no próximo ciclo.
+async function enviarVeiculoAtivo(E) {
+  const id = typeof veiculoAtivo === "string" ? veiculoAtivo : "";
+  const snap = (E.snapshot.veiculoAtivo = E.snapshot.veiculoAtivo || {});
+  if (!id || snap.id === id || !(E.snapshot.veiculos && E.snapshot.veiculos[id])) return;
+  try {
+    await restFetch("configuracoes?on_conflict=user_id", { metodo: "POST", prefer: "resolution=merge-duplicates,return=minimal", corpo: { user_id: E.usuario, veiculo_ativo_id: id } });
+    checar();
+    snap.id = id;
+  } catch (e) {
+    if (e.interrompido || e.rede || e.semSessao) throw e;   // conta trocada, pausa, sem rede: o ciclo trata como sempre
   }
 }
 
@@ -271,9 +323,24 @@ function aplicarLinhas(t, linhas, E) {
     let novo;
     try { novo = t.paraLocal(r); } catch (erro) { novo = null; }
     if (!novo || !t.validar(novo)) { resultadoSync.descartados.push({ tabela: t.nome, id: r.id, motivo: "registro da nuvem em formato inválido" }); return; }
+    // ganho de um atendimento (origem "servico", MOVIX 2.0 etapa 4): o servidor ainda não tem a coluna (migration 009),
+    // então a linha volta sem origem; o vínculo local é mantido para excluir atendimento e ganho juntos.
+    if (t.nome === "movimentacoes" && !novo.origem && local && local.origem && local.origem.tipo === "servico") novo.origem = { ...local.origem };
     const h = hashLinha(t, novo);
-    if (local && snap[r.id] !== undefined && hashLocal !== snap[r.id]) return;   // alteração local pendente vence
+    const ehVeiculo = t.nome === "veiculos" && local;
+    const kmMaior = ehVeiculo ? maiorKmValido(novo.kmAtual, local.kmAtual) : null;
+    if (local && snap[r.id] !== undefined && hashLocal !== snap[r.id]) {         // alteração local pendente vence...
+      if (kmMaior !== null && kmMaior !== local.kmAtual) { mapa.set(r.id, { ...local, kmAtual: kmMaior }); mudou = true; refazer = true; }   // ...mas o km nunca diminui
+      return;
+    }
     if (!local && snap[r.id] !== undefined) return;                              // exclusão local ainda não confirmada na nuvem: não ressuscita
+    if (kmMaior !== null && kmMaior !== novo.kmAtual) {                          // nuvem com km menor (ex.: aparelho com cópia antiga)
+      const corrigido = { ...novo, kmAtual: kmMaior };                           // demais campos vêm da nuvem; o km local maior é mantido
+      if (hashLocal !== hashLinha(t, corrigido)) { mapa.set(r.id, corrigido); mudou = true; }
+      marcas.push([r.id, h]);                                                    // snapshot = linha da nuvem => o km maior é reenviado
+      refazer = true;
+      return;
+    }
     if (!local || hashLocal !== h) { mapa.set(r.id, novo); mudou = true; if (!local) contar("recebidos", t.nome, 1); }
     marcas.push([r.id, h]);
   });
@@ -315,7 +382,7 @@ async function receberConfig(E) {
   const snap = E.snapshot.configuracoes;
   if (snap.sujo) { snap.sujo = false; return false; } // acabou de enviar: o local é a verdade
   if (snap.hash !== undefined && hashTexto(JSON.stringify(linhaConfigCompleta())) !== snap.hash) return false;   // metas/remuneração alteradas aqui durante o ciclo: não sobrescrever
-  const buscar = () => restFetch("configuracoes?select=meta_semanal,meta_mensal" + (colunasRemuneracao ? ",ganho_fixo_turno,valor_por_entrega" : "") + "&user_id=eq." + encodeURIComponent(E.usuario));
+  const buscar = () => restFetch("configuracoes?select=meta_semanal,meta_mensal" + (colunasRemuneracao ? ",ganho_fixo_turno,valor_por_entrega,preferencias" : "") + "&user_id=eq." + encodeURIComponent(E.usuario));
   let linhas;
   try { linhas = await buscar(); }
   catch (e) {
@@ -335,6 +402,15 @@ async function receberConfig(E) {
   try {
     if (sem !== metaSemanal) { metaSemanal = sem; sem ? localStorage.setItem(CHAVE_META, String(sem)) : localStorage.removeItem(CHAVE_META); $("campoMeta").value = sem || ""; mudou = true; }
     if (men !== metaMensal) { metaMensal = men; men ? localStorage.setItem(CHAVE_META_MENSAL, String(men)) : localStorage.removeItem(CHAVE_META_MENSAL); $("campoMetaMensal").value = men || ""; mudou = true; }
+    // perfil profissional da nuvem: vale o mais recente (atualizadoEm); aparelho sem perfil adota o da nuvem
+    const prefs = colunasRemuneracao && linhas[0].preferencias && typeof linhas[0].preferencias === "object" && !Array.isArray(linhas[0].preferencias) ? linhas[0].preferencias : null;
+    if (prefs) {
+      preferenciasNuvem = { ...prefs }; delete preferenciasNuvem.perfil;
+      const remoto = typeof normalizarPerfil === "function" ? normalizarPerfil(prefs.perfil) : null;
+      if (remoto && (!perfilProfissional || Date.parse(remoto.atualizadoEm) > Date.parse(perfilProfissional.atualizadoEm))) {
+        if (definirPerfil(remoto, { manterData: true })) mudou = true;
+      }
+    }
     if (fixo !== remuneracao.fixo || porEntrega !== remuneracao.porEntrega) {   // vale só para turnos futuros; turnos antigos não são tocados
       remuneracao = { fixo, porEntrega };
       remuneracaoAtiva() ? localStorage.setItem(CHAVE_REMUNERACAO, JSON.stringify(remuneracao)) : localStorage.removeItem(CHAVE_REMUNERACAO);
@@ -412,6 +488,7 @@ async function sincronizar() {
   try {
     for (const t of TABELAS) { checar(); await enviarTabela(t, E); }
     checar(); await enviarConfig(E);
+    checar(); await enviarVeiculoAtivo(E);
     let mudou = false;
     for (const t of TABELAS) mudou = (await receberTabela(t, E)) || mudou;
     checar(); mudou = (await receberConfig(E)) || mudou;
@@ -483,6 +560,7 @@ async function garantirBackupAtivacao() {
 async function ativarSincronizacao() {
   const uid = usuarioAtual();
   if (!uid || ativando) return;
+  if (contaEmExclusao()) { toast("Esta conta tem exclusão agendada. Cancele a exclusão para sincronizar.", true); return; }
   ativando = true;
   try {
     const email = sessao.user.email, outraConta = Boolean(estadoSync) && estadoSync.usuario !== uid;
@@ -540,10 +618,10 @@ function contarPendencias() {
 function renderizarSync() {
   const status = $("statusSync");
   if (!status) return;
-  const logado = Boolean(usuarioAtual()), ativo = podeSincronizar();
+  const logado = Boolean(usuarioAtual()), ativo = podeSincronizar(), emExclusao = logado && contaEmExclusao();
   const outraConta = estadoSync && estadoSync.usuario !== usuarioAtual();
   status.innerHTML = "";
-  $("btnSyncAtivar").hidden = !logado || ativo;
+  $("btnSyncAtivar").hidden = !logado || ativo || emExclusao;
   $("botoesSync").hidden = !ativo;
   const temPreventivo = Boolean(lerJson(BACKUP_PREVENTIVO_CHAVE));
   $("btnDuplicatas").hidden = !ativo;
@@ -551,6 +629,12 @@ function renderizarSync() {
   $("botoesMigracao").hidden = !logado || !(ativo || temPreventivo);
   if (!logado) { $("relatorioMigracao").hidden = $("tituloRelatorio").hidden = $("blocoDuplicatas").hidden = true; return; }
   renderizarRelatorioMigracao();
+  if (emExclusao) {
+    status.append(linhaInfo("Sincronização", "Parada: exclusão da conta agendada", "d"));
+    status.append(el("p", "dica", "Os dados deste aparelho continuam aqui. Se você cancelar a exclusão, a sincronização volta sozinha."));
+    $("erroSync").textContent = "";
+    return;
+  }
 
   let estado = "Desativada neste aparelho";
   if (ativo) estado = !backupAutoriza() ? "Aguardando a cópia de segurança do aparelho" : sincronizando ? "Sincronizando..." : resultadoSync.offline ? "Sem internet (sincroniza ao voltar)" : "Ativa";
@@ -736,9 +820,14 @@ async function restaurarBackupPreventivo() {
 
   if (estadoSync) { estadoSync.ativo = false; cancelarCiclo("restauracao"); estadoSync.snapshot = {}; estadoSync.ultimoPull = {}; estadoSync.migracao = null; salvarEstadoSync(); }
   const p = b.pacote;
+  // Hodômetro: o km nunca diminui e veículos que só existem aqui são mantidos (capturado ANTES de substituir os dados)
+  const atualKm = { veiculos: extras.veiculos.slice(), combustivel: extras.combustivel.slice(), manutencoes: extras.manutencoes.slice() };
   movimentacoes = (Array.isArray(p.movimentacoes) ? p.movimentacoes : []).filter(registroValido);
   salvarDados();
-  Object.keys(extras).forEach((nome) => { extras[nome] = (Array.isArray(p[nome]) ? p[nome] : []).filter((i) => itemExtraValido(nome, i)); salvarExtras(nome); });
+  Object.keys(extras).forEach((nome) => {
+    const lista = nome === "veiculos" ? mesclarVeiculosRestaurados(p, atualKm) : Array.isArray(p[nome]) ? p[nome] : [];
+    extras[nome] = lista.filter((i) => itemExtraValido(nome, i)); salvarExtras(nome);
+  });
   metaSemanal = Number(p.metaSemanal) > 0 ? Number(p.metaSemanal) : 0;
   metaMensal = Number(p.metaMensal) > 0 ? Number(p.metaMensal) : 0;
   metaSemanal ? localStorage.setItem(CHAVE_META, String(metaSemanal)) : localStorage.removeItem(CHAVE_META);
@@ -807,6 +896,17 @@ function iniciarSync() {
   $("btnSyncAtivar").addEventListener("click", ativarSincronizacao);
   $("btnSyncAgora").addEventListener("click", () => sincronizar());
   $("btnSyncPausar").addEventListener("click", pausarSincronizacao);
+  // plano/exclusão atualizados pelo servidor: exclusão agendada para a sync; cancelada, ela volta
+  // (só reage quando a situação da exclusão muda: as consultas normais do plano não disparam sincronização)
+  let exclusaoVista = false;
+  document.addEventListener("movix:plano", () => {
+    const agora = contaEmExclusao();
+    if (agora === exclusaoVista) return;
+    exclusaoVista = agora;
+    if (agora) { cancelarCiclo("exclusao_pendente"); clearTimeout(timerSync); timerSync = null; }
+    renderizarSync();
+    if (!agora && podeSincronizar() && !sincronizando) sincronizar();
+  });
   $("btnDuplicatas").addEventListener("click", mostrarDuplicatas);
   $("btnRestaurarPreventivo").addEventListener("click", restaurarBackupPreventivo);
   // Backup JSON importado: registra a importação na conta (melhor esforço) e avisa se já foi feita

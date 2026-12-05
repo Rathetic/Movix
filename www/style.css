@@ -342,6 +342,10 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 /* Garagem */
 .novo-veiculo { margin-top: var(--sp-3); padding: var(--sp-3); border: 1px dashed var(--borda); border-radius: var(--r-md); }
 .novo-veiculo summary { cursor: pointer; font-weight: 600; color: var(--violeta-claro); }
+.novo-veiculo select:not([hidden]) + input:not([hidden]) { margin-top: var(--sp-2); }   /* "Outra marca": caixa de digitação logo abaixo da lista */
+.hodometro { margin-top: var(--sp-3); }                                            /* hodômetro manual no card do veículo */
+.hodometro-linha { display: flex; gap: var(--sp-2); }
+.hodometro-linha input { flex: 1 1 auto; min-width: 0; }
 /* ===== Navegação (etapa 2) =====
    • 1024 px ou mais : barra lateral completa (250 px), com botão para recolher
    • 701 a 1023 px   : barra lateral compacta (só ícones; o nome aparece numa dica)
@@ -629,7 +633,7 @@ html.tela-auth .so-lobby { display: inline-block; margin: 0 0 var(--sp-2); }
      • botão Pausar visível            -> turno em andamento (ou em pausa)
      • "Registrar turno encerrado" visível -> turno encerrado aguardando registro
    Depende de :has(); em navegador sem suporte o selo de status fica oculto. */
-.jornada, .frete, .financeiro, .graficos, .comb, .gar, .cof, .rec {
+.jornada, .frete, .financeiro, .graficos, .comb, .gar, .cof, .rec, .ajuda, .sobre {
   --fundo: #0B0912; --painel: #171222; --painel-2: #251B35;
   --violeta: #773FE5; --violeta-claro: #A77AFF;
   --verde: #35D6A0; --vermelho: #FF7278; --texto: #E0D8EB; --texto-suave: #A99FBE;
@@ -1191,3 +1195,256 @@ html.tela-auth .conta .auth-logo { margin-bottom: var(--sp-2); }
 @media (max-width: 700px) {
   .conta #contaVisitante, .conta #formNovaSenha, .conta .conta-card, .conta #relatorioMigracao.periodo { padding: var(--sp-4); }
 }
+
+/* =====================================================
+   Planos (Etapa 3): tela de Planos e card "Plano" da Conta. Só exibição; o plano vem do servidor (planos.js).
+   ===================================================== */
+.conta .conta-plano a.btn-secundario, .planos a.btn-principal { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.planos { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+.planos .alerta { padding: var(--sp-3) var(--sp-4); font-size: var(--fs-sm); line-height: 1.5; border-radius: var(--raio); }
+.planos .conta-card, .planos #planoAtual.periodo { padding: var(--sp-5); border-radius: var(--raio); border: 1px solid var(--borda); background: var(--painel); box-shadow: var(--sombra-sm); }
+.planos .plano-destaque { background: radial-gradient(120% 120% at 0% 0%, var(--violeta-suave), transparent 60%), linear-gradient(180deg, var(--painel-2), var(--painel)); border-color: var(--borda-forte); }
+.planos .subtitulo { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--texto-suave); }
+.planos .subtitulo .icone { width: 1.05rem; height: 1.05rem; color: var(--violeta-claro); }
+.planos .dica { margin-bottom: var(--sp-3); font-size: var(--fs-sm); line-height: 1.5; }
+.planos-grade { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+.plano-premium { border-color: var(--violeta); }
+.plano-preco { font-size: 1.25rem; font-weight: 700; margin-bottom: var(--sp-3); }
+.plano-preco span { display: block; font-size: var(--fs-sm); font-weight: 500; color: var(--texto-suave); }
+.plano-lista { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-2); font-size: var(--fs-sm); }
+.plano-lista li { position: relative; padding-left: 1.4em; line-height: 1.4; }
+.plano-lista li::before { content: "✓"; position: absolute; left: 0; color: var(--violeta-claro); font-weight: 700; }
+.planos #btnTenhoCodigo { margin: 0; color: var(--violeta-claro); font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 3px; }
+.planos #formFundador label { display: block; margin: var(--sp-4) 0 var(--sp-2); font-weight: 600; }
+.planos #codigoFundador { min-height: 48px; text-transform: uppercase; letter-spacing: .06em; }
+.planos #formFundador .btn-principal { margin-top: var(--sp-3); min-height: 52px; }
+.planos .aviso:empty { min-height: 0; margin-top: 0; }
+@media (min-width: 900px) { .planos-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ===== Garagem: escolha do veículo ativo no plano Free (Etapa 4) ===== */
+.escolha-veiculo { margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--borda-forte); border-radius: 12px; background: var(--violeta-suave); }
+.escolha-veiculo label { display: block; margin: var(--sp-2) 0; font-weight: 600; }
+.escolha-veiculo .aviso:empty { min-height: 0; margin-top: 0; }
+#veiculoAtivo option:disabled { color: var(--prata); }
+
+/* ===== Planos: assinar e cancelar pelo site (Etapa 5) ===== */
+.planos .plano-assinar { display: grid; gap: var(--sp-3); margin-top: var(--sp-4); }
+.planos .plano-assinar .btn-principal, .planos .plano-assinar .btn-secundario { min-height: 52px; }
+.planos #formDadosPagador { display: grid; gap: var(--sp-2); }
+.planos #formDadosPagador:not([hidden]) { padding-top: var(--sp-2); }
+.planos #formDadosPagador label { font-weight: 600; margin-top: var(--sp-2); }
+.planos #formDadosPagador input { min-height: 48px; }
+.planos #btnCancelarAssinatura { margin-top: var(--sp-3); color: var(--texto-suave); font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 3px; }
+
+/* ===== Anúncios (Etapa 7): só no plano Free, discretos e identificados ===== */
+.anuncio { display: block; min-height: 0; margin: var(--sp-4) 0; padding: var(--sp-3); border: 1px dashed var(--borda); border-radius: var(--raio); background: var(--painel); overflow: hidden; }
+.anuncio .anuncio-rotulo { display: block; margin-bottom: var(--sp-2); font-size: var(--fs-xs); letter-spacing: .08em; text-transform: uppercase; color: var(--texto-suave); }
+.anuncio ins.adsbygoogle { min-height: 90px; }
+
+/* ---------- Exclusão de conta (Etapa 9) ---------- */
+.aviso-exclusao { margin-bottom: var(--sp-4); }
+.aviso-exclusao p { margin: 0 0 var(--sp-3); }
+.lista-exclusao { margin: 0 0 var(--sp-4); padding-left: 1.2em; color: var(--texto-suave); font-size: var(--fs-sm); line-height: 1.5; }
+.lista-exclusao li + li { margin-top: var(--sp-2); }
+.btn-perigo { background: var(--vermelho); border-color: var(--vermelho); }
+.btn-perigo:hover { filter: brightness(1.08); }
+.exclusao-web { max-width: 560px; margin: 0 auto; padding: var(--sp-6) var(--sp-4) 48px; }
+.exclusao-web h1 { font-size: 1.5rem; margin-bottom: var(--sp-3); }
+.exclusao-web .conta-card { margin-top: var(--sp-4); padding: var(--sp-5); border-radius: var(--raio); border: 1px solid var(--borda); background: var(--painel); }
+.exclusao-web input[type="email"], .exclusao-web input[type="password"] { width: 100%; }
+.exclusao-web #blocoFeito { margin-top: var(--sp-4); }
+
+/* ===== Banner do AdMob (app Android, só no Free) =====
+   O banner nativo fica no rodapé, logo acima da barra do sistema. Enquanto ele aparece, o planos.js põe a classe
+   com-banner no <html> e a altura dele em --altura-anuncio; aqui o conteúdo, os avisos e a barra de abas sobem essa
+   altura, para o anúncio nunca ficar por cima de um botão do app. */
+html.com-banner body { padding-bottom: calc(var(--altura-anuncio, 0px) + var(--safe-bottom)); }
+html.com-banner .toast { bottom: calc(var(--sp-6) + var(--altura-anuncio, 0px) + var(--safe-bottom)); }
+@media (min-width: 701px) {
+  html.com-banner .menu { bottom: calc(var(--altura-anuncio, 0px) + var(--safe-bottom)); padding-bottom: 10px; }
+}
+@media (max-width: 700px) {
+  html.com-banner { --barra-inferior: calc(69px + var(--altura-anuncio, 0px) + var(--safe-bottom)); }
+  html.com-banner body { padding-bottom: calc(84px + var(--altura-anuncio, 0px) + var(--safe-bottom)); }
+  html.com-banner .toast { bottom: calc(96px + var(--altura-anuncio, 0px) + var(--safe-bottom)); }
+  html.com-banner .menu-inferior { bottom: calc(var(--altura-anuncio, 0px) + var(--safe-bottom)); padding-bottom: 6px; }
+}
+
+/* ===== Garagem em áreas (04/12/2026) =====
+   Visão geral, Combustível, Manutenção e Histórico. O nav.js marca a área aberta com .area-ativa; sem o nav.js
+   (nav-pronta ausente), as áreas aparecem uma abaixo da outra. A área Combustível reaproveita os estilos .comb da etapa 7. */
+html.nav-pronta .gar-area:not(.area-ativa) { display: none; }
+.gar-area { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-content: start; }
+.gar .gar-ativo { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--violeta-claro); }
+.gar .gar-ativo:empty { display: none; }
+.gar .gar-abas { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 0; background: var(--fundo); border: 1px solid var(--borda); border-radius: var(--r-lg); }
+.gar .gar-abas .aba { justify-content: center; text-align: center; min-height: var(--alvo-toque); padding: var(--sp-2) var(--sp-3); font-weight: 600; line-height: 1.2; text-decoration: none; background: transparent; border: 0; border-radius: var(--r-md); }
+.gar .gar-abas .aba .icone { width: 1.05rem; height: 1.05rem; flex: none; }
+.gar .gar-abas .aba:hover { background: rgba(255, 255, 255, .04); }
+.gar .gar-abas .aba.ativa { background: var(--grad); color: #fff; box-shadow: var(--sombra-destaque); }
+@media (min-width: 701px) { .gar .gar-abas { grid-template-columns: repeat(4, 1fr); } }
+.gar .gar-intro { margin: 0; font-size: var(--fs-sm); line-height: 1.5; }
+
+/* números de resumo (Visão geral, Combustível e Histórico): mesmos cards do resumo do veículo */
+.gar-numeros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+.gar-numeros > p:not(.dica) {
+  display: flex; flex-direction: column; gap: var(--sp-1); justify-content: space-between; margin: 0; padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--borda); border-radius: var(--raio); background: linear-gradient(160deg, var(--painel-2), var(--painel)); color: inherit;
+}
+.gar-numeros > p:not(.dica) > span:first-child { font-size: var(--fs-xs); font-weight: 600; color: var(--texto-suave); }
+.gar-numeros > p:not(.dica) > span:last-child { font-size: 1.05rem; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--texto); overflow-wrap: anywhere; }
+.gar-numeros > p.d > span:last-child { color: var(--vermelho); }
+.gar-numeros > p.dica { grid-column: 1 / -1; margin: 0; }
+@media (min-width: 1100px) { .comb-resumo .gar-numeros { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+#totaisHistoricoVeiculo { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: var(--sp-4); }
+@media (max-width: 380px) { #totaisHistoricoVeiculo { grid-template-columns: minmax(0, 1fr); } }
+.gar-atalhos { display: grid; gap: var(--sp-2); margin-top: var(--sp-4); }
+.gar-atalhos a { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: var(--alvo-toque); text-align: center; text-decoration: none; }
+.gar-atalhos a .icone { width: 1.05rem; height: 1.05rem; flex: none; }
+
+/* marcadores dos itens: combustível (bomba) e manutenção (chave), também no histórico unificado */
+.gar #listaCombustivel .item::after, .gar #listaHistoricoVeiculo .item.hist-comb::after { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='3' x2='15' y1='22' y2='22'/%3E%3Cline x1='4' x2='14' y1='9' y2='9'/%3E%3Cpath d='M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18'/%3E%3Cpath d='M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='3' x2='15' y1='22' y2='22'/%3E%3Cline x1='4' x2='14' y1='9' y2='9'/%3E%3Cpath d='M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18'/%3E%3Cpath d='M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5'/%3E%3C/svg%3E"); }
+.gar #listaHistoricoVeiculo .item.hist-manut::after { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z'/%3E%3C/svg%3E"); }
+.gar .comb-historico .historico .item { border-left-color: var(--borda); }
+
+/* ===== Ajuda e suporte e Sobre o Movix (04/12/2026) =====
+   Mesma identidade das outras telas: fundo escuro, cards, roxo em gradiente, branco e prata. */
+.ajuda p, .sobre p { line-height: 1.6; }
+.ajuda a, .sobre a { color: var(--violeta-claro); text-underline-offset: 3px; }
+.ajuda-passos { display: grid; gap: var(--sp-2); margin: 0; padding-left: 1.4rem; color: var(--texto); font-size: var(--fs-sm); line-height: 1.6; }
+.ajuda-passos li::marker { color: var(--violeta-claro); font-weight: 800; }
+.ajuda-topicos { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+@media (min-width: 1100px) { .ajuda-topicos { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.ajuda-item { border-top: 1px solid var(--borda); }
+.ajuda-item:first-of-type { border-top: 0; }
+.ajuda-item summary {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--alvo-toque); padding: var(--sp-2) 0;
+  cursor: pointer; list-style: none; font-size: var(--fs-sm); font-weight: 600; color: var(--texto);
+}
+.ajuda-item summary::-webkit-details-marker { display: none; }
+.ajuda-item summary::after { content: "+"; flex: none; width: 1.6rem; height: 1.6rem; display: grid; place-items: center; border-radius: 50%; color: var(--violeta-claro); background: var(--violeta-suave); font-weight: 800; }
+.ajuda-item[open] summary::after { content: "–"; }
+.ajuda-item p { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--texto-suave); }
+.links-institucionais { display: grid; gap: var(--sp-2); margin: var(--sp-3) 0 0; padding: 0; list-style: none; }
+.links-institucionais a { display: inline-flex; align-items: center; min-height: var(--alvo-toque); font-weight: 600; overflow-wrap: anywhere; }
+.sobre-marca { display: grid; justify-items: center; gap: var(--sp-2); text-align: center; background: radial-gradient(120% 120% at 50% 0%, rgba(119, 63, 229, .30), transparent 65%), linear-gradient(180deg, var(--painel-2), var(--painel)); border-color: var(--borda-forte); }
+.sobre-marca img { width: min(260px, 70%); height: auto; }
+.sobre-marca h2 { margin: 0; font-size: 1.6rem; font-weight: 800; letter-spacing: .18em; background: linear-gradient(180deg, #ffffff, #c9c3d6); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.sobre-slogan { margin: 0; font-weight: 600; color: var(--texto); }
+.sobre-versao { margin: 0; font-size: var(--fs-xs); letter-spacing: .08em; text-transform: uppercase; color: var(--texto-suave); }
+.sobre-texto p { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--texto); }
+.sobre-texto p:last-child { margin-bottom: 0; }
+.sobre-links .dica { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
+
+/* ===== Documentos e contato (04/12/2026): Política de Privacidade, Termos de Uso e dados do responsável ===== */
+.contato-email { margin: 0 0 var(--sp-3); }
+.contato-email a { display: inline-flex; align-items: center; min-height: var(--alvo-toque); font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+.ajuda-contato .jor-secao + .links-institucionais { margin-top: 0; }
+.sobre-lista { display: grid; gap: var(--sp-1); margin: 0 0 var(--sp-3); padding-left: 1.2rem; font-size: var(--fs-sm); color: var(--texto); }
+.sobre-lista li::marker { color: var(--violeta-claro); }
+.sobre-recursos p { margin: 0; font-size: var(--fs-sm); color: var(--texto); }
+.sobre-dados { display: grid; gap: var(--sp-1) var(--sp-4); margin: 0 0 var(--sp-4); }
+.sobre-dados dt { font-size: var(--fs-xs); font-weight: 600; color: var(--texto-suave); }
+.sobre-dados dd { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: 600; color: var(--texto); overflow-wrap: anywhere; }
+.auth-documentos { margin-top: var(--sp-3); font-size: var(--fs-sm); line-height: 1.5; }
+.auth-documentos a { color: var(--violeta-claro, #A77AFF); }
+.dlg-documento { width: min(760px, calc(100vw - 24px)); height: min(860px, calc(100dvh - 24px)); max-width: none; max-height: none; padding: 0; overflow: hidden; color: #E0D8EB; background: #0B0912; border: 1px solid #43345f; border-radius: 18px; }
+.dlg-documento[open] { display: flex; flex-direction: column; }
+.dlg-documento::backdrop { background: rgba(5, 3, 10, .72); }
+.dlg-documento-topo { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid #2f2542; background: #171222; }
+.dlg-documento-topo h2 { margin: 0; font-size: 1rem; color: #fff; }
+.dlg-documento-topo .btn-secundario { min-height: var(--alvo-toque); width: auto; margin: 0; }
+.dlg-documento iframe { flex: 1; width: 100%; border: 0; background: #0B0912; }
+
+/* Excluir conta: o pedido por e-mail é um link com cara de botão */
+.conta-exclusao a.btn-secundario { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); text-decoration: none; }
+
+/* ===== Núcleo financeiro (MOVIX 2.0, etapa 1): despesas pessoais fora do lucro do trabalho ===== */
+.resumo-pessoal { margin: 0 0 var(--sp-4); font-size: var(--fs-sm); color: var(--texto-suave); }
+
+/* ===== Perfil profissional e módulos (MOVIX 2.0, etapa 2) =====
+   Módulo desligado: some do menu, do "Mais" e das abas; a página não abre (o nav.js leva ao Início). Nada é apagado. */
+html.sem-modulo-garagem [data-rota="garagem"], html.sem-modulo-garagem [data-pagina="garagem"], html.sem-modulo-garagem #alertaManutencao,
+html.sem-modulo-jornada [data-rota="jornada"], html.sem-modulo-jornada [data-pagina="jornada"],
+html.sem-modulo-frete [data-rota="frete"], html.sem-modulo-frete [data-pagina="frete"],
+html.sem-modulo-servicos [data-rota="servicos"], html.sem-modulo-servicos [data-pagina="servicos"],
+html.sem-modulo-clientes [data-rota="clientes"], html.sem-modulo-clientes [data-pagina="clientes"] { display: none !important; }
+/* Trechos de outras páginas que só fazem sentido com o módulo ligado (Ajuda, por exemplo): data-modulo="..." (etapa 5) */
+html.sem-modulo-garagem [data-modulo="garagem"], html.sem-modulo-jornada [data-modulo="jornada"],
+html.sem-modulo-frete [data-modulo="frete"], html.sem-modulo-servicos [data-modulo="servicos"],
+html.sem-modulo-clientes [data-modulo="clientes"], html.sem-modulo-fidelidade [data-modulo="fidelidade"] { display: none !important; }
+html.tela-auth #blocoPerfil { display: none; }
+.perfil-card { margin-top: var(--sp-4); }
+.perfil-modulos { margin: var(--sp-3) 0 0; padding: 0; border: 0; display: grid; gap: var(--sp-2); }
+.perfil-modulos legend { margin-bottom: var(--sp-2); font-weight: 600; }
+.dica-perfil { margin: 0 0 var(--sp-4); font-size: var(--fs-sm); }
+
+/* ===== Serviços (MOVIX 2.0, etapa 4): catálogo e atendimentos ===== */
+.serv-grade { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+.serv-novo { margin-bottom: var(--sp-3); }
+.serv-ranking { margin: var(--sp-3) 0 0; padding: 0; list-style: none; display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
+.serv-ranking li { display: flex; justify-content: space-between; gap: var(--sp-2); }
+.item.serv-item .valor { color: var(--texto); }
+.item.serv-inativo { opacity: .6; }
+.btn-alternar { margin-left: var(--sp-2); }
+/* botões de linha (Ativar/Desativar, Tornar padrão): mesmo visual do Excluir, mas o destaque é violeta */
+.btn-alternar { background: transparent; color: var(--texto-suave); border: 1px solid var(--borda); border-radius: var(--r-sm); padding: var(--sp-2) 10px; cursor: pointer; font: inherit; font-size: var(--fs-sm); min-height: var(--alvo-toque); transition: color var(--t-normal), border-color var(--t-normal); }
+.btn-alternar:hover { color: var(--violeta-claro); border-color: var(--violeta); }
+/* Cartões com ações (Fontes e Serviços): texto em cima, botões embaixo, todos da mesma altura, lado a lado e
+   divididos por igual; no celular estreito quebram em linhas inteiras. O nome nunca se espreme letra a letra. */
+.item.com-acoes { flex-wrap: wrap; align-items: stretch; row-gap: var(--sp-2); }
+.item.com-acoes .info { flex: 1 1 100%; overflow-wrap: break-word; word-break: normal; }
+.item.com-acoes .valor { align-self: center; }
+.item.com-acoes .valor:empty { display: none; }
+.item.com-acoes .info + .valor { flex: 1 1 100%; text-align: left; }
+.item.com-acoes > button { flex: 1 1 0; min-width: 0; min-height: var(--alvo-toque, 44px); margin: 0; padding: var(--sp-2) var(--sp-2);
+  display: inline-flex; align-items: center; justify-content: center; text-align: center; line-height: 1.2; white-space: normal; }
+@media (max-width: 360px) { .item.com-acoes > button { flex-basis: 100%; } }
+.fonte-classificar { margin-top: var(--sp-2); width: 100%; }
+#listaFontes { margin-top: var(--sp-3); }
+/* Cadastro de fontes: chips das plataformas e calculadora de tarifa */
+.rec-sub { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: 700; color: var(--texto); }
+.chips-fontes { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.chip-fonte { min-height: var(--alvo-toque, 44px); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-pill); border: 1px solid var(--borda-forte);
+  background: var(--painel-2); color: var(--texto); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.chip-fonte:hover { border-color: var(--violeta); }
+.chip-fonte.chip-ja { border-color: var(--violeta); background: var(--violeta-suave); color: var(--violeta-claro); }
+.calc-cadastro, .calc-fonte { margin: var(--sp-2) 0; padding: var(--sp-3); border: 1px solid var(--borda); border-radius: var(--r-lg); background: var(--painel-2); }
+.calc-tarifas { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.calc-titulo { margin: 0 0 var(--sp-2); font-weight: 700; font-size: var(--fs-sm); }
+.calc-linhas { display: grid; gap: var(--sp-2); }
+.calc-linha { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr); align-items: center; gap: var(--sp-2); }
+.calc-linha input, .calc-linha .calc-qtd, .calc-linha .calc-valor { margin: 0; min-width: 0; width: 100%; }
+.calc-tarifas .fonte-tarifa { margin: 0; min-width: 0; }
+.calc-x { color: var(--texto-suave); font-weight: 700; }
+.calc-mais { margin-top: var(--sp-2); }
+.calc-total { margin: var(--sp-2) 0 0; font-weight: 700; color: var(--verde); min-height: 1.2em; }
+.aviso-tarifa { color: var(--amarelo); }
+/* Jornada: escolha da atividade (Entregas / Corridas); a tarifa global só aparece para entregas */
+.jor-atividade { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); max-width: 520px; margin: 0 auto var(--sp-3); }
+.jor-atividade button { flex: 1 1 0; min-height: var(--alvo-toque, 44px); border-radius: var(--r-pill); border: 1px solid var(--borda-forte);
+  background: transparent; color: var(--texto-suave); font: inherit; font-weight: 700; cursor: pointer; }
+.jor-atividade button.ativo { background: var(--grad); color: var(--branco); border-color: transparent; }
+.jor-atividade button:disabled { opacity: .45; cursor: not-allowed; }
+.jor-atividade .dica { flex: 1 1 100%; margin: 0; text-align: center; }
+.jor-atividade .dica:empty { display: none; }
+html[data-atividade="corrida"] .so-entrega { display: none; }
+.jor-fonte-ao-vivo { max-width: 520px; margin: 0 auto var(--sp-3); text-align: left; }
+/* Celular com o teclado aberto: a barra inferior sai para não cobrir o formulário (nav.js marca html.teclado-aberto) */
+@media (max-width: 700px) { html.teclado-aberto .menu-inferior { display: none; } }
+@media (min-width: 900px) {
+  .serv-grade { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+
+/* ===== Clientes (MOVIX 2.0, etapa 6) ===== */
+.btn-ver-cliente { margin-left: var(--sp-2); }
+/* Indicadores de rentabilidade (etapa 8, Premium) */
+.selo-premium { margin-left: var(--sp-2); padding: 2px 8px; border-radius: 999px; font-size: .7rem; font-weight: 700; letter-spacing: .02em;
+  background: var(--violeta); color: #fff; vertical-align: middle; }
+.ind-lista { margin: var(--sp-2) 0 var(--sp-3); padding-left: var(--sp-4); display: grid; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--texto-suave); }
+.ind-melhores { margin: var(--sp-2) 0 0; padding: 0; list-style: none; display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
+.ind-melhores li { display: flex; justify-content: space-between; gap: var(--sp-2); }
+/* Fidelidade (etapa 7) */
+#blocoBrinde { margin-top: var(--sp-2); }
+.item.cli-item .valor { color: var(--texto); }
+.cli-sumidos { margin: var(--sp-2) 0 0; padding-left: var(--sp-4); font-size: var(--fs-sm); color: var(--texto-suave); }
