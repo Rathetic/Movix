@@ -218,6 +218,7 @@ function definirModoAuth(modo) {
   document.querySelectorAll("#abasConta .aba").forEach((a) => a.classList.toggle("ativa", a.dataset.modo === modo));
   $("campoNomeAuth").hidden = modo !== "criar";
   $("campoConfirmarAuth").hidden = modo !== "criar";
+  $("authDocumentos").hidden = modo !== "criar";   // links da Política de Privacidade e dos Termos antes de criar a conta
   $("btnEsqueci").hidden = modo === "criar";
   $("btnAuth").textContent = modo === "criar" ? "Criar conta" : "Entrar";
   $("authSenha").autocomplete = modo === "criar" ? "new-password" : "current-password";

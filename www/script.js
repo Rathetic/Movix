@@ -17,10 +17,40 @@
 const CHAVE_STORAGE = "motograna:movimentacoes";
 
 // Categorias disponíveis para cada tipo de movimentação
+// Núcleo financeiro (MOVIX 2.0, etapa 1): as despesas se dividem em três grupos. Trabalho e Veículo são despesas
+// PROFISSIONAIS (entram no lucro); Pessoal são as despesas do dia a dia (moradia, contas, saúde...), que ficam fora do
+// lucro do trabalho, das metas, dos recordes e dos gráficos de lucro, e aparecem em "despesas pessoais" e na "sobra".
+// Os nomes antigos não mudam (dados já gravados e sincronizados continuam com o mesmo significado).
+const GRUPOS_DESPESA = Object.freeze([
+  { nome: "Trabalho", categorias: ["Alimentação", "Outros"] },
+  { nome: "Veículo", categorias: ["Combustível", "Manutenção", "Manutenção veicular", "Aluguel do veículo", "Pedágio", "Documentação/IPVA", "Multa"] },
+  { nome: "Pessoal", categorias: ["Moradia", "Água", "Energia", "Internet", "Gás", "Telefone", "Assinaturas e serviços", "Saúde", "Educação",
+    "Alimentação (casa)", "Compras pessoais", "Lazer", "Outras despesas pessoais"] }
+]);
+const CATEGORIAS_PESSOAIS = Object.freeze(GRUPOS_DESPESA[2].categorias);
+// Categorias do veículo: só os fluxos da Garagem lançam (abastecimento, manutenção e "outras despesas do veículo"). O
+// formulário manual do Financeiro não as oferece. CATEGORIAS continua com todas: registros antigos e sincronizados valem.
+const CATEGORIAS_VEICULO = Object.freeze(GRUPOS_DESPESA[1].categorias);
+const CATEGORIAS_OUTRAS_VEICULO = Object.freeze(["Aluguel do veículo", "Pedágio", "Documentação/IPVA", "Multa"]);
+// Recebimentos profissionais (MOVIX 2.0, etapa 3): as receitas também se dividem em grupos, e o perfil escolhe quais
+// aparecem no formulário (sem perfil: todos). Toda receita entra no lucro do trabalho; os nomes antigos não mudam.
+const GRUPOS_RECEITA = Object.freeze([
+  { chave: "apps", nome: "Aplicativos e corridas", categorias: ["iFood", "Uber Eats", "99", "Uber", "Táxi", "Entrega particular", "Corrida particular"] },
+  { chave: "servicos", nome: "Serviços e vendas", categorias: ["Serviço prestado", "Venda de produto", "Pacote ou plano de cliente"] },
+  { chave: "geral", nome: "Geral", categorias: ["Gorjeta", "Outros"] }
+]);
 const CATEGORIAS = {
-  ganho: ["iFood", "Uber Eats", "99", "Uber", "Táxi", "Entrega particular", "Corrida particular", "Gorjeta", "Outros"],
-  despesa: ["Combustível", "Manutenção", "Manutenção veicular", "Alimentação", "Aluguel do veículo", "Pedágio", "Documentação/IPVA", "Multa", "Outros"]
+  ganho: GRUPOS_RECEITA.flatMap((g) => g.categorias),
+  despesa: ["Combustível", "Manutenção", "Manutenção veicular", "Alimentação", "Aluguel do veículo", "Pedágio", "Documentação/IPVA", "Multa", "Outros",
+    ...CATEGORIAS_PESSOAIS]
 };
+// Natureza do dinheiro (regra ÚNICA do app): "receita", "profissional" ou "pessoal". Categoria desconhecida (registro
+// antigo, importado ou de outra versão) conta como profissional: assim os números de quem já usa o app não mudam.
+function naturezaDaMovimentacao(m) {
+  if (!m || m.tipo === "ganho") return "receita";
+  return CATEGORIAS_PESSOAIS.includes(m.categoria) ? "pessoal" : "profissional";
+}
+const ehDespesaPessoal = (m) => naturezaDaMovimentacao(m) === "pessoal";
 
 // Lista de movimentações em memória. Cada item:
 // { id, descricao, tipo, categoria, valor, data (AAAA-MM-DD) }
@@ -112,22 +142,28 @@ async function protegerAntes(origem, descricao) {
 
 // Soma ganhos, despesas e lucro das movimentações entre duas datas (inclusive).
 // Sem datas, soma tudo. Comparar textos AAAA-MM-DD funciona em ordem cronológica.
+// despesas = só as PROFISSIONAIS (trabalho e veículo), para "lucro" manter o significado de sempre;
+// pessoais = despesas pessoais; saldo (a "sobra") = lucro - pessoais.
 function calcularTotais(inicio, fim) {
   let ganhos = 0;
   let despesas = 0;
+  let pessoais = 0;
 
   movimentacoes.forEach(function (m) {
     if (inicio && m.data < inicio) return;
     if (fim && m.data > fim) return;
     if (m.tipo === "ganho") ganhos += m.valor;
+    else if (ehDespesaPessoal(m)) pessoais += m.valor;
     else despesas += m.valor;
   });
 
   // Arredonda para evitar erros de ponto flutuante (ex.: 0.1 + 0.2)
   ganhos = Math.round(ganhos * 100) / 100;
   despesas = Math.round(despesas * 100) / 100;
+  pessoais = Math.round(pessoais * 100) / 100;
   const lucro = Math.round((ganhos - despesas) * 100) / 100;
-  return { ganhos, despesas, lucro };
+  const saldo = Math.round((lucro - pessoais) * 100) / 100;
+  return { ganhos, despesas, lucro, pessoais, saldo };
 }
 
 // Descobre início e fim de hoje, da semana (segunda a domingo) e do mês
@@ -153,11 +189,16 @@ function obterPeriodos() {
 /* ---------- 5. Validação ---------- */
 
 // Retorna uma mensagem de erro, ou "" se estiver tudo certo
+function ehCategoriaManutencao(categoria) {
+  return categoria === "Manutenção" || categoria === "Manutenção veicular";
+}
+
 function validarFormulario() {
   const descricao = campoDescricao.value.trim();
   const valor = parseFloat(campoValor.value);
 
   if (descricao === "") return "Informe uma descrição.";
+  if (tipoSelecionado() === "despesa" && CATEGORIAS_VEICULO.includes(campoCategoria.value)) return "Despesas do veículo são registradas na Garagem.";
   if (!CATEGORIAS[tipoSelecionado()].includes(campoCategoria.value)) return "Escolha uma categoria.";
   if (!isFinite(valor) || valor <= 0) return "Informe um valor maior que zero.";
   if (campoData.value === "" || isNaN(new Date(campoData.value + "T00:00:00"))) return "Informe uma data válida.";
@@ -173,13 +214,49 @@ function mostrarErro(texto) {
 
 // Preenche o select de categorias conforme o tipo escolhido
 function atualizarCategorias() {
+  const categoriaAnterior = campoCategoria.value;
   campoCategoria.innerHTML = "";
-  CATEGORIAS[tipoSelecionado()].forEach(function (nome) {
-    const opcao = document.createElement("option");
-    opcao.value = nome;
-    opcao.textContent = nome;
-    campoCategoria.appendChild(opcao);
-  });
+  const opcao = (nome) => { const o = document.createElement("option"); o.value = nome; o.textContent = nome; return o; };
+  const grupoNoSelect = (g) => {
+    const grupo = document.createElement("optgroup");
+    grupo.label = g.nome;
+    g.categorias.forEach((nome) => grupo.appendChild(opcao(nome)));
+    campoCategoria.appendChild(grupo);
+  };
+  if (tipoSelecionado() === "despesa") {
+    GRUPOS_DESPESA.forEach(function (g) {            // grupos Trabalho, Veículo e Pessoal (mesmas categorias de CATEGORIAS.despesa)
+      if (g.nome === "Veículo") return;   // despesas do veículo só pela Garagem (que lança no Financeiro)
+      grupoNoSelect(g);
+    });
+  } else {
+    const visiveis = gruposDeReceitaDoPerfil();      // etapa 3: grupos de receita conforme a profissão
+    GRUPOS_RECEITA.filter((g) => visiveis.includes(g.chave)).forEach(grupoNoSelect);
+    campoDescricao.placeholder = visiveis.includes("apps") ? "Ex.: Corridas da noite" : "Ex.: Corte e barba, unhas, atendimento";
+  }
+  // mantém a categoria escolhida só se ela ainda estiver na lista (um grupo escondido deixaria o campo vazio)
+  if ([...campoCategoria.options].some((o) => o.value === categoriaAnterior)) campoCategoria.value = categoriaAnterior;
+}
+
+// Abastecimento por litros (Garagem > Combustível): o KM inicial vem do último abastecimento ou do hodômetro; só o
+// primeiro registro do veículo pede o KM de referência
+function atualizarKmInicialAbastecimento() {
+  const ultimo = extras.combustivel.filter((c) => c.veiculoId === veiculoAtivo).sort((a,b) => b.data.localeCompare(a.data) || b.kmFinal-a.kmFinal)[0];
+  const kmInicialCampo = $("kmInicialCombDespesa");
+  if (kmInicialCampo) {
+    const referencia = ultimo ? ultimo.kmFinal : (extras.veiculos.find(v => v.id === veiculoAtivo)?.kmAtual || 0);
+    kmInicialCampo.value = referencia > 0 ? referencia : "";
+    kmInicialCampo.readOnly = referencia > 0;
+    kmInicialCampo.closest("div").hidden = referencia > 0;
+  }
+}
+
+function obterKmInicialAbastecimento(kmFinal) {
+  const anteriores = extras.combustivel.filter((c) => c.veiculoId === veiculoAtivo && c.kmFinal < kmFinal);
+  if (anteriores.length) return Math.max(...anteriores.map((c) => c.kmFinal));
+  const kmVeiculo = extras.veiculos.find((v) => v.id === veiculoAtivo)?.kmAtual || 0;
+  if (kmVeiculo > 0 && kmVeiculo < kmFinal) return kmVeiculo;
+  const informado = Number($("kmInicialCombDespesa")?.value);
+  return $("kmInicialCombDespesa")?.value.trim() !== "" && Number.isFinite(informado) && informado >= 0 && informado < kmFinal ? informado : null;
 }
 
 // Atualiza os 3 cards do topo
@@ -189,6 +266,11 @@ function renderizarDashboard() {
   document.getElementById("totalDespesas").textContent = formatarMoeda(total.despesas);
   document.getElementById("totalLucro").textContent = formatarMoeda(total.lucro);
   document.querySelector(".card-lucro").classList.toggle("negativo", total.lucro < 0);
+  const pessoal = document.getElementById("resumoPessoal");          // só aparece quando há despesas pessoais
+  if (pessoal) {
+    pessoal.hidden = !(total.pessoais > 0);
+    pessoal.textContent = total.pessoais > 0 ? "Despesas pessoais: " + formatarMoeda(total.pessoais) + " • Sobra depois delas: " + formatarMoeda(total.saldo) : "";
+  }
 }
 
 // Cria uma linha do relatório (ex.: "Ganhos ........ R$ 100,00")
@@ -218,6 +300,7 @@ function renderizarRelatorio() {
       criarLinhaRelatorio("d", "Despesas", totais.despesas),
       criarLinhaRelatorio("l", "Lucro", totais.lucro)
     );
+    if (totais.pessoais > 0) bloco.append(criarLinhaRelatorio("d", "Despesas pessoais", totais.pessoais), criarLinhaRelatorio("l", "Sobra", totais.saldo));
     areaRelatorio.appendChild(bloco);
   });
 }
@@ -400,7 +483,7 @@ function mostrarAvisoBackup(texto, ehErro) {
 function montarPacoteBackup() {
   // Remuneração é uma configuração local (não altera turnos antigos), mas precisa
   // acompanhar o backup exportado para não se perder ao trocar/restaurar aparelho.
-  return { app: "Movix", versao: 2, movimentacoes, metaSemanal, combustivel: extras.combustivel, manutencoes: extras.manutencoes, turnos: extras.turnos, objetivos: extras.objetivos, veiculos: extras.veiculos, metaMensal, remuneracao: { ...remuneracao } };
+  return { app: "Movix", versao: 2, movimentacoes, metaSemanal, combustivel: extras.combustivel, manutencoes: extras.manutencoes, turnos: extras.turnos, objetivos: extras.objetivos, veiculos: extras.veiculos, servicos: extras.servicos, atendimentos: extras.atendimentos, clientes: extras.clientes, fontes: extras.fontes, turnoFontes: extras.turnoFontes, pagamentosFonte: extras.pagamentosFonte, fidelidade: programaSalvo ? { ...programaFidelidade } : null, metaMensal, remuneracao: { ...remuneracao }, perfil: perfilProfissional ? { ...perfilProfissional, modulos: { ...perfilProfissional.modulos } } : null };
 }
 
 // Baixa um arquivo .json com todas as movimentações
@@ -492,6 +575,8 @@ function importarBackup(arquivo) {
     dados = pacote.movimentacoes;
     if (!(await protegerAntes("pre_importacao", "importação de backup"))) { mostrarAvisoBackup("Importação cancelada. Nada foi alterado.", true); return; }
     importarExtras(pacote);
+    // perfil profissional (etapa 2): só preenche se este aparelho ainda não tem um (importação aditiva)
+    if (!perfilProfissional && normalizarPerfil(pacote.perfil)) definirPerfil(normalizarPerfil(pacote.perfil), { manterData: true });
 
     // Mantém a regra de importação aditiva: só preenche a remuneração quando este
     // aparelho ainda não tem uma configuração ativa. Backups antigos sem o campo seguem válidos.
@@ -557,7 +642,13 @@ const CHAVES_EXTRAS = {
   manutencoes: "motograna:manutencoes",
   turnos: "motograna:turnos",
   objetivos: "motograna:objetivos",
-  veiculos: "motograna:veiculos"
+  veiculos: "motograna:veiculos",
+  servicos: "motograna:servicos",            // catálogo (MOVIX 2.0, etapa 4)
+  atendimentos: "motograna:atendimentos",    // serviços realizados (etapa 4)
+  clientes: "motograna:clientes",            // clientes (etapa 6)
+  fontes: "motograna:fontes",                // fontes de recebimento (etapa 3b)
+  turnoFontes: "motograna:turnoFontes",      // turno ↔ fonte (etapa 3b)
+  pagamentosFonte: "motograna:pagamentosFonte"   // pagamentos recebidos das fontes (etapa 3b)
 };
 // Campos numéricos obrigatórios de cada tipo (valida dados salvos e importados)
 const CAMPOS_NUM = {
@@ -565,10 +656,16 @@ const CAMPOS_NUM = {
   manutencoes: ["valor", "km"],
   turnos: ["minutos", "ganhos", "entregas"],
   objetivos: ["meta", "guardado"],
-  veiculos: ["kmAtual"]
+  veiculos: ["kmAtual"],
+  servicos: ["preco"],
+  atendimentos: ["precoTabela", "desconto", "valor"],
+  clientes: [],
+  fontes: [],
+  turnoFontes: [],
+  pagamentosFonte: ["valor"]
 };
 const TIPOS_MANUTENCAO = ["Troca de óleo", "Pneus", "Kit relação", "Freios", "Corrente", "Outra"];
-const extras = { combustivel: [], manutencoes: [], turnos: [], objetivos: [], veiculos: [] };
+const extras = { combustivel: [], manutencoes: [], turnos: [], objetivos: [], veiculos: [], servicos: [], atendimentos: [], clientes: [], fontes: [], turnoFontes: [], pagamentosFonte: [] };
 
 const COR_VERDE = "#34d399", COR_VERMELHO = "#f87171", COR_VIOLETA = "#a78bfa", COR_TEXTO = "#a79fc2", COR_GRADE = "#2b2050";
 let tipoGrafico = "barras";
@@ -579,6 +676,7 @@ const $ = (id) => document.getElementById(id);
 const arred = (n) => Math.round(n * 100) / 100;
 const formatarNumero = (n) => n.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 const num = (id) => parseFloat($(id).value);
+const numInformado = (v) => (typeof v === "number" && isFinite(v) ? v : null);   // campo numérico opcional: ausente/inválido => null
 
 // Cria um elemento com classe e texto (textContent evita injeção de HTML)
 function el(tag, classe, texto) {
@@ -607,13 +705,48 @@ function aviso(id, texto, erro) {
 
 const ganhosDoDia = (data) => (data ? calcularTotais(data, data).ganhos : 0);
 
+/* --- Lançamentos gerados por um registro profissional (MOVIX 2.0, etapa 3) ---
+   ÚNICA rotina que cria a movimentação de um registro (turno, abastecimento, manutenção). Cada registro gera no máximo
+   UMA movimentação, ligada por origem { tipo, id }; excluir o registro remove essa movimentação. turno, combustivel e
+   manutencao têm coluna no servidor; "servico" (atendimento, etapa 4) só terá depois da migration 009 em produção: até
+   lá a sincronização envia esse ganho como um ganho comum e o vínculo fica neste aparelho (sync.js preserva). */
+const TIPOS_ORIGEM = Object.freeze(["turno", "combustivel", "manutencao", "servico"]);
+const movimentacaoDaOrigem = (tipo, id) => movimentacoes.find((m) => m.origem && m.origem.tipo === tipo && m.origem.id === id);
+
+// dados: { descricao, tipo: "ganho"|"despesa", categoria, valor, data }. Devolve "criado", "existente" ou "sem_valor"
+// (com { atualizar: true }, um lançamento existente recebe os dados novos e devolve "atualizado").
+function registrarMovimentacaoDeOrigem(origem, dados, opcoes = {}) {
+  if (!origem || !TIPOS_ORIGEM.includes(origem.tipo) || typeof origem.id !== "string" || !origem.id) return "invalido";
+  const campos = { descricao: String(dados.descricao).slice(0, 60), tipo: dados.tipo === "despesa" ? "despesa" : "ganho",
+    categoria: dados.categoria, valor: arred(dados.valor), data: dados.data };
+  const atual = movimentacaoDaOrigem(origem.tipo, origem.id);
+  if (atual) {
+    if (!opcoes.atualizar || !(campos.valor > 0)) return "existente";
+    Object.assign(atual, campos);
+    salvarDados();
+    return "atualizado";
+  }
+  if (!(campos.valor > 0)) return "sem_valor";
+  movimentacoes.push({ id: gerarId(), ...campos, origem: { tipo: origem.tipo, id: origem.id } });
+  salvarDados();
+  return "criado";
+}
+
+// Remove a movimentação ligada a um registro (se houver). Devolve quantas foram removidas.
+function removerMovimentacaoDaOrigem(tipo, id) {
+  const antes = movimentacoes.length;
+  movimentacoes = movimentacoes.filter((m) => !(m.origem && m.origem.tipo === tipo && m.origem.id === id));
+  const removidas = antes - movimentacoes.length;
+  if (removidas) salvarDados();
+  return removidas;
+}
+
 // Registra uma despesa na lista principal (usada pelas opções "lançar também como despesa")
 function lancarDespesa(descricao, categoria, valor, data, origem) {
-  if (origem && movimentacoes.some((m) => m.origem && m.origem.id === origem.id)) return; // evita duplicidade
-  const mov = { id: gerarId(), descricao: descricao.slice(0, 60), tipo: "despesa", categoria, valor: arred(valor), data };
-  if (origem) mov.origem = origem; // liga a despesa ao abastecimento/manutenção que a gerou
-  movimentacoes.push(mov);
+  if (origem) return registrarMovimentacaoDeOrigem(origem, { descricao, tipo: "despesa", categoria, valor, data });   // liga ao abastecimento/manutenção
+  movimentacoes.push({ id: gerarId(), descricao: descricao.slice(0, 60), tipo: "despesa", categoria, valor: arred(valor), data });
   salvarDados();
+  return "criado";
 }
 
 /* --- Remuneração do turno: ganho fixo + entregas x valor por entrega ---
@@ -658,29 +791,21 @@ function aplicarRemuneracao(idGanhos, idEntregas) {
 // mesmo quando o turno termina no dia seguinte.
 const CATEGORIA_GANHO_TURNO = "Entrega particular";
 const DESCRICAO_GANHO_TURNO = "Ganhos do turno";
-const movimentacaoDoTurno = (turnoId) => movimentacoes.find((m) => m.origem && m.origem.tipo === "turno" && m.origem.id === turnoId);
+const movimentacaoDoTurno = (turnoId) => movimentacaoDaOrigem("turno", turnoId);
 
 // Ganhos lançados à mão (sem origem) numa data: servem para avisar de possível duplicidade
 const ganhosManuaisDaData = (data) => arred(movimentacoes
   .filter((m) => m.tipo === "ganho" && !m.origem && m.data === data)
   .reduce((soma, m) => soma + m.valor, 0));
 
-// ÚNICA rotina que cria a movimentação de ganho de um turno.
+// Ganho de um turno: passa pela rotina única (registrarMovimentacaoDeOrigem).
 // Idempotente: se o turno já tem ganho lançado, não cria outro.
 function sincronizarMovimentacaoDoTurno(turno, categoria) {
-  if (movimentacaoDoTurno(turno.id)) return "existente";
-  if (!(turno.ganhos > 0)) return "sem_valor";
-  movimentacoes.push({
-    id: gerarId(),
-    descricao: DESCRICAO_GANHO_TURNO,
-    tipo: "ganho",
+  return registrarMovimentacaoDeOrigem({ tipo: "turno", id: turno.id }, {
+    descricao: DESCRICAO_GANHO_TURNO, tipo: "ganho",
     categoria: CATEGORIAS.ganho.includes(categoria) ? categoria : CATEGORIA_GANHO_TURNO,
-    valor: arred(turno.ganhos),
-    data: turno.data,
-    origem: { tipo: "turno", id: turno.id }   // liga o ganho ao turno que o gerou
+    valor: turno.ganhos, data: turno.data
   });
-  salvarDados();
-  return "criado";
 }
 
 // Antes de lançar, avisa se já há ganhos manuais na mesma data (evita contar o mesmo dinheiro duas vezes)
@@ -699,7 +824,7 @@ function linhaInfo(rotulo, texto, classe) {
 }
 
 // Item de lista no mesmo estilo do histórico principal
-function criarItem(classe, titulo, detalhe, direita, aoExcluir) {
+function criarItem(classe, titulo, detalhe, direita, aoExcluir, perguntaExcluir = "Excluir este registro?") {
   const li = el("li", "item " + classe);
   const info = el("div", "info");
   info.append(el("strong", "", titulo), el("small", "", detalhe));
@@ -707,7 +832,7 @@ function criarItem(classe, titulo, detalhe, direita, aoExcluir) {
   if (aoExcluir) {
     const b = el("button", "btn-excluir", "Excluir");
     b.type = "button";
-    b.addEventListener("click", () => { if (confirm("Excluir este registro?")) aoExcluir(); });
+    b.addEventListener("click", () => { if (confirm(perguntaExcluir)) aoExcluir(); });
     li.appendChild(b);
   }
   return li;
@@ -719,7 +844,13 @@ const maisRecentes = (lista) => [...lista].sort((a, b) => b.data.localeCompare(a
 /* --- Persistência dos dados novos --- */
 function itemExtraValido(nome, i) {
   return Boolean(i) && typeof i.id === "string"
-    && (nome === "objetivos" || nome === "veiculos" || /^\d{4}-\d{2}-\d{2}$/.test(i.data))
+    && (["objetivos", "veiculos", "servicos", "clientes", "fontes", "turnoFontes"].includes(nome) || /^\d{4}-\d{2}-\d{2}$/.test(i.data))
+    && (!["servicos", "atendimentos", "clientes", "fontes"].includes(nome) || (typeof i.nome === "string" && i.nome.trim() !== ""))
+    && !(nome === "atendimentos" && i.brinde === true && i.valor !== 0)   // brinde de fidelidade sempre tem valor zero
+    && !(nome === "atendimentos" && i.recebido !== undefined && typeof i.recebido !== "boolean")
+    && (nome !== "fontes" || (/^\d{4}-\d{2}-\d{2}$/.test(i.dataInicio) && typeof i.ativa === "boolean"))
+    && (nome !== "turnoFontes" || (typeof i.fonteId === "string" && i.fonteId !== ""))
+    && (nome !== "pagamentosFonte" || (typeof i.fonteId === "string" && i.fonteId !== "" && i.valor > 0))
     && CAMPOS_NUM[nome].every((c) => typeof i[c] === "number" && isFinite(i[c]));
 }
 
@@ -742,8 +873,10 @@ function salvarExtras(nome) {
 function removerExtra(nome, id) {
   extras[nome] = extras[nome].filter((i) => i.id !== id);
   salvarExtras(nome);
-  // apaga SOMENTE a despesa vinculada a este registro
-  movimentacoes = movimentacoes.filter((m) => !(m.origem && m.origem.id === id));
+  // apaga SOMENTE o lançamento ligado a este registro (despesa do abastecimento/manutenção ou ganho do turno)
+  const tipoOrigem = { combustivel: "combustivel", manutencoes: "manutencao", turnos: "turno", atendimentos: "servico" }[nome];
+  if (tipoOrigem) removerMovimentacaoDaOrigem(tipoOrigem, id);
+  if (nome === "turnos") definirFonteDoTurno(id, "");   // etapa 3b: a ligação com a fonte sai junto
   salvarDados();
   atualizarTela();
   toast("Registro excluído.");
@@ -797,18 +930,83 @@ function aoSalvarCombustivel(ev) {
   atualizarTela();
 }
 
+// Abastecimento por litros (Garagem > Combustível). Mesma regra que ficava no formulário do Financeiro: 1 abastecimento +
+// 1 despesa "Combustível" ligada a ele (origem), encadeado no maior KM conhecido do veículo.
+function validarAbastecimento(valor, data) {
+  const km = Number($("kmCombDespesa").value), litros = Number($("litrosCombDespesa").value);
+  if (!veiculoAtivo) return "Cadastre ou selecione um veículo na Garagem antes de registrar o abastecimento.";
+  if ($("kmCombDespesa").value.trim() === "" || !Number.isFinite(km) || km <= 0) return "Informe o KM atual do veículo.";
+  if (!Number.isFinite(litros) || litros <= 0) return "Informe a quantidade de litros abastecidos.";
+  if ($("kmInicialCombDespesa").value.trim() !== "") {
+    const inicial = Number($("kmInicialCombDespesa").value);
+    if (!Number.isFinite(inicial) || inicial < 0 || inicial >= km) return "O KM inicial deve ser menor que o KM atual.";
+  }
+  if (!obterKmInicialAbastecimento(km)) return "Informe o KM inicial de referência para o primeiro abastecimento.";
+  if (obterKmInicialAbastecimento(km) >= km) return "O KM atual deve ser maior que o último KM registrado.";
+  if (!Number.isFinite(valor) || valor <= 0) return "Informe o valor pago.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return "Informe a data do abastecimento.";
+  return "";
+}
+function aoRegistrarAbastecimento(ev) {
+  ev.preventDefault();
+  const valor = arred(parseFloat($("valorAbastecimento").value)), data = $("dataAbastecimento").value;
+  const erro = validarAbastecimento(valor, data);
+  if (erro) return aviso("mensagemAbastecimento", erro, true);
+  const id = gerarId(), kmFinal = Number($("kmCombDespesa").value), kmInicial = obterKmInicialAbastecimento(kmFinal);
+  const litros = Number($("litrosCombDespesa").value), distancia = arred(kmFinal - kmInicial);
+  extras.combustivel.push({ id, data, veiculoId: veiculoAtivo, kmInicial, kmFinal, consumo: arred(distancia / litros), preco: arred(valor / litros),
+    distancia, litros: arred(litros), custo: valor });
+  salvarExtras("combustivel");
+  lancarDespesa("Combustível • " + formatarNumero(litros) + " L • " + nomeVeiculo(), "Combustível", valor, data, { tipo: "combustivel", id });
+  ["kmCombDespesa", "litrosCombDespesa", "valorAbastecimento"].forEach((c) => { $(c).value = ""; });
+  aviso("mensagemAbastecimento", "Abastecimento registrado! " + formatarMoeda(valor) + " lançados no Financeiro.", false);
+  atualizarTela();
+}
+// Outras despesas do veículo (aluguel, pedágio, documentação/IPVA, multa): lançamento simples no Financeiro
+function aoRegistrarDespesaVeiculo(ev) {
+  ev.preventDefault();
+  const categoria = $("despVeicCategoria").value, valor = parseFloat($("despVeicValor").value), data = $("despVeicData").value;
+  if (!CATEGORIAS_OUTRAS_VEICULO.includes(categoria)) return aviso("mensagemDespesaVeiculo", "Escolha a categoria.", true);
+  if (!Number.isFinite(valor) || valor <= 0) return aviso("mensagemDespesaVeiculo", "Informe um valor maior que zero.", true);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return aviso("mensagemDespesaVeiculo", "Informe a data.", true);
+  const descricao = $("despVeicDescricao").value.trim() || categoria + (extras.veiculos.length ? " • " + nomeVeiculo() : "");
+  lancarDespesa(descricao, categoria, valor, data);
+  $("despVeicValor").value = ""; $("despVeicDescricao").value = "";
+  aviso("mensagemDespesaVeiculo", "Despesa registrada! " + formatarMoeda(arred(valor)) + " lançados no Financeiro.", false);
+  atualizarTela();
+}
+function renderizarDespesasVeiculo() {
+  const ul = $("listaDespesasVeiculo");
+  if (!ul) return;
+  ul.innerHTML = "";
+  const lista = maisRecentes(movimentacoes.filter((m) => m.tipo === "despesa" && CATEGORIAS_OUTRAS_VEICULO.includes(m.categoria))).slice(0, 10);
+  if (!lista.length) return listaVazia(ul, "Nenhuma outra despesa do veículo registrada.");
+  lista.forEach((m) => ul.append(criarItem("despesa", m.descricao, formatarData(m.data) + " • " + m.categoria, formatarMoeda(m.valor), () => {
+    movimentacoes = movimentacoes.filter((x) => x.id !== m.id);
+    salvarDados();
+    atualizarTela();
+    toast("Despesa excluída.");
+  }, "Excluir esta despesa? Ela sai também do Financeiro.")));
+}
+
 function renderizarListaCombustivel() {
   const ul = $("listaCombustivel");
   ul.innerHTML = "";
   const doVeiculo = extras.combustivel.filter((c) => c.veiculoId === veiculoAtivo);
+  atualizarKmInicialAbastecimento();
+  renderizarDespesasVeiculo();
   if (!doVeiculo.length) return listaVazia(ul, "Nenhum abastecimento deste veículo ainda.");
-  maisRecentes(doVeiculo).forEach((c) => ul.append(criarItem(
-    "despesa",
-    formatarData(c.data) + " • " + formatarNumero(c.distancia) + " km",
-    formatarNumero(c.litros) + " L a " + formatarMoeda(c.preco) + "/L • " + formatarNumero(c.consumo) + " km/L",
-    formatarMoeda(c.custo),
-    () => removerExtra("combustivel", c.id)
-  )));
+  maisRecentes(doVeiculo).forEach((c) => {
+    // Registros antigos podem não ter distancia/litros: mostra só o que foi gravado (nada é inventado nem salvo)
+    const distancia = numInformado(c.distancia), litros = numInformado(c.litros);
+    ul.append(criarItem(
+      "despesa",
+      formatarData(c.data) + " • " + (distancia !== null ? formatarNumero(distancia) + " km" : "km " + formatarNumero(c.kmInicial) + " → " + formatarNumero(c.kmFinal)),
+      (litros !== null ? formatarNumero(litros) + " L a " : "") + formatarMoeda(c.preco) + "/L • " + formatarNumero(c.consumo) + " km/L",
+      formatarMoeda(c.custo),
+      () => removerExtra("combustivel", c.id)
+    ));
+  });
 }
 
 /* --- 2. Manutenção --- */
@@ -876,6 +1074,16 @@ function renderizarManutencao() {
   $("kmAtual").textContent = kmAtual() > 0
     ? "Km atual estimado: " + formatarNumero(kmAtual()) + " km (maior quilometragem registrada)."
     : "Registre abastecimentos ou manutenções com quilometragem para acompanhar o km do veículo.";
+  $("kmHodometro").placeholder = kmAtual() > 0 ? String(kmAtual()) : "";
+  // trocou o veículo ativo: o valor digitado, o aviso e a confirmação pendente eram do veículo anterior
+  const formKm = $("formHodometro");
+  if (formKm.dataset.veiculo !== veiculoAtivo) {
+    formKm.dataset.veiculo = veiculoAtivo;
+    $("kmHodometro").value = "";
+    $("hodometroMsg").textContent = "";
+    $("hodometroMsg").className = "aviso";
+    kmAguardandoConfirmacao = null;
+  }
 
   const todos = calcularLembretes(), lembretes = todos.filter((l) => l.m.veiculoId === veiculoAtivo), ul = $("listaLembretes");
   ul.innerHTML = "";
@@ -886,7 +1094,7 @@ function renderizarManutencao() {
   const urgentes = todos.filter((l) => l.estado !== "ok").length;
   const alerta = $("alertaManutencao");
   alerta.hidden = urgentes === 0;
-  alerta.textContent = "🔧 " + urgentes + (urgentes === 1 ? " manutenção vencida ou perto de vencer" : " manutenções vencidas ou perto de vencer") + ". Veja a seção Manutenção.";
+  alerta.textContent = "🔧 " + urgentes + (urgentes === 1 ? " manutenção vencida ou perto de vencer" : " manutenções vencidas ou perto de vencer") + ". Veja em Garagem › Manutenção.";
 
   const hist = $("listaManutencao");
   hist.innerHTML = "";
@@ -931,6 +1139,7 @@ function agruparMovimentacoes(agrup, intervalo) {
   movimentacoes.forEach((m) => {
     if (intervalo && foraDoIntervalo(m.data, intervalo)) return;
     const k = chaveGrupo(m.data, agrup);
+    if (ehDespesaPessoal(m)) return;                    // gráficos de lucro, recordes e desempenho: só o dinheiro do trabalho
     grupos[k] = grupos[k] || { g: 0, d: 0 };
     if (m.tipo === "ganho") grupos[k].g += m.valor; else grupos[k].d += m.valor;
   });
@@ -1036,7 +1245,8 @@ function renderizarCategorias() {
   box.innerHTML = "";
   movimentacoes.forEach((m) => {
     if (m.tipo !== "despesa" || foraDoIntervalo(m.data, intervalo)) return;
-    totais[m.categoria] = (totais[m.categoria] || 0) + m.valor;
+    const nome = ehDespesaPessoal(m) ? m.categoria + " (pessoal)" : m.categoria;
+    totais[nome] = (totais[nome] || 0) + m.valor;
     soma += m.valor;
   });
   const ordem = Object.keys(totais).sort((a, b) => totais[b] - totais[a]);
@@ -1070,10 +1280,12 @@ function aoSalvarTurno(ev) {
   if (minutos < 0) minutos += 1440; // turno que passa da meia-noite
   minutos = Math.max(1, minutos - pausaPendente); // desconta as pausas (duração efetiva)
   if (!isFinite(ganhos) || ganhos < 0) return aviso("mensagemTurno", "Informe os ganhos do turno.", true);
-  if (!Number.isInteger(entregas) || entregas < 0) return aviso("mensagemTurno", "Informe a quantidade de entregas (número inteiro).", true);
+  if (!Number.isInteger(entregas) || entregas < 0) return aviso("mensagemTurno", "Informe a quantidade de " + rotuloQuantidade(2) + " (número inteiro).", true);
 
   const automatico = prefillTurno && prefillTurno.data === data && prefillTurno.ini === ini && prefillTurno.fim === fim;
-  extras.turnos.push({ id: gerarId(), data, inicio: ini, fim, minutos, ganhos: arred(ganhos), entregas, pausaMin: pausaPendente, registro: automatico ? "automático" : "manual", ...(isFinite(km) && km >= 0 ? { km } : {}) });
+  const novoTurno = { id: gerarId(), data, inicio: ini, fim, minutos, ganhos: arred(ganhos), entregas, pausaMin: pausaPendente, registro: automatico ? "automático" : "manual", veiculoId: veiculoIdValido(prefillTurno && prefillTurno.veiculoId) || veiculoIdValido(veiculoAtivo), ...(isFinite(km) && km >= 0 ? { km } : {}) };
+  extras.turnos.push(novoTurno);
+  definirFonteDoTurno(novoTurno.id, $("fonteTurno") ? $("fonteTurno").value : "");   // etapa 3b
   pausaPendente = 0;
   prefillTurno = null;
   salvarExtras("turnos");
@@ -1097,16 +1309,17 @@ function renderizarTurnos() {
     linhaInfo("Horas trabalhadas (total)", horasTexto(t.min)),
     linhaInfo("Ganhos nos turnos", formatarMoeda(arred(t.g)), "g"),
     linhaInfo("Média por hora", formatarMoeda(arred(t.g / (t.min / 60))), "g"),
-    linhaInfo("Média por entrega", t.e > 0 ? formatarMoeda(arred(t.g / t.e)) : "—", "l g")
+    linhaInfo("Média por " + rotuloQuantidade(1), t.e > 0 ? formatarMoeda(arred(t.g / t.e)) : "—", "l g")
   );
   maisRecentes(extras.turnos).forEach((x) => {
-    const lancado = Boolean(movimentacaoDoTurno(x.id));
+    const ganhoLancado = movimentacaoDoTurno(x.id), lancado = Boolean(ganhoLancado);
     const li = criarItem(
       "ganho",
       formatarData(x.data) + " • " + x.inicio + " às " + x.fim + " (" + horasTexto(x.minutos) + ")" + (x.registro === "manual" ? " • horário manual" : ""),
-      formatarMoeda(arred(x.ganhos / (x.minutos / 60))) + "/h • " + x.entregas + " entregas" + (x.entregas > 0 ? " • " + formatarMoeda(arred(x.ganhos / x.entregas)) + "/entrega" : "") + (lancado ? " • ganho lançado" : ""),
+      (moduloAtivo("garagem") ? (veiculoIdValido(x.veiculoId) ? nomeDoVeiculo(x.veiculoId) : "Sem veículo associado") + " • " : "") + formatarMoeda(arred(x.ganhos / (x.minutos / 60))) + "/h • " + x.entregas + " " + rotuloQuantidade(x.entregas) + (x.entregas > 0 ? " • " + formatarMoeda(arred(x.ganhos / x.entregas)) + "/" + rotuloQuantidade(1) : "") + (fonteDoTurno(x.id) ? " • " + fonteDoTurno(x.id).nome : "") + (lancado ? " • ganho lançado" : ""),
       formatarMoeda(x.ganhos),
-      () => removerExtra("turnos", x.id)
+      () => removerExtra("turnos", x.id),
+      lancado ? "Excluir este turno? O ganho de " + formatarMoeda(ganhoLancado.valor) + " lançado por ele no Financeiro também será excluído." : undefined
     );
     if (!lancado && x.ganhos > 0) {   // permite lançar depois (turno finalizado sem lançar)
       const b = el("button", "btn-lancar", "Lançar ganho");
@@ -1199,7 +1412,8 @@ function melhorDe(obj, valorFn) {
 
 function renderizarRecordes() {
   const dias = agruparMovimentacoes("dia"), semanas = agruparMovimentacoes("semana"), meses = agruparMovimentacoes("mes");
-  const entregas = {}, porHora = {};
+  const entregas = {}, porHora = {}, atendimentosDia = {};
+  extras.atendimentos.forEach((a) => { atendimentosDia[a.data] = (atendimentosDia[a.data] || 0) + 1; });
   extras.turnos.forEach((t) => {
     entregas[t.data] = (entregas[t.data] || 0) + t.entregas;
     if (t.minutos > 0) porHora[t.id] = { v: t.ganhos / (t.minutos / 60), data: t.data };
@@ -1211,8 +1425,13 @@ function renderizarRecordes() {
     ["🗓️ Melhor mês", melhorDe(meses, (x) => x.g), moeda, (k) => k.slice(5) + "/" + k.slice(0, 4)],
     ["📦 Mais entregas em um dia", melhorDe(entregas, (x) => x), (v) => v + " entregas", formatarData],
     ["💰 Maior lucro líquido diário", melhorDe(dias, (x) => x.g - x.d), moeda, formatarData],
-    ["⚡ Recorde de ganhos por hora", melhorDe(porHora, (x) => x.v), (v) => moeda(v) + "/h", (k) => formatarData(porHora[k].data)]
-  ];
+    ["⚡ Recorde de ganhos por hora", melhorDe(porHora, (x) => x.v), (v) => moeda(v) + "/h", (k) => formatarData(porHora[k].data)],
+    ["✂️ Mais atendimentos em um dia", melhorDe(atendimentosDia, (x) => x), (v) => v + (v === 1 ? " atendimento" : " atendimentos"), formatarData]
+  ].filter(([titulo]) => {   // etapa 5: recordes de um módulo desligado saem da grade (os dados continuam guardados)
+    if (titulo.startsWith("📦") || titulo.startsWith("⚡")) return moduloAtivo("jornada");
+    if (titulo.startsWith("✂️")) return moduloAtivo("servicos");
+    return true;
+  });
   const grade = $("gradeRecordes");
   grade.innerHTML = "";
   lista.forEach(([titulo, m, formatarValor, formatarChave]) => {
@@ -1226,7 +1445,39 @@ function renderizarRecordes() {
 /* --- Backup: inclui os dados novos (e continua aceitando backups antigos) --- */
 const temDadosExtras = () => Object.keys(extras).some((n) => extras[n].length > 0) || metaSemanal > 0;
 
+/* --- Hodômetro nas restaurações e importações: o km nunca diminui automaticamente ---
+   Candidatos por veículo: kmAtual (estado atual e backup), kmFinal dos abastecimentos e km das manutenções (atuais e do backup).
+   Só valem números finitos >= 0; sem nenhum válido, 0. Um veículo nunca é descartado por ter km inválido. */
+const kmCandidato = (v) => (typeof v === "number" && isFinite(v) && v >= 0 ? v : null);
+function maioresKmPorVeiculo(...fontes) {                     // fontes: { veiculos, combustivel, manutencoes }
+  const maiores = new Map();
+  const considerar = (id, valor) => { const km = kmCandidato(valor); if (typeof id === "string" && km !== null && !(maiores.get(id) >= km)) maiores.set(id, km); };
+  fontes.forEach((f) => {
+    if (!f) return;
+    (Array.isArray(f.veiculos) ? f.veiculos : []).forEach((v) => { if (v) considerar(v.id, v.kmAtual); });
+    (Array.isArray(f.combustivel) ? f.combustivel : []).forEach((c) => { if (c) considerar(c.veiculoId, c.kmFinal); });
+    (Array.isArray(f.manutencoes) ? f.manutencoes : []).forEach((m) => { if (m) considerar(m.veiculoId, m.km); });
+  });
+  return maiores;
+}
+const comMaiorKm = (v, maiores) => ({ ...v, kmAtual: maiores.has(v.id) ? maiores.get(v.id) : 0 });
+// Veículo padrão criado automaticamente e nunca usado (mesma regra da importação e da sincronização)
+const ehVeiculoPadraoVazio = (v, ...fontes) => v.apelido === "Minha moto" && !v.marca && !v.modelo && !v.placa && !(kmCandidato(v.kmAtual) > 0)
+  && !fontes.some((f) => f && [...(Array.isArray(f.combustivel) ? f.combustivel : []), ...(Array.isArray(f.manutencoes) ? f.manutencoes : [])].some((r) => r && r.veiculoId === v.id));
+// Restauração (substitui o estado): veículos do backup com o maior km conhecido + veículos que só existem no estado atual.
+function mesclarVeiculosRestaurados(restaurado, atual) {      // restaurado/atual: { veiculos, combustivel, manutencoes }
+  const maiores = maioresKmPorVeiculo(atual, restaurado);
+  const doBackup = (Array.isArray(restaurado.veiculos) ? restaurado.veiculos : []).filter((v) => v && typeof v === "object" && typeof v.id === "string").map((v) => comMaiorKm(v, maiores));
+  const ids = new Set(doBackup.map((v) => v.id));
+  const soAqui = (Array.isArray(atual.veiculos) ? atual.veiculos : []).filter((v) => v && typeof v.id === "string" && !ids.has(v.id) && !(doBackup.length && ehVeiculoPadraoVazio(v, atual, restaurado)))
+    .map((v) => comMaiorKm(v, maiores));
+  return [...doBackup, ...soAqui];
+}
+
 function importarExtras(pacote) {
+  // Hodômetro: maior km válido entre o estado atual e o backup (calculado antes de qualquer alteração)
+  const maioresKm = maioresKmPorVeiculo(extras, pacote);
+  const veiculosDoBackup = (Array.isArray(pacote.veiculos) ? pacote.veiculos : []).filter((v) => v && typeof v === "object" && typeof v.id === "string").map((v) => comMaiorKm(v, maioresKm));
   // Se o app só tem o veículo padrão vazio, ele sai para dar lugar aos veículos do backup
   const padrao = extras.veiculos[0];
   if (Array.isArray(pacote.veiculos) && pacote.veiculos.length && extras.veiculos.length === 1 && padrao.apelido === "Minha moto" && !padrao.marca && padrao.kmAtual === 0
@@ -1234,11 +1485,15 @@ function importarExtras(pacote) {
     extras.veiculos = [];
   }
   Object.keys(extras).forEach((nome) => {
-    const lista = Array.isArray(pacote[nome]) ? pacote[nome] : [];
+    const lista = nome === "veiculos" ? veiculosDoBackup : Array.isArray(pacote[nome]) ? pacote[nome] : [];
     const ids = new Set(extras[nome].map((i) => i.id));
     lista.forEach((i) => {
       if (itemExtraValido(nome, i) && !ids.has(i.id)) { extras[nome].push(i); ids.add(i.id); }
     });
+    if (nome === "veiculos") {                       // veículo que já existia e veio no backup: o km só sobe, os demais campos não mudam
+      const noBackup = new Set(veiculosDoBackup.map((v) => v.id));
+      extras.veiculos.forEach((v) => { if (noBackup.has(v.id) && maioresKm.get(v.id) > v.kmAtual) v.kmAtual = maioresKm.get(v.id); });
+    }
     salvarExtras(nome);
   });
   const meta = parseFloat(pacote.metaSemanal);
@@ -1247,21 +1502,27 @@ function importarExtras(pacote) {
     try { localStorage.setItem(CHAVE_META, String(meta)); } catch (erro) { /* ignora */ }
     $("campoMeta").value = meta;
   }
+  const prog = normalizarPrograma(pacote.fidelidade);   // etapa 7: só preenche se este aparelho ainda não tem programa
+  if (!programaSalvo && prog) salvarPrograma(prog);
   const mensal = parseFloat(pacote.metaMensal);
   if (metaMensal <= 0 && isFinite(mensal) && mensal > 0) {
     metaMensal = mensal;
     try { localStorage.setItem(CHAVE_META_MENSAL, String(mensal)); } catch (erro) { /* ignora */ }
     $("campoMetaMensal").value = mensal;
   }
+  const idsVeiculos = new Set(extras.veiculos.map((v) => v.id));
+  let soltos = false;
+  extras.turnos.forEach((t) => { if (t.veiculoId && !idsVeiculos.has(t.veiculoId)) { t.veiculoId = null; soltos = true; } });
+  if (soltos) salvarExtras("turnos");                // turno importado de um veículo que não veio no backup
   prepararVeiculos(); // liga registros importados sem veículo ao veículo padrão
 }
 
 /* ---------- 6.3 Passo 2: garagem, turno ao vivo, metas, resumo e alertas ---------- */
 
-// Planos: preparado para o futuro, mas NADA é bloqueado ou cobrado por enquanto.
-const PLANOS = { free: { maxVeiculos: 1 }, premium: { maxVeiculos: Infinity } };
-const PLANO_ATUAL = "free";
-const APLICAR_LIMITE_PLANO = false;
+// Planos (etapa 4): o limite de 1 veículo ativo do Free é decidido pelo SERVIDOR; o planos.js só repassa o que a tela precisa.
+// null = sem limite conhecido (Premium, regra desligada, sem conta, sem internet ou servidor sem planos): nada é bloqueado
+// aqui, e o banco continua garantindo a regra. Nunca apaga dados: veículos fora do limite só ficam "arquivados" na tela.
+const regraPlano = () => (window.MovixPlanos && typeof window.MovixPlanos.regraVeiculos === "function" ? window.MovixPlanos.regraVeiculos() : null);
 
 const CHAVE_VEICULO_ATIVO = "motograna:veiculoAtivo";
 const CHAVE_TURNO = "motograna:turnoAtual";
@@ -1276,6 +1537,7 @@ let prefillTurno = null; // horários preenchidos pelo cronômetro (para saber s
 
 const moeda = (v) => formatarMoeda(arred(v));
 const veiculoAtivoId = () => veiculoAtivo;
+const veiculoIdValido = (id) => id && extras.veiculos.some((v) => v.id === id) ? id : null;
 const nomeDoVeiculo = (id) => { const v = extras.veiculos.find((x) => x.id === id); return v ? v.apelido : "Veículo"; };
 const nomeVeiculo = () => nomeDoVeiculo(veiculoAtivo);
 const kmDoVeiculo = (vid) => Math.max(0,
@@ -1307,18 +1569,110 @@ function definirVeiculoAtivo(id) {
   try { localStorage.setItem(CHAVE_VEICULO_ATIVO, id); } catch (erro) { /* ignora */ }
 }
 
+/* ---------- cadastro de veículo: listas de marca, modelo e ano ----------
+   A lista (catalogo-veiculos.js) só é baixada quando o formulário é aberto. Cada campo tem uma lista (select) e a caixa de
+   texto de sempre: escolher na lista copia o nome para a caixa (que fica oculta), e "Outra marca" / "Outro modelo" /
+   "Mais antigo" mostram a caixa para digitar. O salvamento continua lendo só as caixas: mesmos campos e formato de antes.
+   Sem a lista (não carregou, arquivo com erro, tipo "Outro"), os três campos ficam em texto livre, como antes. */
+const VEIC_OUTRO = "__outro", CATALOGO_VEIC_VERSAO = "1", ANO_VEIC_MIN_LISTA = 1980;
+let catalogoVeicPedido = false;
+const catalogoVeiculos = () => {
+  const c = window.CATALOGO_VEICULOS;
+  const ok = c && typeof c === "object" && Object.values(c).every((marcas) => marcas && typeof marcas === "object"
+    && Object.values(marcas).every((m) => Array.isArray(m) && m.length && m.every((x) => typeof x === "string" && x.trim())));
+  return ok ? c : null;
+};
+function carregarCatalogoVeiculos() {
+  if (catalogoVeiculos()) return atualizarListasVeiculo();
+  if (catalogoVeicPedido) return;
+  catalogoVeicPedido = true;
+  const s = document.createElement("script");
+  s.src = "catalogo-veiculos.js?v=" + CATALOGO_VEIC_VERSAO;
+  s.onload = () => atualizarListasVeiculo();
+  s.onerror = () => { catalogoVeicPedido = false; s.remove(); };       // segue em texto livre; tenta de novo na próxima abertura
+  document.head.append(s);
+}
+function opcoesVeic(sel, primeira, valores, outro) {
+  sel.replaceChildren();
+  const add = (valor, texto) => { const o = el("option", "", texto); o.value = valor; sel.append(o); };
+  add("", primeira);
+  valores.forEach((v) => add(v, v));
+  if (outro) add(VEIC_OUTRO, outro);
+}
+// mostra a lista ou a caixa de texto de um campo (e aponta o rótulo para o que estiver visível)
+function modoCampoVeic(idSel, idCaixa, usarLista) {
+  const sel = $(idSel), caixa = $(idCaixa), rotulo = caixa.closest("div").querySelector("label");
+  sel.hidden = !usarLista;
+  const digitar = !usarLista || sel.value === VEIC_OUTRO;
+  caixa.hidden = !digitar;
+  if (usarLista && !digitar) caixa.value = sel.value;                  // nome escolhido na lista (ou vazio)
+  if (usarLista && digitar) caixa.setAttribute("aria-label", "Digite: " + rotulo.textContent); else caixa.removeAttribute("aria-label");
+  rotulo.htmlFor = usarLista ? idSel : idCaixa;
+}
+function atualizarListasVeiculo() {
+  const c = catalogoVeiculos(), marcas = c ? c[$("tipoVeic").value] : null;
+  const anoSel = $("anoSel");
+  if (c && anoSel.options.length === 0) {
+    const anos = []; for (let a = new Date().getFullYear() + 1; a >= ANO_VEIC_MIN_LISTA; a--) anos.push(String(a));
+    opcoesVeic(anoSel, "Selecione o ano", anos, "Mais antigo");
+  }
+  if (!marcas) {                                                        // sem lista para este tipo: texto livre
+    if (!$("marcaSel").hidden) { $("marcaVeic").value = ""; $("modeloVeic").value = ""; }   // não leva o nome da lista do outro tipo
+    modoCampoVeic("marcaSel", "marcaVeic", false); modoCampoVeic("modeloSel", "modeloVeic", false); modoCampoVeic("anoSel", "anoVeic", false);
+    return;
+  }
+  const nomes = Object.keys(marcas).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  opcoesVeic($("marcaSel"), "Selecione a marca", nomes, "Outra marca");
+  $("marcaVeic").value = "";
+  modoCampoVeic("marcaSel", "marcaVeic", true);
+  atualizarModelosVeiculo();
+  if (anoSel.hidden) { anoSel.value = ""; $("anoVeic").value = ""; }    // voltando do texto livre: começa sem ano
+  modoCampoVeic("anoSel", "anoVeic", true);
+}
+function atualizarModelosVeiculo() {
+  const c = catalogoVeiculos(), marcas = c && c[$("tipoVeic").value], marca = $("marcaSel").value;
+  const modeloSel = $("modeloSel");
+  $("modeloVeic").value = "";
+  if (!marcas || marca === VEIC_OUTRO) { modoCampoVeic("modeloSel", "modeloVeic", false); return; }   // marca fora da lista: modelo digitado
+  opcoesVeic(modeloSel, marca ? "Selecione o modelo" : "Escolha a marca primeiro", marca && marcas[marca] ? marcas[marca] : [], marca ? "Outro modelo" : "");
+  modeloSel.disabled = !marca;
+  modoCampoVeic("modeloSel", "modeloVeic", true);
+}
+function aoEscolherNaListaVeic(idSel, idCaixa) {
+  modoCampoVeic(idSel, idCaixa, true);
+  if ($(idSel).value === VEIC_OUTRO) { $(idCaixa).value = ""; $(idCaixa).focus(); }
+}
+function iniciarListasVeiculo() {
+  const det = $("formVeiculo").closest("details");
+  det.addEventListener("toggle", () => { if (det.open) carregarCatalogoVeiculos(); });
+  $("tipoVeic").addEventListener("change", () => { if (catalogoVeiculos()) atualizarListasVeiculo(); });
+  $("marcaSel").addEventListener("change", () => { aoEscolherNaListaVeic("marcaSel", "marcaVeic"); atualizarModelosVeiculo(); });
+  $("modeloSel").addEventListener("change", () => aoEscolherNaListaVeic("modeloSel", "modeloVeic"));
+  $("anoSel").addEventListener("change", () => aoEscolherNaListaVeic("anoSel", "anoVeic"));
+}
+
 function aoSalvarVeiculo(ev) {
   ev.preventDefault();
   const apelido = $("apelidoVeic").value.trim(), km = num("kmVeic"), ano = $("anoVeic").value.trim();
   if (apelido === "") return aviso("mensagemVeiculo", "Dê um apelido ao veículo.", true);
   if (ano !== "" && !(Number(ano) >= 1950 && Number(ano) <= new Date().getFullYear() + 1)) return aviso("mensagemVeiculo", "Informe um ano válido.", true);
   if (isFinite(km) && km < 0) return aviso("mensagemVeiculo", "A quilometragem não pode ser negativa.", true);
-  if (APLICAR_LIMITE_PLANO && extras.veiculos.length >= PLANOS[PLANO_ATUAL].maxVeiculos) return aviso("mensagemVeiculo", "Seu plano permite apenas " + PLANOS[PLANO_ATUAL].maxVeiculos + " veículo(s).", true);
+  // Free com limite: só cadastra sem veículo ativo; o veículo padrão vazio (criado sozinho e nunca usado) é substituído
+  const regra = regraPlano();
+  let substituir = null;
+  if (regra) {
+    const so = extras.veiculos.length === 1 ? extras.veiculos[0] : null;
+    const usado = (id) => extras.turnos.some((t) => t.veiculoId === id) || (turnoAtual && turnoAtual.veiculoId === id) || (turnoEncerrado && turnoEncerrado.veiculoId === id);
+    if (so && ehVeiculoPadraoVazio(so, extras) && !usado(so.id)) substituir = so.id;
+    else if (!regra.podeCadastrar && extras.veiculos.length > 0) return aviso("mensagemVeiculo", regra.mensagem, true);
+  }
   const v = { id: gerarId(), tipo: $("tipoVeic").value, marca: $("marcaVeic").value.trim(), modelo: $("modeloVeic").value.trim(), ano, placa: $("placaVeic").value.trim().toUpperCase(), apelido: apelido.slice(0, 30), kmAtual: isFinite(km) ? km : 0 };
+  if (substituir) extras.veiculos = extras.veiculos.filter((x) => x.id !== substituir);
   extras.veiculos.push(v);
   salvarExtras("veiculos");
   definirVeiculoAtivo(v.id);
   $("formVeiculo").reset();
+  if (catalogoVeiculos()) atualizarListasVeiculo();                     // as listas voltam ao início para o próximo cadastro
   $("formVeiculo").closest("details").open = false;
   aviso("mensagemVeiculo", "Veículo cadastrado!", false);
   atualizarTela();
@@ -1330,7 +1684,15 @@ function aoExcluirVeiculo() {
   if (extras.combustivel.some((c) => c.veiculoId === id) || extras.manutencoes.some((m) => m.veiculoId === id)) {
     return toast("Exclua antes os abastecimentos e manutenções deste veículo.", true);
   }
-  if (!confirm("Excluir o veículo " + nomeVeiculo() + "?")) return;
+  if ((turnoAtual && turnoAtual.veiculoId === id) || (turnoEncerrado && turnoEncerrado.veiculoId === id)) {
+    return toast("Encerre e registre o turno deste veículo antes de excluí-lo.", true);
+  }
+  const vinculados = extras.turnos.filter((t) => t.veiculoId === id).length;
+  if (!confirm("Excluir o veículo " + nomeVeiculo() + "?" + (vinculados ? " Os " + vinculados + " turno(s) registrados com ele continuam salvos, só ficam sem veículo." : ""))) return;
+  if (vinculados) {                                  // o histórico de turnos é preservado; só o vínculo é solto
+    extras.turnos.forEach((t) => { if (t.veiculoId === id) t.veiculoId = null; });
+    salvarExtras("turnos");
+  }
   extras.veiculos = extras.veiculos.filter((v) => v.id !== id);
   salvarExtras("veiculos");
   definirVeiculoAtivo(extras.veiculos[0].id);
@@ -1347,11 +1709,69 @@ function custoPorKm(vid) {
   return km > 0 && custo > 0 ? { valor: custo / km, km } : null;
 }
 
+/* --- Hodômetro e consumo médio do veículo (núcleo da Garagem) ---
+   Regras únicas do app: a Garagem usa estas funções. */
+// atualiza o hodômetro manualmente: número válido, não negativo e nunca menor que o maior km já conhecido do veículo
+// (hodômetro, abastecimentos e manutenções). Grava no próprio veículo (extras.veiculos), que segue pela sincronização e pelo
+// backup como sempre. Não cria registros nem movimentações financeiras.
+// Como o hodômetro nunca diminui, um erro de digitação para cima não teria volta: acima de KM_MAXIMO o valor é recusado e um
+// salto maior que KM_SALTO_CONFIRMAR sobre o maior km conhecido só é gravado se o MESMO valor for enviado de novo para o
+// mesmo veículo (segunda confirmação). Vale para qualquer formulário que use esta regra.
+const KM_MAXIMO = 2000000, KM_SALTO_CONFIRMAR = 10000;
+let kmAguardandoConfirmacao = null;   // { vid, km } do salto grande avisado e ainda não confirmado
+function atualizarKmDoVeiculo(vid, valor) {
+  const pendente = kmAguardandoConfirmacao;
+  kmAguardandoConfirmacao = null;
+  const v = extras.veiculos.find((x) => x.id === vid);
+  if (!v) return { ok: false, texto: "Veículo não encontrado." };
+  const km = Math.round(Number(valor) * 10) / 10;
+  if (valor === "" || valor === null || (typeof valor === "string" && !valor.trim()) || !isFinite(km) || km < 0) return { ok: false, texto: "Informe uma quilometragem válida." };
+  if (km > KM_MAXIMO) return { ok: false, texto: "Quilometragem acima do limite aceito (" + formatarNumero(KM_MAXIMO) + " km). Confira o número." };
+  const maior = kmDoVeiculo(vid);
+  if (km < maior) return { ok: false, texto: "O hodômetro não pode ser menor que o maior valor já registrado (" + formatarNumero(maior) + " km)." };
+  if (km === Number(v.kmAtual)) return { ok: true, igual: true, texto: "A quilometragem já está em " + formatarNumero(km) + " km." };
+  if (km - maior > KM_SALTO_CONFIRMAR && !(pendente && pendente.vid === vid && pendente.km === km)) {
+    kmAguardandoConfirmacao = { vid, km };
+    return { ok: false, confirmar: true, texto: formatarNumero(km) + " km fica " + formatarNumero(Math.round((km - maior) * 10) / 10) + " km acima do maior valor já registrado (" +
+      formatarNumero(maior) + " km). Depois de gravado ele não pode ser reduzido: confira o número e envie de novo para confirmar." };
+  }
+  v.kmAtual = km;
+  salvarExtras("veiculos");
+  atualizarExtras();
+  return { ok: true, texto: "Quilometragem atualizada para " + formatarNumero(km) + " km." };
+}
+// distância e litros de um abastecimento; registro antigo sem distancia/litros usa o kmInicial, o kmFinal e o consumo gravados.
+// Sem dados que permitam calcular: null (o registro fica fora da média, nada é inventado)
+function medidaCombustivel(c) {
+  const dist = Number(c.distancia) > 0 ? Number(c.distancia) : Number(c.kmFinal) - Number(c.kmInicial);
+  const litros = Number(c.litros) > 0 ? Number(c.litros) : dist / Number(c.consumo);
+  return dist > 0 && litros > 0 && isFinite(litros) ? { dist, litros } : null;
+}
+// média do veículo = distância acumulada ÷ litros acumulados dos abastecimentos com medida válida; com menos de dois: null
+function consumoMedioDoVeiculo(vid) {
+  const medidas = extras.combustivel.filter((c) => c.veiculoId === vid).map(medidaCombustivel).filter(Boolean);
+  if (medidas.length < 2) return null;
+  const litros = medidas.reduce((s, m) => s + m.litros, 0);
+  return litros > 0 ? medidas.reduce((s, m) => s + m.dist, 0) / litros : null;
+}
+function aoAtualizarHodometro(ev) {
+  ev.preventDefault();
+  const r = atualizarKmDoVeiculo(veiculoAtivo, $("kmHodometro").value);
+  $("hodometroMsg").textContent = r.texto;
+  $("hodometroMsg").className = r.ok ? "aviso" : "aviso erro-msg";       // erro-msg: o vermelho de aviso do app (como nos outros formulários)
+  if (r.ok) { if (!r.igual) $("kmHodometro").value = ""; toast(r.texto); }
+}
+
 function renderizarGaragem() {
   const sel = $("veiculoAtivo"), box = $("resumoVeiculo");
   sel.innerHTML = "";
   box.innerHTML = "";
-  extras.veiculos.forEach((v) => { const o = el("option", "", v.apelido + (v.placa ? " • " + v.placa : "")); o.value = v.id; sel.append(o); });
+  const regra = regraPlano();
+  extras.veiculos.forEach((v) => {
+    const arquivado = Boolean(regra && regra.arquivado(v.id, extras.veiculos));       // Free: fora do limite, com todo o histórico preservado
+    const o = el("option", "", v.apelido + (v.placa ? " • " + v.placa : "") + (arquivado ? " (arquivado)" : ""));
+    o.value = v.id; o.disabled = arquivado && v.id !== veiculoAtivo; sel.append(o);
+  });
   sel.value = veiculoAtivo;
   const v = extras.veiculos.find((x) => x.id === veiculoAtivo);
   if (!v) return;
@@ -1364,11 +1784,683 @@ function renderizarGaragem() {
   box.append(el("p", "dica", c ? "Estimativa parcial: usa combustível e manutenção de " + formatarNumero(c.km) + " km registrados. Outras despesas não entram." : "Registre abastecimentos e manutenções com quilometragem para estimar."));
 }
 
+/* --- Garagem reorganizada (04/12/2026): Visão geral, Combustível, Manutenção e Histórico ---
+   Só LEEM os dados que já existem (extras.combustivel, extras.manutencoes, movimentacoes): não criam, não alteram e não
+   apagam registros, não mexem no km e não lançam nada nas despesas. Tudo é do veículo selecionado; nada se mistura entre veículos. */
+const doVeiculoAtivo = (lista) => lista.filter((i) => i.veiculoId === veiculoAtivo);
+// ids de abastecimentos/manutenções que têm despesa vinculada (para mostrar "nas despesas" no histórico)
+function idsComDespesa(tipo) {
+  return new Set(movimentacoes.filter((m) => m.origem && m.origem.tipo === tipo).map((m) => m.origem.id));
+}
+// totais do combustível do veículo: litros, km e preço médio só com registros que têm medida válida (nada é inventado)
+function resumoCombustivelDoVeiculo(vid) {
+  const lista = extras.combustivel.filter((c) => c.veiculoId === vid);
+  const total = lista.reduce((s, c) => s + c.custo, 0);
+  const comMedida = lista.map((c) => ({ c, m: medidaCombustivel(c) })).filter((x) => x.m);
+  const litros = comMedida.reduce((s, x) => s + x.m.litros, 0);
+  const km = comMedida.reduce((s, x) => s + x.m.dist, 0);
+  const custoComMedida = comMedida.reduce((s, x) => s + x.c.custo, 0);
+  return { quantidade: lista.length, total, litros, km, precoMedio: litros > 0 ? custoComMedida / litros : null, consumo: consumoMedioDoVeiculo(vid), ultimo: maisRecentes(lista)[0] || null };
+}
+
+function renderizarVisaoGaragem() {
+  const ativo = $("garVeiculoAtual"), box = $("resumoGaragem");
+  const v = extras.veiculos.find((x) => x.id === veiculoAtivo);
+  ativo.textContent = v ? "Veículo selecionado: " + v.apelido + (v.placa ? " • " + v.placa : "") + " • " + formatarNumero(kmDoVeiculo(v.id)) + " km" : "";
+  box.innerHTML = "";
+  if (!v) return;
+  const r = resumoCombustivelDoVeiculo(v.id);
+  const manut = doVeiculoAtivo(extras.manutencoes);
+  const pendentes = calcularLembretes().filter((l) => l.m.veiculoId === v.id && l.estado !== "ok").length;
+  box.append(
+    linhaInfo("Último abastecimento", r.ultimo ? formatarData(r.ultimo.data) + " • " + formatarMoeda(r.ultimo.custo) : "nenhum ainda"),
+    linhaInfo("Consumo médio", r.consumo ? formatarNumero(arred(r.consumo)) + " km/L" : "faltam dados"),
+    linhaInfo("Lembretes pendentes", pendentes ? String(pendentes) : "nenhum", pendentes ? "d" : ""),
+    linhaInfo("Gasto registrado", formatarMoeda(arred(r.total + manut.reduce((s, m) => s + m.valor, 0))))
+  );
+  if (!r.consumo) box.append(el("p", "dica", "O consumo médio aparece com pelo menos dois abastecimentos com km e litros."));
+}
+
+function renderizarResumoCombustivel() {
+  const box = $("resumoCombustivel");
+  box.innerHTML = "";
+  const r = resumoCombustivelDoVeiculo(veiculoAtivo);
+  if (!r.quantidade) return box.append(el("p", "dica", "Nenhum abastecimento deste veículo ainda. Use a calculadora abaixo para registrar o primeiro."));
+  box.append(
+    linhaInfo("Abastecimentos", String(r.quantidade)),
+    linhaInfo("Total gasto", formatarMoeda(arred(r.total))),
+    linhaInfo("Litros", r.litros > 0 ? formatarNumero(arred(r.litros)) + " L" : "—"),
+    linhaInfo("Preço médio do litro", r.precoMedio ? formatarMoeda(arred(r.precoMedio)) : "—"),
+    linhaInfo("Km rodados", r.km > 0 ? formatarNumero(arred(r.km)) + " km" : "—"),
+    linhaInfo("Consumo médio", r.consumo ? formatarNumero(arred(r.consumo)) + " km/L" : "faltam dados")
+  );
+}
+
+// Histórico do veículo: abastecimentos e manutenções juntos, só leitura (excluir continua nas listas de cada área)
+function renderizarHistoricoVeiculo() {
+  const ul = $("listaHistoricoVeiculo"), totais = $("totaisHistoricoVeiculo");
+  ul.innerHTML = "";
+  totais.innerHTML = "";
+  const comb = doVeiculoAtivo(extras.combustivel), manut = doVeiculoAtivo(extras.manutencoes);
+  const lancadosComb = idsComDespesa("combustivel"), lancadosManut = idsComDespesa("manutencao");
+  const itens = [
+    ...comb.map((c) => ({ tipo: "combustivel", data: c.data, id: c.id, r: c })),
+    ...manut.map((m) => ({ tipo: "manutencao", data: m.data, id: m.id, r: m }))
+  ];
+  totais.append(
+    linhaInfo("Registros", String(itens.length)),
+    linhaInfo("Combustível", formatarMoeda(arred(comb.reduce((s, c) => s + c.custo, 0)))),
+    linhaInfo("Manutenção", formatarMoeda(arred(manut.reduce((s, m) => s + m.valor, 0))))
+  );
+  if (!itens.length) return listaVazia(ul, "Nenhum registro deste veículo ainda.");
+  maisRecentes(itens).forEach((i) => {
+    if (i.tipo === "combustivel") {
+      const c = i.r, distancia = numInformado(c.distancia), litros = numInformado(c.litros);
+      ul.append(criarItem("neutro hist-comb", "Abastecimento • " + formatarData(c.data),
+        (distancia !== null ? formatarNumero(distancia) + " km" : "km " + formatarNumero(c.kmInicial) + " → " + formatarNumero(c.kmFinal)) +
+        (litros !== null ? " • " + formatarNumero(litros) + " L" : "") + (lancadosComb.has(c.id) ? " • nas despesas" : ""),
+        formatarMoeda(c.custo)));
+    } else {
+      const m = i.r;
+      ul.append(criarItem("neutro hist-manut", m.descricao + " • " + formatarData(m.data),
+        "Manutenção • " + formatarNumero(m.km) + " km" + (lancadosManut.has(m.id) ? " • nas despesas" : ""), formatarMoeda(m.valor)));
+    }
+  });
+}
+
+/* --- Documentos e contato (Ajuda, Sobre e cadastro) ---
+   A Política de Privacidade e os Termos de Uso (privacidade.html e termos.html, gerados de docs/legal/ por
+   tools/gerar-documentos-legais.js) vêm com o app e abrem no leitor interno (dlgDocumento), sem sair do app nem perder o
+   que foi digitado no cadastro. Se MOVIX_CONFIG.links tiver o endereço público https de um documento, o link vai para ele.
+   O e-mail de contato vem de MOVIX_CONFIG.links.suporteEmail; o HTML já traz o oficial, caso o config falte. */
+const DOCUMENTOS_LEGAIS = Object.freeze({
+  privacidade: { pagina: "privacidade.html", titulo: "Política de Privacidade" },
+  termos: { pagina: "termos.html", titulo: "Termos de Uso" },
+  exclusao: { pagina: "excluir-conta.html", titulo: "Exclusão de conta" }
+});
+function linksInstitucionais() {
+  const l = typeof MOVIX_CONFIG !== "undefined" && MOVIX_CONFIG && MOVIX_CONFIG.links && typeof MOVIX_CONFIG.links === "object" ? MOVIX_CONFIG.links : {};
+  const url = (v) => (typeof v === "string" && /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/[^\s"'<>]*)?$/i.test(v.trim()) ? v.trim() : "");
+  const email = typeof l.suporteEmail === "string" && /^[^\s@"'<>]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(l.suporteEmail.trim()) ? l.suporteEmail.trim() : "";
+  return { email, privacidade: url(l.privacidade), termos: url(l.termos), exclusao: url(l.exclusaoConta) };
+}
+function renderizarLinksInstitucionais() {
+  const l = linksInstitucionais();
+  document.querySelectorAll("a[data-documento]").forEach((a) => {
+    const doc = DOCUMENTOS_LEGAIS[a.dataset.documento];
+    if (!doc) return;
+    const publico = l[a.dataset.documento];
+    a.href = publico || doc.pagina;
+    if (publico) { a.target = "_blank"; a.rel = "noopener"; a.dataset.externo = "1"; }
+    else { a.removeAttribute("target"); a.removeAttribute("rel"); delete a.dataset.externo; }
+  });
+  if (l.email) document.querySelectorAll("a[data-contato-email]").forEach((a) => { a.href = "mailto:" + l.email; a.textContent = l.email; });
+}
+// abre o documento no leitor interno; sem suporte a <dialog>, devolve false e o link abre a página normalmente
+function abrirDocumento(nome) {
+  const doc = DOCUMENTOS_LEGAIS[nome], dlg = $("dlgDocumento");
+  if (!doc || !dlg || typeof dlg.showModal !== "function") return false;
+  $("tituloDocumento").textContent = doc.titulo;
+  $("quadroDocumento").src = doc.pagina;
+  if (!dlg.open) dlg.showModal();
+  return true;
+}
+function fecharDocumento() {
+  const dlg = $("dlgDocumento");
+  if (dlg.open) dlg.close();
+  $("quadroDocumento").removeAttribute("src");
+}
+function iniciarDocumentos() {
+  renderizarLinksInstitucionais();
+  document.addEventListener("click", (ev) => {
+    const a = ev.target.closest && ev.target.closest("a[data-documento]");
+    if (!a || a.dataset.externo || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button > 0) return;
+    if (abrirDocumento(a.dataset.documento)) ev.preventDefault();
+  });
+  $("btnFecharDocumento").addEventListener("click", fecharDocumento);
+  $("dlgDocumento").addEventListener("close", () => $("quadroDocumento").removeAttribute("src"));
+}
+
+/* --- Perfil profissional e módulos (MOVIX 2.0, etapa 2) ---
+   A profissão escolhe os módulos iniciais; o usuário liga e desliga cada um quando quiser. Desligar um módulo só esconde
+   o menu e a página: nenhum dado é apagado. Sem perfil escolhido (quem já usava o app), tudo continua ligado, como antes.
+   Fica em "motograna:perfil" (entra no backup local, que guarda as chaves motograna:*) e vai para a nuvem em configuracoes.preferencias.perfil (sync.js), sem migration. */
+const CHAVE_PERFIL = "motograna:perfil";
+const MODULOS = Object.freeze({ garagem: "Garagem (veículo, combustível e manutenção)", jornada: "Jornada (turnos e entregas)", frete: "Frete (calculadora por km)",
+  servicos: "Serviços (catálogo e atendimentos)", clientes: "Clientes (cadastro e histórico)", fidelidade: "Fidelidade (brinde a cada N atendimentos)" });
+// Sem perfil escolhido: o app de sempre (Garagem, Jornada e Frete ligados). Serviços é novo e só aparece com o perfil.
+const MODULOS_SEM_PERFIL = Object.freeze({ garagem: true, jornada: true, frete: true, servicos: false, clientes: false, fidelidade: false });
+const PROFISSOES = Object.freeze({
+  motoboy: { nome: "Motoboy / entregador", modulos: { garagem: true, jornada: true, frete: true, servicos: false, clientes: false, fidelidade: false }, receitas: ["apps", "geral"] },
+  motorista_app: { nome: "Motorista de aplicativo", modulos: { garagem: true, jornada: true, frete: false, servicos: false, clientes: false, fidelidade: false }, receitas: ["apps", "geral"] },
+  motorista_particular: { nome: "Motorista particular", modulos: { garagem: true, jornada: true, frete: true, servicos: false, clientes: false, fidelidade: false }, receitas: ["apps", "servicos", "geral"] },
+  barbeiro: { nome: "Barbeiro", modulos: { garagem: false, jornada: false, frete: false, servicos: true, clientes: true, fidelidade: true }, receitas: ["servicos", "geral"] },
+  cabeleireiro: { nome: "Cabeleireiro(a)", modulos: { garagem: false, jornada: false, frete: false, servicos: true, clientes: true, fidelidade: true }, receitas: ["servicos", "geral"] },
+  manicure: { nome: "Manicure", modulos: { garagem: false, jornada: false, frete: false, servicos: true, clientes: true, fidelidade: true }, receitas: ["servicos", "geral"] },
+  maquiador: { nome: "Maquiador(a)", modulos: { garagem: false, jornada: false, frete: false, servicos: true, clientes: true, fidelidade: true }, receitas: ["servicos", "geral"] },
+  outro: { nome: "Outro profissional autônomo", modulos: { garagem: false, jornada: false, frete: false, servicos: true, clientes: true, fidelidade: false }, receitas: ["apps", "servicos", "geral"] }
+});
+// classe posta no <html> quando o módulo está desligado (nomes explícitos: o CSS e o nav.js usam os mesmos)
+const CLASSES_SEM_MODULO = Object.freeze({ garagem: "sem-modulo-garagem", jornada: "sem-modulo-jornada", frete: "sem-modulo-frete", servicos: "sem-modulo-servicos", clientes: "sem-modulo-clientes", fidelidade: "sem-modulo-fidelidade" });
+// grupos de receita (GRUPOS_RECEITA) que aparecem no Financeiro: sem perfil, todos (como antes)
+function gruposDeReceitaDoPerfil() { return perfilProfissional && PROFISSOES[perfilProfissional.profissao] ? PROFISSOES[perfilProfissional.profissao].receitas : GRUPOS_RECEITA.map((g) => g.chave); }
+let perfilProfissional = null;   // { profissao, modulos: { garagem, jornada, frete }, atualizadoEm } ou null (nunca escolhido)
+
+// Valida um perfil (do aparelho, do backup ou da nuvem). Inválido: null (nunca quebra o app)
+function normalizarPerfil(p) {
+  if (!p || typeof p !== "object" || !PROFISSOES[p.profissao] || !p.modulos || typeof p.modulos !== "object") return null;
+  const modulos = {};
+  Object.keys(MODULOS).forEach((m) => { modulos[m] = typeof p.modulos[m] === "boolean" ? p.modulos[m] : PROFISSOES[p.profissao].modulos[m]; });
+  const data = typeof p.atualizadoEm === "string" && !isNaN(Date.parse(p.atualizadoEm)) ? new Date(p.atualizadoEm).toISOString() : new Date(0).toISOString();
+  return { profissao: p.profissao, modulos, atualizadoEm: data };
+}
+// Módulo ligado? Sem perfil: o app de sempre (MODULOS_SEM_PERFIL)
+function moduloAtivo(nome) {
+  if (!perfilProfissional) return MODULOS_SEM_PERFIL[nome] !== false;
+  return perfilProfissional.modulos[nome] !== false;
+}
+function carregarPerfil() {
+  try { perfilProfissional = normalizarPerfil(JSON.parse(localStorage.getItem(CHAVE_PERFIL))); } catch (erro) { perfilProfissional = null; }
+}
+// Grava e aplica. opcoes.manterData: perfil vindo da nuvem/backup mantém a data original (desempate da sincronização)
+function definirPerfil(p, opcoes = {}) {
+  const novo = normalizarPerfil(p);
+  if (!novo) return false;
+  if (!opcoes.manterData) novo.atualizadoEm = new Date().toISOString();
+  try { localStorage.setItem(CHAVE_PERFIL, JSON.stringify(novo)); } catch (erro) { return false; }
+  perfilProfissional = novo;
+  aplicarModulos();
+  return true;
+}
+// Classes no <html> (sem-modulo-garagem...) escondem menus e páginas pelo CSS; o nav.js tira o usuário da página desligada
+function aplicarModulos() {
+  const raiz = document.documentElement;
+  Object.keys(MODULOS).forEach((m) => raiz.classList.toggle(CLASSES_SEM_MODULO[m], !moduloAtivo(m)));
+  renderizarPerfil();
+  if (typeof campoCategoria !== "undefined" && campoCategoria) atualizarCategorias();
+  document.dispatchEvent(new CustomEvent("movix:modulos"));
+}
+function renderizarPerfil() {
+  const sel = $("perfilProfissao");
+  if (!sel) return;
+  if (!sel.options.length) {
+    const vazio = el("option", "", "Escolha sua profissão"); vazio.value = ""; sel.append(vazio);
+    Object.entries(PROFISSOES).forEach(([id, p]) => { const o = el("option", "", p.nome); o.value = id; sel.append(o); });
+  }
+  sel.value = perfilProfissional ? perfilProfissional.profissao : "";
+  Object.keys(MODULOS).forEach((m) => { const c = $("modulo-" + m); if (c) c.checked = moduloAtivo(m); });
+  const dica = $("dicaPerfil");
+  if (dica) dica.hidden = Boolean(perfilProfissional);
+}
+function aoEscolherProfissao() {   // ao trocar a profissão, sugere os módulos dela (o usuário ainda pode mudar antes de salvar)
+  const p = PROFISSOES[$("perfilProfissao").value];
+  if (p) Object.keys(MODULOS).forEach((m) => { const c = $("modulo-" + m); if (c) c.checked = p.modulos[m]; });
+}
+function aoSalvarPerfil(ev) {
+  if (ev) ev.preventDefault();
+  const profissao = $("perfilProfissao").value;
+  if (!PROFISSOES[profissao]) return aviso("mensagemPerfil", "Escolha sua profissão.", true);
+  const modulos = {};
+  Object.keys(MODULOS).forEach((m) => { modulos[m] = Boolean($("modulo-" + m) && $("modulo-" + m).checked); });
+  if (!definirPerfil({ profissao, modulos })) return aviso("mensagemPerfil", "Não foi possível salvar neste aparelho.", true);
+  const desligados = Object.keys(MODULOS).filter((m) => !modulos[m]);
+  aviso("mensagemPerfil", "Perfil salvo!" + (desligados.length ? " Os dados dos módulos desligados continuam guardados e voltam quando você ligá-los." : ""), false);
+}
+function iniciarPerfil() {
+  carregarPerfil();
+  if ($("formPerfil")) {
+    $("formPerfil").addEventListener("submit", aoSalvarPerfil);
+    $("perfilProfissao").addEventListener("change", aoEscolherProfissao);
+  }
+  aplicarModulos();
+}
+
+/* --- Serviços (MOVIX 2.0, etapa 4): catálogo e atendimentos ---
+   Catálogo: { id, nome, preco (sugerido), ativo }. Atendimento: { id, servicoId (ou null = avulso), nome e precoTabela
+   (cópias do momento), desconto, valor (cobrado), data, observacao? }. O preço sugerido NUNCA limita o valor cobrado.
+   Cada atendimento com valor > 0 gera UM ganho "Serviço prestado" pela rotina única (origem servico); excluir o
+   atendimento exclui o ganho, e excluir o ganho no Financeiro exclui o atendimento. Fica neste aparelho e no backup;
+   a sincronização dos serviços depende da migration 009 em produção. */
+const CATEGORIA_SERVICO = "Serviço prestado";
+const AVULSO = "__avulso";
+const valorCampo = (id) => { const t = $(id).value.trim(); return t === "" ? 0 : Number(t); };
+const valorValido = (v) => isFinite(v) && v >= 0 && v <= 1000000;
+const servicosAtivos = () => extras.servicos.filter((x) => x.ativo !== false).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+
+function aoAdicionarServico(ev) {
+  ev.preventDefault();
+  const nome = $("servicoNome").value.trim(), preco = valorCampo("servicoPreco"), descricao = $("servicoDescricao") ? $("servicoDescricao").value.trim() : "";
+  if (!nome) return aviso("mensagemServico", "Dê um nome ao serviço.", true);
+  if (!valorValido(preco)) return aviso("mensagemServico", "Informe um preço válido (zero ou maior).", true);
+  if (extras.servicos.some((x) => x.ativo !== false && x.nome.toLowerCase() === nome.toLowerCase())) return aviso("mensagemServico", "Esse serviço já está na lista.", true);
+  const novo = { id: gerarId(), nome: nome.slice(0, 60), preco: arred(preco), ativo: true, ...(descricao ? { descricao: descricao.slice(0, 120) } : {}) };
+  extras.servicos.push(novo);
+  salvarExtras("servicos");
+  $("servicoNome").value = ""; $("servicoPreco").value = ""; if ($("servicoDescricao")) $("servicoDescricao").value = "";
+  aviso("mensagemServico", "Serviço adicionado!", false);
+  renderizarServicos();
+  $("atendServico").value = novo.id; aoEscolherServicoAtendimento();
+}
+function alternarServico(id) {             // desativar tira da lista de escolha; o histórico continua igual
+  const x = extras.servicos.find((s) => s.id === id);
+  if (!x) return;
+  x.ativo = x.ativo === false;
+  salvarExtras("servicos");
+  renderizarServicos();
+}
+function excluirServico(id) {              // sai do catálogo; os atendimentos guardam nome e preço e ficam como avulsos
+  extras.servicos = extras.servicos.filter((s) => s.id !== id);
+  salvarExtras("servicos");
+  let soltos = false;
+  extras.atendimentos.forEach((a) => { if (a.servicoId === id) { a.servicoId = null; soltos = true; } });
+  if (soltos) salvarExtras("atendimentos");
+  renderizarServicos();
+  toast("Serviço excluído. Os atendimentos já registrados continuam.");
+}
+
+function aoEscolherServicoAtendimento() {
+  const id = $("atendServico").value, x = extras.servicos.find((s) => s.id === id);
+  $("blocoAtendNome").hidden = id !== AVULSO;
+  $("atendPreco").value = x ? x.preco : "";
+  $("atendDesconto").value = "";
+  $("atendValor").value = x ? x.preco : "";
+  if ($("atendBrinde")) $("atendBrinde").checked = false;
+}
+function recalcularValorAtendimento() {    // preço - desconto (o usuário ainda pode digitar outro valor cobrado)
+  const preco = valorCampo("atendPreco"), desconto = valorCampo("atendDesconto");
+  if (valorValido(preco) && valorValido(desconto)) $("atendValor").value = arred(Math.max(0, preco - desconto));
+}
+
+function aoRegistrarAtendimento(ev) {
+  ev.preventDefault();
+  const escolha = $("atendServico").value, doCatalogo = extras.servicos.find((s) => s.id === escolha);
+  const nome = doCatalogo ? doCatalogo.nome : $("atendNome").value.trim();
+  const precoTabela = valorCampo("atendPreco"), desconto = valorCampo("atendDesconto"), valor = valorCampo("atendValor");
+  const data = $("atendData").value, observacao = $("atendObs").value.trim();
+  if (!doCatalogo && escolha !== AVULSO) return aviso("mensagemAtendimento", "Escolha um serviço.", true);
+  if (!nome) return aviso("mensagemAtendimento", "Dê um nome ao serviço avulso.", true);
+  if (![precoTabela, desconto, valor].every(valorValido)) return aviso("mensagemAtendimento", "Informe valores válidos (zero ou maiores).", true);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return aviso("mensagemAtendimento", "Informe a data do atendimento.", true);
+  const cliente = moduloAtivo("clientes") ? extras.clientes.find((c) => c.id === $("atendCliente").value) : null;
+  const brinde = Boolean(cliente && fidelidadeAtiva() && $("atendBrinde").checked);   // etapa 7: brinde = valor zero, sem lançamento
+  if (brinde && saldoFidelidade(cliente.id).disponiveis < 1) return aviso("mensagemAtendimento", "Este cliente não tem brinde disponível.", true);
+  const antes = cliente && fidelidadeAtiva() ? saldoFidelidade(cliente.id).ganhos : 0;
+  const at = { id: gerarId(), servicoId: doCatalogo ? doCatalogo.id : null, ...(cliente ? { clienteId: cliente.id } : {}), nome: nome.slice(0, 60), data,
+    precoTabela: arred(precoTabela), desconto: brinde ? 0 : arred(desconto), valor: brinde ? 0 : arred(valor), ...(brinde ? { brinde: true } : {}),
+    ...(!brinde && valor > 0 && $("atendRecebido") && !$("atendRecebido").checked ? { recebido: false } : {}),   // etapa 3b: a receber
+    ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) };
+  extras.atendimentos.push(at);
+  salvarExtras("atendimentos");
+  const r = registrarMovimentacaoDeOrigem({ tipo: "servico", id: at.id }, { descricao: at.nome, tipo: "ganho", categoria: CATEGORIA_SERVICO, valor: at.valor, data: at.data });
+  $("atendObs").value = ""; $("atendNome").value = "";
+  if ($("atendRecebido")) $("atendRecebido").checked = true;
+  aoEscolherServicoAtendimento();
+  const ganhou = cliente && !brinde && fidelidadeAtiva() && saldoFidelidade(cliente.id).ganhos > antes;
+  aviso("mensagemAtendimento", (brinde ? "Brinde de fidelidade registrado (nada lançado no Financeiro)."
+    : r === "criado" ? "Atendimento registrado! " + formatarMoeda(at.valor) + " lançados no Financeiro" + (at.recebido === false ? " (a receber: acompanhe em Recebimentos)." : ".") : "Atendimento registrado (sem valor, nada lançado no Financeiro).")
+    + (ganhou ? " 🎁 " + cliente.nome + " completou os selos e ganhou: " + programaFidelidade.recompensa + "." : ""), false);
+  atualizarTela();
+}
+function excluirAtendimento(id) {
+  extras.atendimentos = extras.atendimentos.filter((a) => a.id !== id);
+  salvarExtras("atendimentos");
+  removerMovimentacaoDaOrigem("servico", id);
+  atualizarTela();
+  toast("Atendimento excluído.");
+}
+
+// Resumo do mês (atendimentos, faturado, ticket médio, descontos) e serviços mais feitos
+function resumoDosAtendimentos(inicio, fim) {
+  const lista = extras.atendimentos.filter((a) => a.data >= inicio && a.data <= fim);
+  const faturado = arred(lista.reduce((s, a) => s + a.valor, 0)), descontos = arred(lista.reduce((s, a) => s + (a.brinde ? 0 : a.desconto), 0));
+  const brindes = lista.filter((a) => a.brinde).length, pagaveis = lista.length - brindes;
+  const porServico = new Map();
+  lista.forEach((a) => { const p = porServico.get(a.nome) || { nome: a.nome, qtd: 0, total: 0 }; p.qtd++; p.total = arred(p.total + a.valor); porServico.set(a.nome, p); });
+  const ranking = [...porServico.values()].sort((a, b) => b.qtd - a.qtd || b.total - a.total || a.nome.localeCompare(b.nome, "pt-BR"));
+  return { qtd: lista.length, faturado, descontos, brindes, ticket: pagaveis ? arred(faturado / pagaveis) : 0, ranking };
+}
+
+function renderizarServicos() {
+  const sel = $("atendServico");
+  if (!sel) return;
+  const escolhido = sel.value;
+  sel.innerHTML = "";
+  servicosAtivos().forEach((x) => { const o = el("option", "", x.nome + " • " + formatarMoeda(x.preco)); o.value = x.id; sel.append(o); });
+  const avulso = el("option", "", "Serviço avulso (fora da lista)"); avulso.value = AVULSO; sel.append(avulso);
+  if ([...sel.options].some((o) => o.value === escolhido)) sel.value = escolhido;
+  else aoEscolherServicoAtendimento();
+  $("blocoAtendNome").hidden = sel.value !== AVULSO;
+  if (!$("atendData").value) $("atendData").value = dataParaTexto(new Date());
+  const selCli = $("atendCliente"), clienteEscolhido = selCli.value;   // etapa 6: cliente do atendimento (opcional)
+  selCli.innerHTML = "";
+  const semCliente = el("option", "", "Sem cliente"); semCliente.value = ""; selCli.append(semCliente);
+  clientesOrdenados().forEach((c) => { const o = el("option", "", c.nome); o.value = c.id; selCli.append(o); });
+  if ([...selCli.options].some((o) => o.value === clienteEscolhido)) selCli.value = clienteEscolhido;
+  atualizarBrinde();
+
+  const hoje = new Date(), ini = dataParaTexto(new Date(hoje.getFullYear(), hoje.getMonth(), 1)), fim = dataParaTexto(hoje);
+  const r = resumoDosAtendimentos(ini, fim), box = $("resumoServicos");
+  box.innerHTML = "";
+  box.append(
+    linhaInfo("Atendimentos no mês", String(r.qtd)),
+    linhaInfo("Faturado no mês", formatarMoeda(r.faturado), "g"),
+    linhaInfo("Ticket médio", r.qtd ? formatarMoeda(r.ticket) : "—"),
+    linhaInfo("Descontos concedidos", formatarMoeda(r.descontos), "l"),
+    ...(r.brindes ? [linhaInfo("Brindes de fidelidade", String(r.brindes))] : [])
+  );
+  if (r.ranking.length) {
+    const ul = el("ul", "serv-ranking");
+    r.ranking.slice(0, 5).forEach((p) => { const li = el("li"); li.append(el("span", "", p.nome + " (" + p.qtd + "x)"), el("span", "", formatarMoeda(p.total))); ul.append(li); });
+    box.append(el("p", "dica", "Mais feitos no mês:"), ul);
+  }
+
+  const ul = $("listaAtendimentos");
+  ul.innerHTML = "";
+  if (!extras.atendimentos.length) listaVazia(ul, "Nenhum atendimento registrado ainda.");
+  maisRecentes(extras.atendimentos).slice(0, 50).forEach((a) => {
+    const detalhe = [formatarData(a.data), nomeDoCliente(a.clienteId), a.brinde ? "🎁 brinde" : "", a.recebido === false ? "a receber" : "", a.desconto > 0 ? "desconto de " + formatarMoeda(a.desconto) : "", a.servicoId ? "" : "avulso", a.observacao || ""].filter(Boolean).join(" • ");
+    ul.append(criarItem("ganho", a.nome, detalhe, formatarMoeda(a.valor), () => excluirAtendimento(a.id),
+      a.valor > 0 ? "Excluir este atendimento? O ganho de " + formatarMoeda(a.valor) + " lançado por ele no Financeiro também será excluído." : undefined));
+  });
+
+  const cat = $("listaServicos");
+  cat.innerHTML = "";
+  if (!extras.servicos.length) listaVazia(cat, "Cadastre os serviços que você faz para registrar atendimentos mais rápido.");
+  [...extras.servicos].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).forEach((x) => {
+    const inativo = x.ativo === false;
+    const li = criarItem(inativo ? "serv-item serv-inativo" : "serv-item", x.nome, (inativo ? "Desativado (não aparece na escolha)" : "Preço sugerido") + (x.descricao ? " • " + x.descricao : ""), formatarMoeda(x.preco), () => excluirServico(x.id),
+      "Excluir este serviço do catálogo? Os atendimentos já registrados continuam.");
+    const b = el("button", "btn-alternar", inativo ? "Ativar" : "Desativar");
+    b.type = "button";
+    b.addEventListener("click", () => alternarServico(x.id));
+    li.insertBefore(b, li.querySelector(".btn-excluir"));
+    cat.append(li);
+  });
+}
+
+function iniciarServicos() {
+  if (!$("formAtendimento")) return;
+  $("formServico").addEventListener("submit", aoAdicionarServico);
+  $("formAtendimento").addEventListener("submit", aoRegistrarAtendimento);
+  $("atendServico").addEventListener("change", aoEscolherServicoAtendimento);
+  $("atendCliente").addEventListener("change", atualizarBrinde);
+  $("atendBrinde").addEventListener("change", aoMarcarBrinde);
+  $("atendPreco").addEventListener("input", recalcularValorAtendimento);
+  $("atendDesconto").addEventListener("input", recalcularValorAtendimento);
+  renderizarServicos();
+}
+
+/* --- Clientes (MOVIX 2.0, etapa 6): cadastro simples e histórico por cliente ---
+   Cliente: { id, nome, telefone?, observacao? }. O atendimento guarda clienteId (opcional). Excluir o cliente só solta
+   o vínculo: atendimentos e ganhos continuam. Dados de terceiros: ficam neste aparelho e no backup (a sincronização
+   depende da migration 010 e de a Política de Privacidade cobrir esse tratamento). */
+const DIAS_CLIENTE_SUMIDO = 60;
+const TELEFONE_VALIDO = /^[0-9 ()+-]{0,20}$/;
+const clientesOrdenados = () => [...extras.clientes].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+const nomeDoCliente = (id) => { const c = id ? extras.clientes.find((x) => x.id === id) : null; return c ? c.nome : ""; };
+let clienteAberto = null;
+
+function aoAdicionarCliente(ev) {
+  ev.preventDefault();
+  const nome = $("clienteNome").value.trim(), telefone = $("clienteTelefone").value.trim(), observacao = $("clienteObs").value.trim();
+  if (!nome) return aviso("mensagemCliente", "Informe o nome do cliente.", true);
+  if (!TELEFONE_VALIDO.test(telefone)) return aviso("mensagemCliente", "Telefone com caracteres inválidos (use números, espaço, ( ), + e -).", true);
+  if (extras.clientes.some((c) => c.nome.toLowerCase() === nome.toLowerCase() && (c.telefone || "") === telefone))
+    return aviso("mensagemCliente", "Esse cliente já está cadastrado.", true);
+  extras.clientes.push({ id: gerarId(), nome: nome.slice(0, 60), ...(telefone ? { telefone } : {}), ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) });
+  salvarExtras("clientes");
+  ["clienteNome", "clienteTelefone", "clienteObs"].forEach((id) => { $(id).value = ""; });
+  aviso("mensagemCliente", "Cliente adicionado!", false);
+  renderizarClientes();
+  renderizarServicos();
+}
+function excluirCliente(id) {
+  extras.clientes = extras.clientes.filter((c) => c.id !== id);
+  salvarExtras("clientes");
+  let soltos = false;
+  extras.atendimentos.forEach((a) => { if (a.clienteId === id) { delete a.clienteId; soltos = true; } });
+  if (soltos) salvarExtras("atendimentos");
+  if (clienteAberto === id) clienteAberto = null;
+  renderizarClientes();
+  renderizarServicos();
+  toast("Cliente excluído. Os atendimentos continuam.");
+}
+// Números por cliente: atendimentos, total gasto e última visita
+function estatisticasDosClientes() {
+  const mapa = new Map(extras.clientes.map((c) => [c.id, { qtd: 0, total: 0, ultima: "", brindes: 0 }]));
+  extras.atendimentos.forEach((a) => {
+    const e = a.clienteId && mapa.get(a.clienteId);
+    if (!e) return;
+    e.qtd++; e.total = arred(e.total + a.valor); if (a.brinde) e.brindes++; if (a.data > e.ultima) e.ultima = a.data;
+  });
+  return mapa;
+}
+function abrirHistoricoCliente(id) { clienteAberto = clienteAberto === id ? null : id; renderizarClientes(); }
+
+function renderizarClientes() {
+  const ul = $("listaClientes");
+  if (!ul) return;
+  const est = estatisticasDosClientes(), hoje = new Date();
+  const corte = dataParaTexto(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - DIAS_CLIENTE_SUMIDO));
+  const inicioMes = dataParaTexto(new Date(hoje.getFullYear(), hoje.getMonth(), 1));
+  const sumidos = clientesOrdenados().filter((c) => est.get(c.id).ultima && est.get(c.id).ultima < corte);
+  const box = $("resumoClientes");
+  box.innerHTML = "";
+  box.append(
+    linhaInfo("Clientes cadastrados", String(extras.clientes.length)),
+    linhaInfo("Atendidos neste mês", String(clientesOrdenados().filter((c) => est.get(c.id).ultima >= inicioMes).length), "g"),
+    linhaInfo("Sem visita há mais de " + DIAS_CLIENTE_SUMIDO + " dias", String(sumidos.length), "l")
+  );
+  if (sumidos.length) {
+    const lista = el("ul", "cli-sumidos");
+    sumidos.slice(0, 5).forEach((c) => lista.append(el("li", "", c.nome + " • última visita " + formatarData(est.get(c.id).ultima))));
+    box.append(lista);
+  }
+
+  const termo = $("buscaCliente").value.trim().toLowerCase();
+  const filtrados = clientesOrdenados().filter((c) => !termo || c.nome.toLowerCase().includes(termo) || (c.telefone || "").includes(termo));
+  ul.innerHTML = "";
+  if (!extras.clientes.length) listaVazia(ul, "Nenhum cliente cadastrado ainda.");
+  else if (!filtrados.length) listaVazia(ul, "Nenhum cliente encontrado.");
+  filtrados.forEach((c) => {
+    const e = est.get(c.id);
+    const detalhe = [c.telefone || "", e.qtd ? e.qtd + (e.qtd === 1 ? " atendimento" : " atendimentos") : "sem atendimentos", e.ultima ? "última visita " + formatarData(e.ultima) : "", textoFidelidade(c.id)].filter(Boolean).join(" • ");
+    const li = criarItem("cli-item", c.nome, detalhe, formatarMoeda(e.total), () => excluirCliente(c.id),
+      "Excluir este cliente? Os atendimentos e os ganhos dele continuam, só sem o nome do cliente.");
+    const b = el("button", "btn-ver-cliente", clienteAberto === c.id ? "Fechar" : "Histórico");
+    b.type = "button";
+    b.addEventListener("click", () => abrirHistoricoCliente(c.id));
+    li.insertBefore(b, li.querySelector(".btn-excluir"));
+    ul.append(li);
+  });
+
+  const cliente = extras.clientes.find((c) => c.id === clienteAberto);
+  $("blocoHistoricoCliente").hidden = !cliente;
+  if (!cliente) return;
+  const e = est.get(cliente.id), atend = maisRecentes(extras.atendimentos.filter((a) => a.clienteId === cliente.id));
+  $("tituloHistoricoCliente").textContent = "Histórico de " + cliente.nome;
+  const info = $("infoCliente");
+  info.innerHTML = "";
+  info.append(
+    ...(cliente.telefone ? [linhaInfo("Telefone", cliente.telefone)] : []),
+    ...(cliente.observacao ? [linhaInfo("Observação", cliente.observacao)] : []),
+    linhaInfo("Atendimentos", String(e.qtd)),
+    linhaInfo("Total gasto", formatarMoeda(e.total), "g"),
+    linhaInfo("Ticket médio", e.qtd - e.brindes ? formatarMoeda(arred(e.total / (e.qtd - e.brindes))) : "—", "l"),
+    ...(fidelidadeAtiva() ? [linhaInfo("Fidelidade", textoFidelidade(cliente.id))] : [])
+  );
+  const hist = $("listaHistoricoCliente");
+  hist.innerHTML = "";
+  if (!atend.length) listaVazia(hist, "Nenhum atendimento ligado a este cliente.");
+  atend.forEach((a) => hist.append(criarItem("ganho", a.nome, formatarData(a.data) + (a.brinde ? " • 🎁 brinde" : "") + (a.desconto > 0 ? " • desconto de " + formatarMoeda(a.desconto) : ""), formatarMoeda(a.valor))));
+}
+
+function iniciarClientes() {
+  if (!$("formCliente")) return;
+  $("formCliente").addEventListener("submit", aoAdicionarCliente);
+  $("buscaCliente").addEventListener("input", renderizarClientes);
+  renderizarClientes();
+}
+
+/* --- Fidelidade (MOVIX 2.0, etapa 7): "a cada N atendimentos pagos, um brinde", por cliente ---
+   SEM efeito financeiro: o brinde é um atendimento com valor zero e brinde: true (não lança ganho, despesa nem desconto).
+   Os selos são calculados dos atendimentos (nada de saldo guardado à parte). A regra fica em "motograna:fidelidade"
+   (aparelho e backup). Depende do módulo Clientes. */
+const CHAVE_FIDELIDADE = "motograna:fidelidade";
+const PROGRAMA_PADRAO = Object.freeze({ meta: 10, recompensa: "1 atendimento grátis" });
+let programaFidelidade = { ...PROGRAMA_PADRAO };
+let programaSalvo = false;   // o usuário (ou o backup) já definiu um programa neste aparelho
+const fidelidadeAtiva = () => moduloAtivo("fidelidade") && moduloAtivo("clientes");
+
+function normalizarPrograma(p) {
+  if (!p || typeof p !== "object") return null;
+  const meta = Number(p.meta), recompensa = typeof p.recompensa === "string" ? p.recompensa.trim() : "";
+  if (!Number.isInteger(meta) || meta < 2 || meta > 50 || !recompensa) return null;
+  return { meta, recompensa: recompensa.slice(0, 60) };
+}
+function salvarPrograma(p) {
+  programaFidelidade = p; programaSalvo = true;
+  try { localStorage.setItem(CHAVE_FIDELIDADE, JSON.stringify(p)); } catch (erro) { /* ignora */ }
+}
+// pagos: atendimentos com valor ligados ao cliente; ganhos: brindes conquistados; disponiveis: ainda não usados
+function saldoFidelidade(clienteId) {
+  let pagos = 0, usados = 0;
+  extras.atendimentos.forEach((a) => {
+    if (a.clienteId !== clienteId) return;
+    if (a.brinde) usados++; else if (a.valor > 0) pagos++;
+  });
+  const meta = programaFidelidade.meta, ganhos = Math.floor(pagos / meta);
+  return { pagos, usados, ganhos, disponiveis: Math.max(0, ganhos - usados), selos: pagos % meta, meta };
+}
+function textoFidelidade(clienteId) {
+  if (!fidelidadeAtiva()) return "";
+  const s = saldoFidelidade(clienteId);
+  return s.disponiveis ? "🎁 " + s.disponiveis + (s.disponiveis === 1 ? " brinde disponível" : " brindes disponíveis") : "selos " + s.selos + "/" + s.meta;
+}
+// No atendimento: a opção de brinde só aparece para cliente com brinde disponível
+function atualizarBrinde() {
+  const bloco = $("blocoBrinde");
+  if (!bloco) return;
+  const id = $("atendCliente").value, s = id && fidelidadeAtiva() ? saldoFidelidade(id) : null;
+  bloco.hidden = !(s && s.disponiveis > 0);
+  $("textoBrinde").textContent = programaFidelidade.recompensa;
+  if (bloco.hidden && $("atendBrinde").checked) { $("atendBrinde").checked = false; aoMarcarBrinde(); }
+}
+function aoMarcarBrinde() {   // brinde: valor cobrado zero; desmarcado: volta ao preço menos desconto
+  if ($("atendBrinde").checked) $("atendValor").value = 0;
+  else recalcularValorAtendimento();
+}
+function aoSalvarFidelidade(ev) {
+  ev.preventDefault();
+  const p = normalizarPrograma({ meta: Number($("fidMeta").value), recompensa: $("fidRecompensa").value });
+  if (!p) return aviso("mensagemFidelidade", "Informe de 2 a 50 atendimentos e descreva o brinde.", true);
+  salvarPrograma(p);
+  aviso("mensagemFidelidade", "Programa salvo! Os selos de cada cliente foram recalculados.", false);
+  renderizarClientes();
+  renderizarServicos();
+}
+function renderizarFidelidade() {
+  if (!$("formFidelidade")) return;
+  if (document.activeElement !== $("fidMeta")) $("fidMeta").value = programaFidelidade.meta;
+  if (document.activeElement !== $("fidRecompensa")) $("fidRecompensa").value = programaFidelidade.recompensa;
+}
+function iniciarFidelidade() {
+  try {
+    const p = normalizarPrograma(JSON.parse(localStorage.getItem(CHAVE_FIDELIDADE)));
+    if (p) { programaFidelidade = p; programaSalvo = true; }
+  } catch (erro) { /* programa padrão */ }
+  if (!$("formFidelidade")) return;
+  $("formFidelidade").addEventListener("submit", aoSalvarFidelidade);
+  renderizarFidelidade();
+  renderizarClientes();
+  renderizarServicos();
+}
+
+/* --- Indicadores de rentabilidade (MOVIX 2.0, etapa 8): o primeiro recurso Premium ---
+   Regra (docs/assinaturas/LEIA-ME.md): tudo o que já existia continua grátis; o Premium ganha só recursos NOVOS. Estes
+   indicadores são novos e usam só dados do aparelho: o plano vem do planos.js e serve só para exibir (não há nada a proteger
+   no servidor). Sem conta, ou com o plano não confirmado, a pessoa vê o que o recurso mostra, sem números. Cada indicador
+   aparece só com o módulo dele ligado. Período: do dia 1º do mês até hoje. */
+function planoPremiumAtivo() {
+  try {
+    const p = window.MovixPlanos && typeof window.MovixPlanos.atual === "function" ? window.MovixPlanos.atual() : null;
+    if (!p || p.plano !== "premium") return false;
+    return p.origem === "vitalicio" || (typeof p.valido_ate === "string" && Date.parse(p.valido_ate) > Date.now());
+  } catch (erro) { return false; }
+}
+function indicadoresDoMes(hoje = new Date()) {
+  const ini = dataParaTexto(new Date(hoje.getFullYear(), hoje.getMonth(), 1)), fim = dataParaTexto(hoje), noMes = (d) => d >= ini && d <= fim;
+  const t = calcularTotais(ini, fim);
+  const turnos = extras.turnos.filter((x) => noMes(x.data));
+  const minutos = turnos.reduce((s, x) => s + (x.minutos > 0 ? x.minutos : 0), 0);
+  const km = turnos.reduce((s, x) => s + (isFinite(x.km) && x.km > 0 ? x.km : 0), 0);
+  const custoVeiculo = arred(movimentacoes.filter((m) => m.tipo === "despesa" && noMes(m.data) && GRUPOS_DESPESA[1].categorias.includes(m.categoria)).reduce((s, m) => s + m.valor, 0));
+  const atend = extras.atendimentos.filter((a) => noMes(a.data)), pagos = atend.filter((a) => !a.brinde && a.valor > 0).length;
+  const existe = new Set(extras.clientes.map((c) => c.id)), porCliente = new Map();
+  atend.forEach((a) => { if (existe.has(a.clienteId)) porCliente.set(a.clienteId, arred((porCliente.get(a.clienteId) || 0) + a.valor)); });
+  const voltaram = [...porCliente.keys()].filter((id) => extras.atendimentos.some((a) => a.clienteId === id && a.data < ini)).length;
+  const melhores = [...porCliente.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, v]) => ({ nome: nomeDoCliente(id), total: v }));
+  return {
+    ...t,
+    margem: t.ganhos > 0 ? Math.round((t.lucro / t.ganhos) * 100) : null,
+    equilibrioDia: arred(t.despesas / hoje.getDate()),
+    lucroHora: minutos > 0 ? arred(t.lucro / (minutos / 60)) : null,
+    lucroKm: km > 0 ? arred(t.lucro / km) : null,
+    custoKm: km > 0 && custoVeiculo > 0 ? arred(custoVeiculo / km) : null,
+    lucroAtendimento: pagos ? arred(t.lucro / pagos) : null,
+    clientesMes: porCliente.size, voltaram, melhores
+  };
+}
+// [nome, condição do módulo] na ordem da tela
+function indicadoresDisponiveis() {
+  const j = moduloAtivo("jornada"), g = moduloAtivo("garagem");
+  return [["Margem de lucro", true], ["Ponto de equilíbrio do dia", true], ["Lucro por hora trabalhada", j], ["Lucro por km rodado", j],
+    ["Custo por km completo", j && g], ["Lucro por atendimento", moduloAtivo("servicos")], ["Clientes que voltaram", moduloAtivo("clientes")],
+    ["Melhores clientes do mês", moduloAtivo("clientes")]].filter(([, ok]) => ok).map(([n]) => n);
+}
+function renderizarIndicadores() {
+  const box = $("blocoIndicadores");
+  if (!box) return;
+  box.innerHTML = "";
+  const nomes = indicadoresDisponiveis();
+  if (!planoPremiumAtivo()) {
+    box.append(el("p", "dica", "Recurso Premium: veja quanto o seu trabalho rende de verdade neste mês."));
+    const ul = el("ul", "ind-lista");
+    nomes.forEach((n) => ul.append(el("li", "", n)));
+    const a = el("a", "btn-secundario", "Conhecer o Premium");
+    a.href = "#/planos";
+    box.append(ul, a);
+    return;
+  }
+  const i = indicadoresDoMes(), sem = "—";
+  const linhas = {
+    "Margem de lucro": () => linhaInfo("Margem de lucro", i.margem === null ? sem : i.margem + "% do que entrou", i.margem > 0 ? "g" : ""),
+    "Ponto de equilíbrio do dia": () => linhaInfo("Ponto de equilíbrio do dia", formatarMoeda(i.equilibrioDia) + " por dia"),
+    "Lucro por hora trabalhada": () => linhaInfo("Lucro por hora trabalhada", i.lucroHora === null ? sem : formatarMoeda(i.lucroHora)),
+    "Lucro por km rodado": () => linhaInfo("Lucro por km rodado", i.lucroKm === null ? sem : formatarMoeda(i.lucroKm)),
+    "Custo por km completo": () => linhaInfo("Custo por km completo", i.custoKm === null ? sem : formatarMoeda(i.custoKm)),
+    "Lucro por atendimento": () => linhaInfo("Lucro por atendimento", i.lucroAtendimento === null ? sem : formatarMoeda(i.lucroAtendimento)),
+    "Clientes que voltaram": () => linhaInfo("Clientes que voltaram", i.clientesMes ? i.voltaram + " de " + i.clientesMes : sem),
+    "Melhores clientes do mês": () => {
+      if (!i.melhores.length) return linhaInfo("Melhores clientes do mês", sem);
+      const ul = el("ul", "ind-melhores");
+      i.melhores.forEach((m) => { const li = el("li"); li.append(el("span", "", m.nome), el("span", "", formatarMoeda(m.total))); ul.append(li); });
+      const bloco = el("div");
+      bloco.append(el("p", "dica", "Melhores clientes do mês:"), ul);
+      return bloco;
+    }
+  };
+  nomes.forEach((n) => box.append(linhas[n]()));
+  box.append(el("p", "dica", "Do dia 1º até hoje. Ponto de equilíbrio: quanto ganhar por dia para cobrir as despesas do trabalho do mês. Custo por km completo: todas as despesas do veículo divididas pelo km dos turnos."));
+}
+document.addEventListener("movix:plano", renderizarIndicadores);
+
 /* --- Turno ao vivo (iniciar, pausar, encerrar) --- */
 function carregarTurnoAtual() {
   try {
     const t = JSON.parse(localStorage.getItem(CHAVE_TURNO));
     turnoAtual = t && typeof t.inicio === "number" && Array.isArray(t.pausas) ? { ...t, gps: normalizarGps(t.gps) } : null;
+    if (turnoAtual && typeof turnoAtual.fonteId !== "string") delete turnoAtual.fonteId;   // turno antigo: a fonte padrão vale no resumo
   } catch (erro) { turnoAtual = null; }
 }
 function salvarTurnoAtual() {
@@ -1410,8 +2502,9 @@ function carregarTurnoEncerrado() {
   try {
     const t = JSON.parse(localStorage.getItem(CHAVE_TURNO_ENCERRADO));
     turnoEncerrado = t && typeof t.id === "string" && isFinite(t.inicio) && isFinite(t.fim) && t.fim >= t.inicio
-      ? { id: t.id, inicio: t.inicio, fim: t.fim, pausaMin: Math.max(0, Number(t.pausaMin) || 0),
-          ...(typeof t.kmAuto === "number" && isFinite(t.kmAuto) && t.kmAuto >= 0 ? { kmAuto: t.kmAuto } : {}), ...(t.kmLacuna === true ? { kmLacuna: true } : {}) } : null;
+      ? { id: t.id, inicio: t.inicio, fim: t.fim, pausaMin: Math.max(0, Number(t.pausaMin) || 0), veiculoId: veiculoIdValido(t.veiculoId),
+          ...(typeof t.kmAuto === "number" && isFinite(t.kmAuto) && t.kmAuto >= 0 ? { kmAuto: t.kmAuto } : {}), ...(t.kmLacuna === true ? { kmLacuna: true } : {}),
+          ...(typeof t.fonteId === "string" ? { fonteId: t.fonteId } : {}) } : null;
   } catch (erro) { turnoEncerrado = null; }
 }
 
@@ -1421,8 +2514,9 @@ function preencherFormularioDoTurno(t) {
   $("dataTurno").value = dataParaTexto(new Date(t.inicio));
   $("inicioTurno").value = horaLocal(t.inicio);
   $("fimTurno").value = horaLocal(t.fim);
-  prefillTurno = { data: $("dataTurno").value, ini: $("inicioTurno").value, fim: $("fimTurno").value };
+  prefillTurno = { data: $("dataTurno").value, ini: $("inicioTurno").value, fim: $("fimTurno").value, veiculoId: veiculoIdValido(t.veiculoId) };
   if (typeof t.kmAuto === "number") $("kmTurno").value = t.kmAuto;   // km medido pelo GPS
+  escolherFonteNoSelect("fonteTurno", t.fonteId);                     // a fonte escolhida no início do turno
   $("formTurno").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
@@ -1430,7 +2524,8 @@ function aoClicarTurnoPrincipal() { comLogGpsAtualizado(aoClicarTurnoPrincipalAg
 function aoClicarTurnoPrincipalAgora() {
   if (!turnoAtual) {
     if (turnoEncerrado) { toast("Registre o turno encerrado antes de iniciar outro."); abrirResumoTurno(); return; }
-    turnoAtual = { inicio: Date.now(), pausas: [], gps: normalizarGps(null) };
+    turnoAtual = { inicio: Date.now(), pausas: [], veiculoId: veiculoIdValido(veiculoAtivo), gps: normalizarGps(null), fonteId: fonteEscolhidaAoVivo() };   // etapa 3b: fonte escolhida no início
+    fonteAoVivoEscolhida = undefined;
     salvarTurnoAtual();
     iniciarGps();                                    // km automático: começa a contar junto com o turno
     toast("Turno iniciado!");
@@ -1440,8 +2535,9 @@ function aoClicarTurnoPrincipalAgora() {
     turnoAtual.pausas.forEach((p) => { if (p.ate === null) p.ate = agora; });
     pararGps();
     const g = turnoAtual.gps || normalizarGps(null);
-    turnoEncerrado = { id: gerarId(), inicio: turnoAtual.inicio, fim: agora, pausaMin: Math.round(msPausado(agora) / 60000),
-      ...(g.m > 0 ? { kmAuto: Math.round(g.m / 100) / 10 } : {}), ...(g.lacuna ? { kmLacuna: true } : {}) };
+    turnoEncerrado = { id: gerarId(), inicio: turnoAtual.inicio, fim: agora, pausaMin: Math.round(msPausado(agora) / 60000), veiculoId: veiculoIdValido(turnoAtual.veiculoId),
+      ...(g.m > 0 ? { kmAuto: Math.round(g.m / 100) / 10 } : {}), ...(g.lacuna ? { kmLacuna: true } : {}),
+      ...(typeof turnoAtual.fonteId === "string" ? { fonteId: turnoAtual.fonteId } : {}) };
     salvarTurnoEncerrado();                          // guardado antes de qualquer coisa: nada se perde
     turnoAtual = null;
     salvarTurnoAtual();
@@ -1663,6 +2759,8 @@ function abrirResumoTurno() {
   if (typeof t.kmAuto === "number") $("kmResumo").value = t.kmAuto;
   aplicarRemuneracao("ganhosResumo", "entregasResumo");   // com remuneração ativa, já mostra o ganho fixo
   $("categoriaResumo").value = CATEGORIA_GANHO_TURNO;
+  escolherFonteNoSelect("fonteResumo", t.fonteId);   // etapa 3b: a do início do turno; sem ela, a fonte padrão
+  mostrarAvisoSemFonte();
   aviso("msgResumo", "", false);
   if (!dlg.open) dlg.showModal();
   return true;
@@ -1674,14 +2772,15 @@ function registrarTurnoEncerrado(lancar) {
   const ganhos = lerNum("ganhosResumo"), entregas = lerNum("entregasResumo");
   const km = $("kmResumo").value.trim() === "" ? NaN : num("kmResumo");
   if (!isFinite(ganhos) || ganhos < 0) return aviso("msgResumo", "Informe um valor de ganhos válido.", true);
-  if (!Number.isInteger(entregas) || entregas < 0) return aviso("msgResumo", "Informe a quantidade de entregas (número inteiro).", true);
+  if (!Number.isInteger(entregas) || entregas < 0) return aviso("msgResumo", "Informe a quantidade de " + rotuloQuantidade(2) + " (número inteiro).", true);
 
   const t = turnoEncerrado, c = calcularEncerramento(t);
-  const turno = { id: t.id, data: c.dataInicio, inicio: horaLocal(t.inicio), fim: horaLocal(t.fim), minutos: c.efetivo, ganhos: arred(ganhos), entregas, pausaMin: t.pausaMin, registro: "automático", ...(isFinite(km) && km >= 0 ? { km } : {}) };
+  const turno = { id: t.id, data: c.dataInicio, inicio: horaLocal(t.inicio), fim: horaLocal(t.fim), minutos: c.efetivo, ganhos: arred(ganhos), entregas, pausaMin: t.pausaMin, registro: "automático", veiculoId: veiculoIdValido(t.veiculoId) || veiculoIdValido(veiculoAtivo), ...(isFinite(km) && km >= 0 ? { km } : {}) };
   const vaiLancar = lancar && turno.ganhos > 0;
   if (vaiLancar && !confirmarPossivelDuplicidade(turno)) return;   // o usuário decide; nada foi gravado ainda
 
   if (!extras.turnos.some((x) => x.id === turno.id)) { extras.turnos.push(turno); salvarExtras("turnos"); }   // mesmo id: nunca duplica o turno
+  definirFonteDoTurno(turno.id, $("fonteResumo") ? $("fonteResumo").value : "");   // etapa 3b (idempotente)
   const resultado = vaiLancar ? sincronizarMovimentacaoDoTurno(turno, $("categoriaResumo").value) : "";
   turnoEncerrado = null;
   salvarTurnoEncerrado();
@@ -1774,29 +2873,35 @@ function renderizarMetaMensal() {
 /* --- Resumo do dia e lucro real --- */
 function renderizarResumoDia() {
   const hoje = dataParaTexto(new Date()), box = $("resumoDia");
-  let ganhos = 0, comb = 0, manut = 0, outras = 0;
+  let ganhos = 0, comb = 0, manut = 0, outras = 0, pessoais = 0;
   box.innerHTML = "";
   movimentacoes.forEach((m) => {
     if (m.data !== hoje) return;
     if (m.tipo === "ganho") ganhos += m.valor;
+    else if (ehDespesaPessoal(m)) pessoais += m.valor;
     else if (m.categoria === "Combustível") comb += m.valor;
     else if (m.categoria.startsWith("Manutenção")) manut += m.valor;
     else outras += m.valor;
   });
   const turnos = extras.turnos.filter((t) => t.data === hoje);
   const soma = (campo) => turnos.reduce((s, t) => s + (t[campo] || 0), 0);
-  const kmAbast = extras.combustivel.filter((c) => c.data === hoje).reduce((s, c) => s + c.distancia, 0);
+  const kmAbast = extras.combustivel.filter((c) => c.data === hoje).reduce((s, c) => s + (numInformado(c.distancia) || 0), 0);   // sem distancia: não soma
   const km = soma("km") > 0 ? soma("km") : kmAbast;
   const lucro = arred(ganhos - comb - manut - outras);
+  // Etapa 5: linhas de um módulo desligado só aparecem se houver valor no dia (nada some com dinheiro dentro)
+  const veiculo = moduloAtivo("garagem") || comb > 0 || manut > 0;
+  const jornada = moduloAtivo("jornada") || turnos.length > 0;
+  const atendimentos = extras.atendimentos.filter((a) => a.data === hoje);
   box.append(
     linhaInfo("Ganhos brutos", moeda(ganhos), "g"),
-    linhaInfo("Combustível", moeda(comb), "d"),
-    linhaInfo("Manutenção", moeda(manut), "d"),
-    linhaInfo("Outras despesas", moeda(outras), "d"),
+    ...(veiculo ? [linhaInfo("Combustível", moeda(comb), "d"), linhaInfo("Manutenção", moeda(manut), "d")] : []),
+    linhaInfo(veiculo ? "Outras despesas" : "Despesas do trabalho", moeda(outras), "d"),
     linhaInfo("Lucro líquido", moeda(lucro), lucro < 0 ? "l d" : "l g"),
-    linhaInfo("Entregas", String(soma("entregas"))),
-    linhaInfo("Km rodados", km > 0 ? formatarNumero(km) + " km" : "—"),
-    linhaInfo("Tempo trabalhado", soma("minutos") > 0 ? horasTexto(soma("minutos")) : "—")
+    ...(pessoais > 0 ? [linhaInfo("Despesas pessoais (fora do lucro)", moeda(pessoais), "d")] : []),
+    ...(moduloAtivo("servicos") || atendimentos.length ? [linhaInfo("Atendimentos", String(atendimentos.length))] : []),
+    ...(jornada ? [linhaInfo("Entregas", String(soma("entregas")))] : []),
+    ...(jornada || km > 0 ? [linhaInfo("Km rodados", km > 0 ? formatarNumero(km) + " km" : "—")] : []),
+    ...(jornada ? [linhaInfo("Tempo trabalhado", soma("minutos") > 0 ? horasTexto(soma("minutos")) : "—")] : [])
   );
 }
 
@@ -1836,7 +2941,7 @@ function renderizarDesempenho() {
 function renderizarAlertas() {
   const ul = $("listaAlertas"), itens = [], p = obterPeriodos();
   ul.innerHTML = "";
-  calcularLembretes().filter((l) => l.estado !== "ok").forEach((l) => itens.push([l.estado, "🔧 " + l.m.descricao + " • " + nomeDoVeiculo(l.m.veiculoId), l.texto]));
+  if (moduloAtivo("garagem")) calcularLembretes().filter((l) => l.estado !== "ok").forEach((l) => itens.push([l.estado, "🔧 " + l.m.descricao + " • " + nomeDoVeiculo(l.m.veiculoId), l.texto]));
   if (turnoAtual) {
     // Tempo EFETIVO (sem pausas): só passa de 12 h quem realmente trabalhou mais que isso. Turno aberto há mais de 24 h
     // (mesmo com pausas) provavelmente foi esquecido; 24 h também é o teto usado ao registrar o turno.
@@ -1856,7 +2961,9 @@ function renderizarAlertas() {
 
 function iniciarNovos() {
   $("formVeiculo").addEventListener("submit", aoSalvarVeiculo);
+  iniciarListasVeiculo();
   $("veiculoAtivo").addEventListener("change", (ev) => { definirVeiculoAtivo(ev.target.value); atualizarExtras(); });
+  $("formHodometro").addEventListener("submit", aoAtualizarHodometro);
   $("btnExcluirVeiculo").addEventListener("click", aoExcluirVeiculo);
   $("btnTurnoPrincipal").addEventListener("click", aoClicarTurnoPrincipal);
   $("btnTurnoPausa").addEventListener("click", aoClicarPausa);
@@ -1878,6 +2985,281 @@ function iniciarNovos() {
 }
 
 /* --- Atualização e eventos das novas funções --- */
+/* --- Recebimentos profissionais (MOVIX 2.0, etapa 3b) ---
+   Separa o que foi PRODUZIDO (ganho lançado no Financeiro por um turno ou por um atendimento) do que já foi RECEBIDO.
+   - Fonte de recebimento: { id, nome, dataInicio, ativa, padrao? }: quem paga o profissional (iFood, Uber, uma empresa,
+     uma cooperativa). NÃO é categoria. dataInicio é global: só ganhos e pagamentos a partir dela entram no saldo.
+     A fonte padrão vem escolhida no turno; o turno pode trocar (substituição por turno).
+   - turnoFontes: { id = id do turno, fonteId }: a associação oficial turno ↔ fonte (espelha turno_fontes da 012).
+     Fica fora do turno para não se perder quando o turno volta da nuvem (o servidor ainda não tem a tabela).
+   - pagamentosFonte: { id, fonteId, valor, data, observacao? }: dinheiro que a fonte repassou. NÃO é receita nova e
+     nunca cria movimentação: a receita já entrou quando o ganho do turno foi lançado.
+   - Atendimento a receber: recebido === false. O ganho já está no Financeiro (produzido); "Marcar como recebido" só
+     muda a situação. Atendimento antigo (sem o campo) conta como recebido.
+   A receber de uma fonte = produzido (ganhos lançados dos turnos ligados a ela, desde dataInicio) − recebido
+   (pagamentos dela desde dataInicio). O total soma só os saldos POSITIVOS das fontes ATIVAS.
+   Nada aqui altera ganhos, despesas, lucro ou despesas pessoais. */
+const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+const PROFISSOES_CORRIDA = ["motorista_app", "motorista_particular"];
+const fontesAtivas = () => extras.fontes.filter((f) => f.ativa !== false).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+const fontePorId = (id) => (id ? extras.fontes.find((f) => f.id === id) || null : null);
+const fontePadrao = () => extras.fontes.find((f) => f.padrao === true && f.ativa !== false) || null;
+const fonteDoTurno = (turnoId) => { const v = extras.turnoFontes.find((x) => x.id === turnoId); return v ? fontePorId(v.fonteId) : null; };
+// Motoristas contam corridas; os demais, entregas (o turno guarda a quantidade no mesmo campo "entregas")
+const contaCorridas = () => Boolean(perfilProfissional && PROFISSOES_CORRIDA.includes(perfilProfissional.profissao));
+const rotuloQuantidade = (n) => (contaCorridas() ? (n === 1 ? "corrida" : "corridas") : (n === 1 ? "entrega" : "entregas"));
+
+// Liga (ou solta, com fonteId vazio) o turno a uma fonte. Idempotente: nunca cria duas ligações para o mesmo turno.
+function definirFonteDoTurno(turnoId, fonteId) {
+  if (typeof turnoId !== "string" || !turnoId) return "invalido";
+  const fonte = fontePorId(fonteId), atual = extras.turnoFontes.find((x) => x.id === turnoId);
+  if (!fonte) {
+    if (!atual) return "sem_fonte";
+    extras.turnoFontes = extras.turnoFontes.filter((x) => x.id !== turnoId);
+    salvarExtras("turnoFontes");
+    return "removido";
+  }
+  if (atual) {
+    if (atual.fonteId === fonte.id) return "existente";
+    atual.fonteId = fonte.id;
+    salvarExtras("turnoFontes");
+    return "atualizado";
+  }
+  extras.turnoFontes.push({ id: turnoId, fonteId: fonte.id });
+  salvarExtras("turnoFontes");
+  return "criado";
+}
+
+const ganhosDeOrigem = (tipo) => movimentacoes.filter((m) => m.tipo === "ganho" && m.origem && m.origem.tipo === tipo);
+function saldoDaFonte(fonte) {
+  const turnosDaFonte = new Set(extras.turnoFontes.filter((x) => x.fonteId === fonte.id).map((x) => x.id));
+  const produzido = arred(ganhosDeOrigem("turno").filter((m) => turnosDaFonte.has(m.origem.id) && m.data >= fonte.dataInicio).reduce((s, m) => s + m.valor, 0));
+  const recebido = arred(extras.pagamentosFonte.filter((p) => p.fonteId === fonte.id && p.data >= fonte.dataInicio).reduce((s, p) => s + p.valor, 0));
+  return { produzido, recebido, saldo: arred(produzido - recebido) };
+}
+const totalAReceberDasFontes = () => arred(fontesAtivas().reduce((s, f) => s + Math.max(0, saldoDaFonte(f).saldo), 0));
+const atendimentosAReceber = () => extras.atendimentos.filter((a) => a.recebido === false && a.valor > 0);
+
+// Resumo de um período. Produzido = ganhos LANÇADOS no Financeiro pelos turnos e pelos atendimentos (a mesma
+// movimentação que entra no lucro, contada uma vez). Recebido = pagamentos das fontes no período.
+function resumoRecebimentos(inicio, fim) {
+  const dentro = (d) => d >= inicio && d <= fim, soma = (l) => arred(l.reduce((s, m) => s + m.valor, 0));
+  const doTurno = ganhosDeOrigem("turno").filter((m) => dentro(m.data)), doServico = ganhosDeOrigem("servico").filter((m) => dentro(m.data));
+  const idsTurnos = new Set(doTurno.map((m) => m.origem.id)), idsAtend = new Set(doServico.map((m) => m.origem.id));
+  const turnos = extras.turnos.filter((t) => idsTurnos.has(t.id));
+  const pendentes = extras.atendimentos.filter((a) => idsAtend.has(a.id) && a.recebido === false);
+  return {
+    produzidoTurnos: soma(doTurno), turnos: turnos.length, entregas: turnos.reduce((s, t) => s + t.entregas, 0),
+    produzidoAtendimentos: soma(doServico), atendimentos: idsAtend.size,
+    atendimentosAReceber: arred(pendentes.reduce((s, a) => s + a.valor, 0)),
+    recebidoFontes: soma(extras.pagamentosFonte.filter((p) => dentro(p.data)))
+  };
+}
+
+function aoCriarFonte(ev) {
+  ev.preventDefault();
+  const nome = $("fonteNome").value.trim(), dataInicio = $("fonteInicio").value, padrao = $("fontePadrao").checked;
+  if (!nome) return aviso("mensagemFonte", "Dê um nome à fonte (ex.: iFood, Uber, Empresa X).", true);
+  if (!DATA_ISO.test(dataInicio)) return aviso("mensagemFonte", "Informe a data de início da fonte.", true);
+  if (extras.fontes.some((f) => f.nome.toLowerCase() === nome.toLowerCase())) return aviso("mensagemFonte", "Essa fonte já existe.", true);
+  if (padrao) extras.fontes.forEach((f) => { delete f.padrao; });
+  extras.fontes.push({ id: gerarId(), nome: nome.slice(0, 40), dataInicio, ativa: true, ...(padrao ? { padrao: true } : {}) });
+  salvarExtras("fontes");
+  $("fonteNome").value = ""; $("fontePadrao").checked = false;
+  aviso("mensagemFonte", "Fonte criada!" + (padrao ? " Ela vem escolhida nos próximos turnos." : ""), false);
+  atualizarExtras();
+}
+function alternarFonte(id) {                 // desativar tira da escolha e do total a receber; o histórico fica
+  const f = fontePorId(id);
+  if (!f) return;
+  f.ativa = f.ativa === false;
+  if (!f.ativa) delete f.padrao;
+  salvarExtras("fontes");
+  atualizarExtras();
+}
+function tornarFontePadrao(id) {
+  const f = fontePorId(id);
+  if (!f || f.ativa === false) return;
+  extras.fontes.forEach((x) => { delete x.padrao; });
+  f.padrao = true;
+  salvarExtras("fontes");
+  atualizarExtras();
+}
+function excluirFonte(id) {                  // só sem turnos nem pagamentos ligados: senão, desative
+  if (extras.turnoFontes.some((x) => x.fonteId === id) || extras.pagamentosFonte.some((p) => p.fonteId === id)) {
+    toast("Esta fonte tem turnos ou pagamentos ligados. Desative-a para tirá-la da lista sem perder o histórico.", true);
+    return;
+  }
+  extras.fontes = extras.fontes.filter((f) => f.id !== id);
+  salvarExtras("fontes");
+  atualizarExtras();
+  toast("Fonte excluída.");
+}
+
+function aoRegistrarPagamentoFonte(ev) {
+  ev.preventDefault();
+  const fonte = fontePorId($("pagFonte").value), valor = valorCampo("pagValor"), data = $("pagData").value, observacao = $("pagObs").value.trim();
+  if (!fonte || fonte.ativa === false) return aviso("mensagemPagamento", "Escolha a fonte que fez o pagamento.", true);
+  if (!(isFinite(valor) && valor > 0)) return aviso("mensagemPagamento", "Informe um valor maior que zero.", true);
+  if (!DATA_ISO.test(data)) return aviso("mensagemPagamento", "Informe a data do pagamento.", true);
+  if (data < fonte.dataInicio) return aviso("mensagemPagamento", "A data é anterior ao início da fonte (" + formatarData(fonte.dataInicio) + "). Esse pagamento não entraria no saldo.", true);
+  const v = arred(valor);
+  if (extras.pagamentosFonte.some((p) => p.fonteId === fonte.id && p.data === data && p.valor === v)
+      && !confirm("Já existe um pagamento de " + formatarMoeda(v) + " de " + fonte.nome + " em " + formatarData(data) + ". Registrar outro igual?")) return;
+  extras.pagamentosFonte.push({ id: gerarId(), fonteId: fonte.id, valor: v, data, ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) });
+  salvarExtras("pagamentosFonte");
+  $("pagValor").value = ""; $("pagObs").value = "";
+  aviso("mensagemPagamento", "Pagamento registrado. Ele baixa o valor a receber e não é lançado como ganho novo.", false);
+  atualizarExtras();
+}
+function excluirPagamentoFonte(id) {
+  extras.pagamentosFonte = extras.pagamentosFonte.filter((p) => p.id !== id);
+  salvarExtras("pagamentosFonte");
+  atualizarExtras();
+  toast("Pagamento excluído.");
+}
+function marcarAtendimentoRecebido(id) {     // só muda a situação: o ganho já está no Financeiro
+  const a = extras.atendimentos.find((x) => x.id === id);
+  if (!a || a.recebido !== false) return;
+  delete a.recebido;
+  salvarExtras("atendimentos");
+  atualizarTela();
+  toast("Atendimento marcado como recebido.");
+}
+
+// Opções de fonte num select de turno: "Sem fonte" + fontes ativas; sem escolha anterior válida, vem a padrão
+function preencherSelectFontes(id, escolhido) {
+  const sel = $(id);
+  if (!sel) return;
+  const atual = escolhido !== undefined ? escolhido : sel.value;
+  sel.innerHTML = "";
+  const nenhuma = el("option", "", "Sem fonte"); nenhuma.value = ""; sel.append(nenhuma);
+  fontesAtivas().forEach((f) => { const o = el("option", "", f.nome); o.value = f.id; sel.append(o); });
+  const padrao = fontePadrao();
+  sel.value = [...sel.options].some((o) => o.value === atual && atual !== "") ? atual : padrao ? padrao.id : "";
+}
+// Escolha guardada num turno: fonteId de uma fonte = ela (se ainda ativa); "" = "Sem fonte" de propósito; ausente = padrão
+function escolherFonteNoSelect(id, fonteId) {
+  preencherSelectFontes(id, typeof fonteId === "string" ? fonteId : "");
+  if (fonteId === "" && $(id)) $(id).value = "";
+}
+// Fonte do turno ao vivo: antes de iniciar, o que a pessoa escolheu no select (undefined = ainda não mexeu: vale a
+// padrão); com o turno em andamento, a gravada nele. Trocar durante o turno é a substituição por turno.
+let fonteAoVivoEscolhida;
+const fonteEscolhidaAoVivo = () => ($("fonteAoVivo") ? $("fonteAoVivo").value : "");
+function preencherFonteAoVivo() {
+  escolherFonteNoSelect("fonteAoVivo", turnoAtual ? turnoAtual.fonteId : fonteAoVivoEscolhida);
+}
+function aoTrocarFonteAoVivo() {
+  fonteAoVivoEscolhida = fonteEscolhidaAoVivo();
+  if (turnoAtual) { turnoAtual.fonteId = fonteAoVivoEscolhida; salvarTurnoAtual(); }
+}
+// Sem fonte ativa, os selects de turno mostram só "Sem fonte": o aviso leva ao cadastro em Recebimentos
+function mostrarAvisoSemFonte() {
+  const semFonte = !fontesAtivas().length;
+  document.querySelectorAll(".aviso-sem-fonte").forEach((p) => { p.hidden = !semFonte; });
+}
+function irParaCadastroDeFontes() {
+  if ($("dlgTurno") && $("dlgTurno").open) $("dlgTurno").close();   // o turno encerrado fica guardado ("Registrar turno encerrado")
+  setTimeout(() => {
+    const form = $("formFonte");
+    if (!form) return;
+    form.scrollIntoView({ behavior: "smooth", block: "center" });
+    $("fonteNome").focus({ preventScroll: true });
+  }, 250);
+}
+
+const PERIODOS_RECEBIMENTO = { dia: 0, semana: 1, mes: 2 };
+function renderizarRecebimentos() {
+  const box = $("resumoRecebimentos");
+  ["labelEntregasTurno", "labelEntregasResumo"].forEach((id) => { if ($(id)) $(id).textContent = contaCorridas() ? "Corridas realizadas" : "Entregas realizadas"; });
+  preencherSelectFontes("fonteTurno");
+  preencherFonteAoVivo();
+  mostrarAvisoSemFonte();
+  if (!box) return;
+  const p = obterPeriodos()[PERIODOS_RECEBIMENTO[$("recPeriodo").value] ?? 2], r = resumoRecebimentos(p.inicio, p.fim);
+  const jornada = moduloAtivo("jornada"), servicos = moduloAtivo("servicos");
+  box.innerHTML = "";
+  box.append(
+    ...(jornada ? [linhaInfo("Produzido nos turnos", formatarMoeda(r.produzidoTurnos), "g"),
+      linhaInfo("Turnos com ganho lançado", r.turnos + " • " + r.entregas + " " + rotuloQuantidade(r.entregas))] : []),
+    ...(servicos ? [linhaInfo("Produzido em atendimentos", formatarMoeda(r.produzidoAtendimentos), "g"),
+      linhaInfo("Atendimentos com valor", String(r.atendimentos)),
+      linhaInfo("Desses, ainda a receber", formatarMoeda(r.atendimentosAReceber))] : []),
+    linhaInfo("Recebido das fontes", formatarMoeda(r.recebidoFontes), "l")
+  );
+  box.append(el("p", "dica", "Produzido é o que já está no Financeiro como ganho. Pagamentos das fontes não entram de novo: só baixam o valor a receber."));
+
+  const saldos = $("listaSaldosFontes");
+  saldos.innerHTML = "";
+  const ativas = fontesAtivas();
+  if (!ativas.length) listaVazia(saldos, "Cadastre uma fonte para acompanhar o que ela ainda deve repassar.");
+  ativas.forEach((f) => {
+    const s = saldoDaFonte(f);
+    saldos.append(criarItem(s.saldo > 0 ? "ganho" : "rec-quitado", f.nome, "Produzido " + formatarMoeda(s.produzido) + " • recebido " + formatarMoeda(s.recebido) + " • desde " + formatarData(f.dataInicio),
+      s.saldo > 0 ? formatarMoeda(s.saldo) : s.saldo < 0 ? "recebeu " + formatarMoeda(-s.saldo) + " a mais" : "em dia"));
+  });
+  $("totalAReceber").textContent = formatarMoeda(totalAReceberDasFontes());
+
+  const selPag = $("pagFonte"), escolhida = selPag.value;
+  selPag.innerHTML = "";
+  ativas.forEach((f) => { const o = el("option", "", f.nome); o.value = f.id; selPag.append(o); });
+  if (ativas.some((f) => f.id === escolhida)) selPag.value = escolhida;
+  if (!$("pagData").value) $("pagData").value = dataParaTexto(new Date());
+  if (!$("fonteInicio").value) $("fonteInicio").value = dataParaTexto(new Date());
+
+  const pags = $("listaPagamentosFonte");
+  pags.innerHTML = "";
+  if (!extras.pagamentosFonte.length) listaVazia(pags, "Nenhum pagamento registrado ainda.");
+  maisRecentes(extras.pagamentosFonte).slice(0, 30).forEach((x) => {
+    const f = fontePorId(x.fonteId);
+    pags.append(criarItem("rec-pagamento", f ? f.nome : "Fonte excluída", [formatarData(x.data), x.observacao || ""].filter(Boolean).join(" • "), formatarMoeda(x.valor),
+      () => excluirPagamentoFonte(x.id), "Excluir este pagamento? O valor volta a contar como a receber."));
+  });
+
+  const ulF = $("listaFontes");
+  ulF.innerHTML = "";
+  if (!extras.fontes.length) listaVazia(ulF, "Nenhuma fonte cadastrada.");
+  [...extras.fontes].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).forEach((f) => {
+    const inativa = f.ativa === false;
+    const li = criarItem(inativa ? "serv-item rec-fonte serv-inativo" : "serv-item rec-fonte", f.nome + (f.padrao ? " (padrão)" : ""),
+      (inativa ? "Desativada" : "Ativa") + " • desde " + formatarData(f.dataInicio), "", () => excluirFonte(f.id), "Excluir esta fonte?");
+    const b = el("button", "btn-alternar", inativa ? "Ativar" : "Desativar");
+    b.type = "button";
+    b.addEventListener("click", () => alternarFonte(f.id));
+    li.insertBefore(b, li.querySelector(".btn-excluir"));
+    if (!inativa && !f.padrao) {
+      const bp = el("button", "btn-alternar", "Tornar padrão");
+      bp.type = "button";
+      bp.addEventListener("click", () => tornarFontePadrao(f.id));
+      li.insertBefore(bp, b);
+    }
+    ulF.append(li);
+  });
+
+  const ulA = $("listaAtendAReceber");
+  ulA.innerHTML = "";
+  const pendentes = maisRecentes(atendimentosAReceber());
+  if (!pendentes.length) listaVazia(ulA, "Nenhum atendimento a receber.");
+  pendentes.forEach((a) => {
+    const li = criarItem("ganho", a.nome, [formatarData(a.data), nomeDoCliente(a.clienteId)].filter(Boolean).join(" • "), formatarMoeda(a.valor));
+    const b = el("button", "btn-lancar", "Marcar como recebido");
+    b.type = "button";
+    b.addEventListener("click", () => marcarAtendimentoRecebido(a.id));
+    li.append(b);
+    ulA.append(li);
+  });
+}
+
+function iniciarRecebimentos() {
+  if (!$("formFonte")) return;
+  $("formFonte").addEventListener("submit", aoCriarFonte);
+  $("formPagamentoFonte").addEventListener("submit", aoRegistrarPagamentoFonte);
+  $("recPeriodo").addEventListener("change", renderizarRecebimentos);
+  if ($("fonteAoVivo")) $("fonteAoVivo").addEventListener("change", aoTrocarFonteAoVivo);
+  document.querySelectorAll("[data-ir-fontes]").forEach((a) => a.addEventListener("click", irParaCadastroDeFontes));
+}
+
 function atualizarExtras() {
   renderizarResultadoCombustivel();
   renderizarListaCombustivel();
@@ -1887,10 +3269,18 @@ function atualizarExtras() {
   renderizarRecordes();
   desenharGrafico();
   renderizarGaragem();
+  renderizarVisaoGaragem();
+  renderizarResumoCombustivel();
+  renderizarHistoricoVeiculo();
   renderizarTurnoAtual();
   renderizarMetaMensal();
   renderizarResumoDia();
+  renderizarServicos();
+  renderizarClientes();
+  renderizarFidelidade();
+  renderizarRecebimentos();
   renderizarDesempenho();
+  renderizarIndicadores();
   renderizarAlertas();
 }
 
@@ -1904,8 +3294,11 @@ function iniciarExtras() {
   carregarMetaMensal();
   carregarRemuneracao();
   const hoje = dataParaTexto(new Date());
-  ["dataCombustivel", "dataManut", "dataTurno"].forEach((id) => { $(id).value = hoje; });
-  TIPOS_MANUTENCAO.forEach((t) => { const o = el("option", "", t); o.value = t; $("tipoManut").append(o); });
+  ["dataCombustivel", "dataManut", "dataTurno", "dataAbastecimento", "despVeicData"].forEach((id) => { $(id).value = hoje; });
+  CATEGORIAS_OUTRAS_VEICULO.forEach((c) => { const o = el("option", "", c); o.value = c; $("despVeicCategoria").append(o); });
+  TIPOS_MANUTENCAO.forEach((t) => {
+    const o = el("option", "", t); o.value = t; $("tipoManut").append(o);
+  });
 
   // Reaproveita o último abastecimento para agilizar o próximo cálculo
   const ultimo = maisRecentes(extras.combustivel)[0];
@@ -1915,9 +3308,18 @@ function iniciarExtras() {
     $("precoLitro").value = ultimo.preco;
   }
 
+  iniciarDocumentos();
+  iniciarPerfil();
+  iniciarServicos();
+  iniciarClientes();
+  iniciarFidelidade();
+  iniciarRecebimentos();
+  document.addEventListener("movix:modulos", () => atualizarExtras());   // etapa 5: alertas, resumo e recordes seguem os módulos
   $("formCombustivel").addEventListener("submit", aoSalvarCombustivel);
   ["kmInicial", "kmFinal", "consumo", "precoLitro", "dataCombustivel"].forEach((id) => $(id).addEventListener("input", renderizarResultadoCombustivel));
   $("formManutencao").addEventListener("submit", aoSalvarManutencao);
+  $("formAbastecimento").addEventListener("submit", aoRegistrarAbastecimento);
+  $("formDespesaVeiculo").addEventListener("submit", aoRegistrarDespesaVeiculo);
   $("formTurno").addEventListener("submit", aoSalvarTurno);
   $("btnGanhosDoDia").addEventListener("click", () => {
     const g = ganhosDoDia($("dataTurno").value);
@@ -1969,14 +3371,17 @@ function aoEnviarFormulario(evento) {
   }
   mostrarErro("");
 
-  movimentacoes.push({
-    id: gerarId(),
+  const idMovimentacao = gerarId();
+  const novaMovimentacao = {
+    id: idMovimentacao,
     descricao: campoDescricao.value.trim(),
     tipo: tipoSelecionado(),
     categoria: campoCategoria.value,
     valor: Math.round(parseFloat(campoValor.value) * 100) / 100,
     data: campoData.value
-  });
+  };
+
+  movimentacoes.push(novaMovimentacao);
 
   salvarDados();
   atualizarTela();
@@ -1993,7 +3398,18 @@ function aoClicarNoHistorico(evento) {
   if (!botao) return;
   if (!confirm("Excluir esta movimentação?")) return;
 
+  const removida = movimentacoes.find((m) => m.id === botao.dataset.id);
   movimentacoes = movimentacoes.filter(function (m) { return m.id !== botao.dataset.id; });
+  if (removida && removida.origem && removida.origem.tipo === "manutencao") {
+    extras.manutencoes = extras.manutencoes.filter((m) => m.id !== removida.origem.id);
+    salvarExtras("manutencoes");
+  } else if (removida && removida.origem && removida.origem.tipo === "combustivel") {
+    extras.combustivel = extras.combustivel.filter((c) => c.id !== removida.origem.id);
+    salvarExtras("combustivel");
+  } else if (removida && removida.origem && removida.origem.tipo === "servico") {   // o ganho É o atendimento: sai junto
+    extras.atendimentos = extras.atendimentos.filter((a) => a.id !== removida.origem.id);
+    salvarExtras("atendimentos");
+  }
   salvarDados();
   atualizarTela();
   toast("Movimentação excluída.");
