@@ -15,7 +15,7 @@ const linhas = (srv, uid = "u1") => srv.linhas("movimentacoes", uid).length;
 async function comApp(app, fn) { try { await fn(app); } finally { app.fechar(); } }
 async function ate(cond, msApp, texto) { const fim = Date.now() + msApp / 50; while (!cond()) { if (Date.now() > fim) assert.fail(texto || "condição não atingida a tempo"); await espera(2); } }
 async function criar(srv, extra = {}) {
-  const app = appLogado(srv, "u1", { backup: "pendente", seed: { "motograna:movimentacoes": [mov(1), mov(2)] }, ...extra });
+  const app = await appLogado(srv, "u1", { backup: "pendente", seed: { "motograna:movimentacoes": [mov(1), mov(2)] }, ...extra });
   const original = app.w.setTimeout; app.retries = []; app.renov = [];
   app.w.setTimeout = (f, ms, ...a) => {
     if (/document\.hidden/.test(String(f))) app.retries.push(Math.round(ms));

@@ -193,7 +193,7 @@
 
     <section data-pagina="inicio" class="cards" id="sec-resumo" aria-label="Resumo financeiro">
       <article class="card card-lucro">
-        <h2>Lucro líquido (total)</h2>
+        <h2>Lucro produzido (total)</h2>
         <strong id="totalLucro">R$ 0,00</strong>
       </article>
       <article class="card card-ganho">
@@ -205,6 +205,17 @@
         <strong id="totalDespesas">R$ 0,00</strong>
       </article>
     </section>
+    <section data-pagina="inicio" class="cards cards-situacao" id="sec-situacao" aria-label="Situação dos ganhos">
+      <article class="card card-ganho">
+        <h2>Já recebido</h2>
+        <strong id="totalRecebido">R$ 0,00</strong>
+      </article>
+      <article class="card">
+        <h2>A receber</h2>
+        <strong id="totalPendente">R$ 0,00</strong>
+      </article>
+    </section>
+    <p data-pagina="inicio" id="notaRecebido" class="dica"></p>
     <p data-pagina="inicio" id="resumoPessoal" class="dica resumo-pessoal" role="status" hidden></p>
     <p data-pagina="inicio" id="dicaPerfil" class="dica dica-perfil" hidden>Personalize o MOVIX para a sua profissão: <a href="#/conta">escolher meu perfil</a>.</p>
 
@@ -313,7 +324,7 @@
 
     <!-- MOVIX 2.0, etapa 8: primeiro recurso Premium (indicadores de rentabilidade). Free vê o que o recurso mostra, sem números. -->
     <section data-pagina="inicio" class="painel ind-painel">
-      <h2><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Indicadores de rentabilidade <span class="selo-premium">Premium</span></h2>
+      <h2><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Indicadores de rentabilidade <span class="selo-premium">PRO</span></h2>
       <div id="blocoIndicadores" class="periodo"></div>
     </section>
 
@@ -470,13 +481,14 @@
             <label class="check"><input type="checkbox" id="atendRecebido" checked> Já recebi este valor</label>
             <p class="dica">O preço de tabela é só uma sugestão: o valor cobrado pode ser outro. Valor zero (cortesia) não lança ganho. Desmarque "Já recebi" se o cliente vai pagar depois: o ganho entra no Financeiro do mesmo jeito e fica em Recebimentos até você marcar como recebido.</p>
             <p id="mensagemAtendimento" class="aviso" role="status"></p>
-            <button type="submit" class="btn-principal">Registrar atendimento</button>
+            <button type="submit" id="btnRegistrarAtendimento" class="btn-principal">Registrar atendimento</button>
+            <button type="button" id="btnOutroAtendimento" class="btn-link" hidden>Registrar outro igual</button>
           </form>
         </div>
 
         <div class="jor-card serv-resumo">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Resumo</h3>
-          <div id="resumoServicos"></div>
+          <div id="resumoServicos" class="gar-numeros"></div>
         </div>
 
         <div class="jor-card serv-lista">
@@ -530,7 +542,7 @@
 
         <div class="jor-card cli-resumo">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Resumo</h3>
-          <div id="resumoClientes"></div>
+          <div id="resumoClientes" class="gar-numeros"></div>
         </div>
 
         <div class="jor-card cli-lista">
@@ -555,7 +567,7 @@
 
         <div class="jor-card cli-historico" id="blocoHistoricoCliente" hidden>
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> <span id="tituloHistoricoCliente">Histórico</span></h3>
-          <div id="infoCliente"></div>
+          <div id="infoCliente" class="periodo"></div>
           <ul id="listaHistoricoCliente" class="historico"></ul>
         </div>
       </div>
@@ -592,7 +604,7 @@
               <p id="textoEscolhaVeiculo" class="dica"></p>
               <label for="escolhaVeiculoFree">Veículo que fica ativo</label>
               <div class="hodometro-linha"><select id="escolhaVeiculoFree"></select><button type="submit" id="btnEscolherVeiculo" class="btn-principal">Escolher</button></div>
-              <p class="dica"><a href="#/planos">Conheça o Premium</a> para usar todos os seus veículos.</p>
+              <p class="dica"><a href="#/planos">Conheça o PRO</a> para usar todos os seus veículos.</p>
               <p id="mensagemEscolhaVeiculo" class="aviso" role="status"></p>
             </form>
             <label for="veiculoAtivo">Veículo selecionado</label>
@@ -660,7 +672,7 @@
       <!-- Combustível (antiga página própria): calculadora, registro e histórico de abastecimentos do veículo selecionado.
            Mantém id="sec-combustivel" (endereços antigos) e class="comb" (estilos da etapa 7). -->
       <div class="gar-area comb" data-pagina="garagem" data-area="garagem/combustivel" id="sec-combustivel">
-        <p class="dica gar-intro">Calcule o custo de combustível de um trajeto e registre seus abastecimentos. O registro vale para o veículo selecionado e, se marcado, entra nas despesas.</p>
+        <p class="dica gar-intro">Calcule o custo de combustível de um trajeto e registre seus abastecimentos. O cálculo é só uma estimativa; o abastecimento registrado é o que foi pago e entra nas despesas.</p>
 
         <div class="jor-card comb-resumo">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg> Resumo do combustível</h3>
@@ -683,7 +695,8 @@
           <div class="jor-card comb-calculo">
             <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Cálculo do trajeto</h3>
             <div id="resultadoCombustivel" class="periodo resultado"></div>
-            <label class="check"><input type="checkbox" id="lancarCombustivel" checked> Lançar automaticamente nas despesas (desmarque para guardar só o cálculo)</label>
+            <label class="check"><input type="checkbox" id="lancarCombustivel"> Lançar também esta estimativa nas despesas</label>
+            <p class="dica">Isto é uma estimativa, não um pagamento. Se você registra o que paga no posto em "Registrar abastecimento", deixe desmarcado para não contar o combustível duas vezes.</p>
             <p id="mensagemCombustivel" class="aviso" role="status"></p>
             <button type="submit" class="btn-principal">Salvar cálculo</button>
           </div>
@@ -710,6 +723,12 @@
         <div class="jor-card comb-historico">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Histórico de abastecimentos</h3>
           <ul id="listaCombustivel" class="historico"></ul>
+        </div>
+
+        <div class="jor-card comb-historico">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-route"/></svg> Cálculos de trajeto (estimativas)</h3>
+          <p class="dica">Não contam como abastecimento, consumo ou gasto do veículo. Ficam neste aparelho e no backup.</p>
+          <ul id="listaEstimativas" class="historico"></ul>
         </div>
       </div>
 
@@ -775,6 +794,7 @@
         <strong id="cronometro">00:00:00</strong>
         <p id="estadoTurno" class="dica"></p>
         <p id="kmTurnoAoVivo" class="dica" hidden></p>
+        <button type="button" id="btnAtivarGps" class="btn-secundario jor-ativar-gps" hidden>Ativar km automático</button>
         <div id="blocoAtividade" class="jor-atividade" role="group" aria-label="Atividade do turno" hidden>
           <button type="button" data-atividade="entrega" aria-pressed="false">Entregas</button>
           <button type="button" data-atividade="corrida" aria-pressed="false">Corridas</button>
@@ -982,7 +1002,7 @@
       <p id="contaAviso" class="alerta" hidden></p>
 
       <div id="contaVisitante" hidden>
-        <p class="dica">Crie uma conta para guardar seus dados na nuvem e usar o Movix em vários aparelhos.</p>
+        <p class="dica">Com uma conta você pode sincronizar movimentações, veículos, turnos, Cofrinho e metas entre aparelhos. Clientes, serviços e atendimentos ficam só neste aparelho: guarde-os com o backup.</p>
         <div class="abas" id="abasConta">
           <button type="button" class="aba ativa" data-modo="entrar">Entrar</button>
           <button type="button" class="aba" data-modo="criar">Criar conta</button>
@@ -1067,7 +1087,7 @@
             <form id="formExcluirConta" class="espaco-topo" hidden novalidate>
               <ul class="lista-exclusao">
                 <li>A conta é bloqueada agora e você sai de todos os aparelhos.</li>
-                <li>Em 30 dias, receitas, despesas, veículos, jornadas e metas são apagados do servidor, sem volta. Até lá, para desistir, basta entrar de novo.</li>
+                <li>Em 30 dias, receitas, despesas, veículos, jornadas e metas são apagados do servidor, sem volta. Até lá, para desistir, entre de novo e toque em "Cancelar a exclusão".</li>
                 <li>Se você tem assinatura, a renovação é cancelada agora, sem reembolso automático.</li>
                 <li>Os registros de pagamento ficam guardados sem o seu nome, por obrigação fiscal.</li>
                 <li>Os dados que estão neste aparelho continuam aqui.</li>
@@ -1130,20 +1150,20 @@
       <header class="jor-cabecalho">
         <div class="jor-titulo-bloco">
           <h2><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Planos</h2>
-          <p class="jor-sub">O Free é gratuito para sempre. O Premium tira os limites de cadastro e soma os indicadores avançados de rentabilidade.</p>
+          <p class="jor-sub">O Free é gratuito para sempre. O PRO libera veículos, serviços e clientes ilimitados e soma os indicadores avançados de rentabilidade.</p>
         </div>
       </header>
 
       <p id="planoSemConfig" class="alerta" hidden>Contas não configuradas neste aparelho: o Movix funciona no plano Free, só aqui.</p>
       <div id="planoVisitante" class="conta-card" hidden>
-        <p class="dica">Entre na sua conta para ver seu plano, experimentar o Premium ou usar um código de fundador.</p>
+        <p class="dica">Entre na sua conta para ver seu plano, experimentar o PRO ou usar um código de fundador.</p>
         <a href="#/conta" class="btn-principal btn-largo">Entrar ou criar conta</a>
       </div>
       <div id="planoAtual" class="periodo" hidden></div>
 
       <div id="blocoTestePremium" class="conta-card plano-destaque" hidden>
-        <p class="dica">Experimente todos os recursos Premium por 7 dias. Sem cartão e sem cobrança ao final: depois do teste a conta volta ao Free.</p>
-        <button type="button" id="btnTestePremium" class="btn-principal btn-largo">Experimentar Premium por 7 dias</button>
+        <p class="dica">Experimente todos os recursos PRO por 7 dias. Sem cartão e sem cobrança ao final: depois do teste a conta volta ao Free.</p>
+        <button type="button" id="btnTestePremium" class="btn-principal btn-largo">Experimentar PRO por 7 dias</button>
       </div>
 
       <div class="planos-grade">
@@ -1166,7 +1186,7 @@
           </ul>
         </article>
         <article class="conta-card plano-card plano-premium">
-          <h3 class="subtitulo"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Premium</h3>
+          <h3 class="subtitulo"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> PRO</h3>
           <p class="plano-preco">R$ 12,90/mês <span>ou R$ 119,90/ano</span></p>
           <ul class="plano-lista">
             <li>Tudo do Free</li>
@@ -1174,7 +1194,7 @@
             <li>Indicadores avançados de rentabilidade</li>
           </ul>
           <div id="premiumPlanejado" class="plano-em-breve">
-            <p class="dica"><span class="selo-em-breve">Em breve</span> Ainda não disponíveis, sem data definida. Não fazem parte do Premium enquanto não aparecerem acima:</p>
+            <p class="dica"><span class="selo-em-breve">Em breve</span> Ainda não disponíveis, sem data definida. Não fazem parte do PRO enquanto não aparecerem acima:</p>
             <ul class="plano-lista plano-lista-breve">
               <li>Programas de fidelidade ilimitados</li>
               <li>Relatórios financeiros avançados</li>
@@ -1194,7 +1214,7 @@
               <button type="submit" id="btnContinuarPagamento" class="btn-principal">Continuar para o pagamento</button>
             </form>
             <p id="mensagemAssinatura" class="aviso" role="status"></p>
-            <p class="dica">Pagamento por Pix, boleto ou cartão na página segura do Asaas. O Premium é liberado assim que o pagamento é confirmado.</p>
+            <p class="dica">Pagamento por Pix, boleto ou cartão na página segura do Asaas. O PRO é liberado assim que o pagamento é confirmado.</p>
           </div>
           <div id="blocoAssinarPlay" class="plano-assinar" hidden>
             <button type="button" id="btnPlayMensal" class="btn-principal btn-largo">Assinar mensal pela Google Play</button>
@@ -1202,7 +1222,7 @@
             <p id="mensagemPlay" class="aviso" role="status"></p>
             <p class="dica">A cobrança é feita pela Google Play. Para cancelar, use as assinaturas da Google Play.</p>
           </div>
-          <p id="assinarIndisponivel" class="dica">A contratação do Premium estará disponível em breve.</p>
+          <p id="assinarIndisponivel" class="dica">A contratação do PRO estará disponível em breve.</p>
           <button type="button" id="btnCancelarAssinatura" class="btn-link" hidden>Cancelar a renovação</button>
           <a id="linkGerenciarPlay" class="btn-link" href="https://play.google.com/store/account/subscriptions?sku=movix_premium&amp;package=br.com.movixfinance.app" target="_blank" rel="noopener" hidden>Gerenciar assinatura na Google Play</a>
         </article>
@@ -1221,7 +1241,7 @@
 
     <section data-pagina="backup" class="painel" id="sec-backup">
       <h2><svg class="icone" aria-hidden="true"><use href="#i-hard-drive"/></svg> Backup dos dados</h2>
-      <p class="dica">Salve seus registros em um arquivo para guardar ou levar para outro aparelho.</p>
+      <p class="dica">Salve seus registros em um arquivo para guardar ou levar para outro aparelho. Faça isso regularmente: clientes, serviços e atendimentos não são sincronizados com a conta.</p>
       <div class="botoes-backup">
         <button type="button" id="btnExportar" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-download"/></svg> Exportar backup</button>
         <button type="button" id="btnImportar" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-upload"/></svg> Importar backup</button>
@@ -1257,7 +1277,17 @@
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-user"/></svg> Conta e acesso</h3>
           <details class="ajuda-item">
             <summary>Preciso criar uma conta?</summary>
-            <p>Não. Em "Usar sem conta", os dados ficam só neste aparelho. Com uma conta, eles são sincronizados e você pode usar o Movix em mais de um aparelho.</p>
+            <p>Não. Em "Usar sem conta", os dados ficam só neste aparelho. Com uma conta e a sincronização ativada, uma parte dos dados vai para a nuvem e aparece nos seus outros aparelhos. Veja abaixo o que entra e o que não entra.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>O que é sincronizado com a conta?</summary>
+            <p id="ajudaSincroniza">Depois de tocar em "Ativar sincronização", em <a href="#/conta">Conta</a>, vão para a nuvem: movimentações do Financeiro, veículos, abastecimentos, manutenções, turnos registrados, Cofrinho, metas, tarifa global e perfil profissional.</p>
+            <p id="ajudaSoAparelho"><strong>Ficam só neste aparelho:</strong> clientes, serviços, atendimentos, programa de fidelidade, fontes de recebimento, pagamentos das fontes, estimativas de combustível, turno em andamento e ajustes do Frete. O ganho lançado por um atendimento é sincronizado como movimentação, mas o atendimento não.</p>
+            <p>Se você perder ou trocar o aparelho, o que fica só nele não volta pela conta. Faça backup regularmente.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Backup e sincronização são a mesma coisa?</summary>
+            <p>Não. A sincronização é automática depois de ativada, precisa de internet e leva só os dados listados acima. O backup é um arquivo que você salva quando quiser, em <a href="#/backup">Backup</a>. Ele também inclui clientes, serviços, atendimentos e recebimentos, e não se atualiza sozinho.</p>
           </details>
           <details class="ajuda-item">
             <summary>Esqueci minha senha. O que faço?</summary>
@@ -1311,7 +1341,7 @@
           </details>
           <details class="ajuda-item">
             <summary>Quantos veículos posso usar?</summary>
-            <p>No Free, até 1 veículo; se a conta já tiver mais (por exemplo, ao sair do Premium), os outros ficam arquivados com todo o histórico preservado. No Premium, veículos ilimitados.</p>
+            <p>No Free, até 1 veículo; se a conta já tiver mais (por exemplo, ao sair do PRO), os outros ficam arquivados com todo o histórico preservado. No PRO, veículos ilimitados.</p>
           </details>
         </div>
         <div class="jor-card ajuda-topico" id="ajudaCombustivel" data-modulo="garagem">
@@ -1326,7 +1356,7 @@
           </details>
           <details class="ajuda-item">
             <summary>O abastecimento entra nas despesas?</summary>
-            <p>Entra quando a opção "Lançar automaticamente nas despesas" estiver marcada: o abastecimento vira uma única despesa no Financeiro, ligada a ele. Desmarque para guardar só o cálculo, sem despesa.</p>
+            <p>O abastecimento registrado (o que você pagou) vira uma única despesa no Financeiro, ligada a ele. O cálculo de trajeto é só uma estimativa: fica salvo à parte e só entra nas despesas se você marcar "Lançar também esta estimativa nas despesas".</p>
           </details>
           <details class="ajuda-item">
             <summary>Como é calculado o consumo médio?</summary>
@@ -1423,20 +1453,20 @@
             <p>Ganhos e despesas, movimentações, Jornada e turnos, fontes de recebimento, metas, Cofrinho, calculadora de combustível, fretes, histórico de manutenção, recordes e desempenho, backup e sincronização. Limites: até 1 veículo, 5 serviços, 10 clientes e 1 programa de fidelidade. Ao chegar no limite, o que você já cadastrou continua para consultar, editar, exportar e excluir; só não dá para cadastrar mais. É gratuito para sempre.</p>
           </details>
           <details class="ajuda-item">
-            <summary>O que o Premium acrescenta?</summary>
-            <p>Tudo do Free, com veículos, serviços e clientes ilimitados e os indicadores avançados de rentabilidade no Início. R$ 12,90 por mês ou R$ 119,90 por ano, com teste grátis de 7 dias (uma vez por conta, sem cartão e sem cobrança automática). Veja os detalhes em <a href="#/planos">Planos</a>.</p>
+            <summary>O que o PRO acrescenta?</summary>
+            <p>Tudo do Free, com veículos, serviços e clientes ilimitados e os indicadores avançados de rentabilidade no Início. O PRO continua com 1 programa de fidelidade: mais de um está em "Em breve", sem data definida. Preço: R$ 12,90 por mês ou R$ 119,90 por ano. A contratação só é possível quando o aplicativo mostrar o botão de assinatura. O teste grátis é de 7 dias (uma vez por conta, sem cartão e sem cobrança automática). Veja os detalhes em <a href="#/planos">Planos</a>.</p>
           </details>
           <details class="ajuda-item">
             <summary>Existe teste grátis?</summary>
-            <p>Sim, 7 dias de Premium sem cartão e sem cobrança ao final. Depois do teste, a conta volta ao Free.</p>
+            <p>Sim, 7 dias de PRO sem cartão e sem cobrança ao final. Depois do teste, a conta volta ao Free.</p>
           </details>
           <details class="ajuda-item">
             <summary>Como cancelo a assinatura?</summary>
             <p>Assinatura feita pela Google Play: cancele nas assinaturas da Google Play. Assinatura feita pelo site: use "Cancelar a renovação" em <a href="#/planos">Planos</a>.</p>
           </details>
           <details class="ajuda-item">
-            <summary>Por que vejo anúncios?</summary>
-            <p>Só no plano Free e só nas telas Ajuda e suporte e Sobre o Movix, com no máximo um banner discreto. O Premium mensal, o anual, o Vitalício e o teste de 7 dias não têm anúncios.</p>
+            <summary>O Movix tem anúncios?</summary>
+            <p>Nesta versão, nenhum anúncio é exibido. Se forem ativados, aparecem só no plano Free e só nas telas Ajuda e suporte e Sobre o Movix, com no máximo um banner discreto. O PRO mensal, o anual, o Vitalício e o teste de 7 dias não têm anúncios.</p>
           </details>
         </div>
       </div>
@@ -1471,7 +1501,7 @@
         <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-info"/></svg> O que é o Movix</h3>
         <p>O Movix é uma plataforma de gestão financeira e profissional para trabalhadores autônomos. Ele reúne o dinheiro que entra e sai, as despesas do trabalho separadas das pessoais e as ferramentas da sua profissão (veículo, jornada, serviços e clientes), para você saber quanto realmente ganha.</p>
         <p>Você escolhe um perfil profissional e liga só os módulos que usa. O perfil não limita a conta: dá para trocar a qualquer momento, e desligar um módulo não apaga os dados.</p>
-        <p>Funciona sem internet. Com uma conta, seus dados são sincronizados entre aparelhos. O Movix é uma ferramenta de organização: não é banco nem consultoria financeira.</p>
+        <p>Funciona sem internet. Com uma conta, você pode sincronizar parte dos dados entre aparelhos; clientes, serviços e atendimentos ficam só no aparelho e no backup (veja a <a href="#/ajuda">Ajuda</a>). O Movix é uma ferramenta de organização: não é banco nem consultoria financeira.</p>
       </div>
 
       <div class="jor-card sobre-recursos">
@@ -1526,6 +1556,18 @@
     <iframe id="quadroDocumento" title="Documento do Movix"></iframe>
   </dialog>
 
+  <!-- AVISO DE LOCALIZAÇÃO: aparece antes do pedido do navegador ou do Android (script.js, iniciarGps) -->
+  <dialog id="dlgGps" class="dlg-turno" aria-labelledby="tituloGps">
+    <h3 id="tituloGps">Contar os km pelo GPS?</h3>
+    <p class="dica">O Movix usa a localização deste aparelho para somar os quilômetros percorridos durante o turno. Fora do turno e nas pausas, ela não é usada.</p>
+    <p class="dica" id="gpsNoApp">A contagem pode precisar continuar com a tela apagada ou com outro app aberto. Por isso o Android mostra uma notificação enquanto o turno está em andamento e pode pedir permissão para ela. Se puder escolher, use a localização precisa.</p>
+    <p class="dica" id="gpsNoNavegador">A contagem pode precisar continuar com a tela apagada. No navegador, ela costuma parar nessa situação: deixe o Movix aberto na tela.</p>
+    <p class="dica">Funcionar em segundo plano depende das permissões e das condições do Android, como economia de bateria e sinal do GPS. Confira o km ao encerrar o turno.</p>
+    <p class="dica">Sem autorizar, o km automático não funciona. O turno segue normal e você informa o km manualmente ao encerrar.</p>
+    <button type="button" id="btnGpsContinuar" class="btn-principal">Continuar</button>
+    <button type="button" id="btnGpsDepois" class="btn-secundario">Agora não, informo o km depois</button>
+  </dialog>
+
   <!-- RESUMO DE ENCERRAMENTO DO TURNO -->
   <dialog id="dlgTurno" class="dlg-turno" aria-labelledby="tituloResumo">
     <h3 id="tituloResumo">Resumo do turno ⏹</h3>
@@ -1556,16 +1598,18 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="registro.js"></script>
   <script src="backup-local.js"></script>
   <script>
     /* E1 (FALHA FECHADA): o aplicativo só EXECUTA depois que esta aba obtiver a participação no lock "movix-dados".
+       Antes, a barreira contra versões antigas e a abertura do registro (registro.js) têm de terminar.
        Só carrega os sete scripts se: (1) backup-local.js executou, (2) MovixBackup existe, (3) aguardarInicio é uma
        função, (4) ela devolve uma promessa e (5) a promessa resolve exatamente com "ok" (lock obtido).
        Qualquer falha (arquivo ausente/HTTP, erro de execução, objeto ou função ausentes, rejeição, resposta diferente
        de "ok" ou módulo que não responde) mostra a tela de erro e NÃO carrega nem inicializa o app: sem fallback. */
     (function () {
       var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "nav.js"];
-      var bloqueado = false, resolvido = false;
+      var bloqueado = false, resolvido = false, preparando = false;
       window.__movixProtecaoLocal = true;
       function bloquear(detalhe) {
         bloqueado = true;
@@ -1593,16 +1637,18 @@
         });
       }
       var B = window.MovixBackup;
+      var R = typeof MovixRegistro === "undefined" ? null : MovixRegistro;
+      if (!R) { bloquear("registro de operações ausente"); return; }
       if (!B || typeof B.aguardarInicio !== "function") { bloquear("módulo ausente ou sem aguardarInicio()"); return; }
       var espera;
-      try { espera = B.aguardarInicio(); } catch (e) { bloquear("aguardarInicio() lançou erro: " + e); return; }
+      try { espera = B.aguardarInicio(function () { preparando = true; return R.entrar().then(R.abrir); }); } catch (e) { bloquear("aguardarInicio() lançou erro: " + e); return; }
       if (!espera || typeof espera.then !== "function") { bloquear("aguardarInicio() não devolveu uma promessa"); return; }
       lista.forEach(function (src) {          // só baixa (sem executar) depois de o módulo ter respondido corretamente
         var l = document.createElement("link"); l.rel = "preload"; l.as = "script"; l.href = src; document.head.appendChild(l);
       });
       // módulo que trava sem mostrar a tela de espera/bloqueio: não deixa o app "meio aberto"
-      setTimeout(function () {
-        if (!resolvido && !bloqueado && !document.getElementById("movixEspera") && !document.getElementById("movixBloqueio")) bloquear("o módulo não respondeu");
+      setTimeout(function () {                // abrindo o registro: ele tem prazo próprio e avisa se falhar
+        if (!preparando && !resolvido && !bloqueado && !document.getElementById("movixEspera") && !document.getElementById("movixBloqueio")) bloquear("o módulo não respondeu");
       }, 4000);
       espera.then(function (v) {
         resolvido = true;

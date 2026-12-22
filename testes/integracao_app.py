@@ -191,7 +191,7 @@ with sync_playwright() as p:
     t_solta = agora_ms(); H.evaluate("window.__soltar()")
     Y.wait_for_function("typeof iniciar==='function'", timeout=20000); pronto(Y)
     w = Y.evaluate("window.__escritas"); mY = estado(Y)["marcos"]
-    check("A-2d depois da liberação o app inicia e TODAS as gravações são posteriores à aquisição do lock", mY["participacaoEm"] >= t_solta - 50 and len(w) > 0 and min(x["t"] for x in w) >= mY["participacaoEm"], (mY["participacaoEm"], t_solta, w[:3]))
+    check("A-2d depois da liberação o app inicia e TODAS as gravações são posteriores à aquisição do lock", mY["appLiberadoEm"] >= t_solta - 50 and len(w) > 0 and min(x["t"] for x in w) >= max(mY["participacaoEm"], t_solta - 50), (mY, t_solta, w[:3]))   # "movix-dados" é hoje a barreira contra versões antigas
     ctx.browser.close()
 
     SEIS = "typeof iniciar==='undefined' && typeof iniciarAuth==='undefined' && typeof sincronizar==='undefined' && typeof iniciarLobby==='undefined' && typeof atualizarTela==='undefined' && !document.documentElement.classList.contains('nav-pronta')"

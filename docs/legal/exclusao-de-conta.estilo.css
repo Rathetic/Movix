@@ -1,0 +1,16 @@
+  .pedido h3 { margin-top: 0; color: #fff; }
+  .cartao { margin: 14px 0; padding: 16px; border: 1px solid #2f2542; border-radius: 14px; background: #171222; }
+  .cartao.alerta { border-color: #8a6d1f; background: #241d0c; }
+  .cartao.sucesso { border-color: #2c7a4b; background: #0f2418; color: #fff; }
+  label { display: block; margin: 12px 0 4px; font-weight: 600; color: #fff; }
+  label.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; color: #E0D8EB; }
+  label.check input { margin-top: 4px; width: 20px; height: 20px; flex: none; }
+  input[type="email"], input[type="password"] { width: 100%; min-height: 48px; padding: 10px 12px; font: inherit; color: #fff; background: #0B0912; border: 1px solid #3d3156; border-radius: 10px; }
+  input:focus-visible, .botao:focus-visible, a:focus-visible { outline: 3px solid #A77AFF; outline-offset: 2px; }
+  .botao { display: block; width: 100%; min-height: 48px; margin-top: 12px; padding: 12px 16px; font: inherit; font-weight: 700; text-align: center; text-decoration: none; border-radius: 12px; border: 1px solid transparent; cursor: pointer; }
+  .botao:disabled { opacity: .6; cursor: wait; }
+  .botao-principal { color: #fff; background: #773FE5; }
+  .botao-perigo { color: #fff; background: #B3261E; }
+  .botao-secundario { color: #E0D8EB; background: transparent; border-color: #3d3156; }
+  .aviso { min-height: 1em; margin: 10px 0 0; }
+  .aviso.erro-msg { color: #FF8A80; }

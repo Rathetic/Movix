@@ -7,14 +7,17 @@ const { SupabaseFake } = require("./_supabase_fake"); const { criarApp, SEED_BAS
 
 class Locks {
   constructor() { this.held = []; this.fila = []; }
+  // cada janela tem o seu clientId; { steal: true } toma a trava de quem estiver com ela (como no navegador)
+  janela(clientId) { return { request: (n, o, cb) => (typeof o === "function" ? this.request(n, { clientId }, o) : this.request(n, { ...o, clientId }, cb)), query: async () => ({ held: this.held.map((h) => ({ ...h })), pending: [] }) }; }
   request(name, opts, cb) {
     if (typeof opts === "function") { cb = opts; opts = {}; }
     const modo = opts.mode || "exclusive";
+    if (opts.steal) this.held = this.held.filter((h) => h.name !== name);
     return new Promise((resolve, reject) => {
       const tentar = () => {
         if (this.held.some((h) => h.name === name && (modo === "exclusive" || h.mode === "exclusive"))) { if (opts.ifAvailable) { Promise.resolve(cb(null)).then(resolve, reject); return true; } return false; }
-        const h = { name, mode: modo }; this.held.push(h);
-        const fim = () => { this.held.splice(this.held.indexOf(h), 1); this.fila = this.fila.filter((t) => !t()); };
+        const h = { name, mode: modo, clientId: opts.clientId }; this.held.push(h);
+        const fim = () => { if (this.held.includes(h)) this.held.splice(this.held.indexOf(h), 1); this.fila = this.fila.filter((t) => !t()); };
         Promise.resolve(cb({ name, mode: modo })).then((r) => { fim(); resolve(r); }, (e) => { fim(); reject(e); }); return true;
       };
       if (!tentar()) this.fila.push(tentar);
@@ -25,6 +28,7 @@ class Locks {
 /* aba completa: backup-local.js primeiro, depois o "carregador" do index.html (aguardarInicio -> scripts do app -> appCarregado) */
 /* versão direta: monta a janela na ordem real */
 const { JSDOM } = require("jsdom"); const vm = require("vm");
+let janelas = 0;
 async function aba(opc) {
   const { srv, hook, locks = new Locks(), idb = new IDBFactory(), semLocks = false, seed = {}, syncAtivo = true, ls = null } = opc;
   const tok = srv.usuario("u1");
@@ -35,16 +39,16 @@ async function aba(opc) {
   w.HTMLCanvasElement.prototype.getContext = () => cv; w.HTMLDialogElement.prototype.showModal = function () {}; w.Element.prototype.scrollIntoView = () => {};
   Object.defineProperty(w, "crypto", { value: require("crypto").webcrypto, configurable: true });
   Object.defineProperty(w, "indexedDB", { value: idb, configurable: true }); w.IDBKeyRange = IDBKeyRange;
-  Object.defineProperty(w.navigator, "locks", { value: semLocks ? undefined : locks, configurable: true });
+  Object.defineProperty(w.navigator, "locks", { value: semLocks ? undefined : locks.janela(++janelas), configurable: true });
   w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder; w.structuredClone = w.structuredClone || structuredClone;
   w.confirm = () => true; w.fetch = (u, o) => srv.fetch(u, o);
   const dados = ls || { ...Object.fromEntries(Object.entries({ ...SEED_BASE(), ...seed }).map(([k, v]) => [k, JSON.stringify(v)])), "movix:sessao": JSON.stringify(tok), ...(syncAtivo ? { "movix:sync": JSON.stringify({ ativo: true, usuario: "u1", ultimoPull: {}, snapshot: {}, ultimaSync: null, migracao: null }) } : {}) };
   Object.entries(dados).forEach(([k, v]) => w.localStorage.setItem(k, v));
   if (hook) w.__MOVIX_TESTE_BACKUP = hook;
-  rodar(fs.readFileSync(path.join(RAIZ, "config.js"), "utf8"), "config.js"); rodar(fs.readFileSync(path.join(RAIZ, "backup-local.js"), "utf8"), "backup-local.js");
+  rodar(fs.readFileSync(path.join(RAIZ, "config.js"), "utf8"), "config.js"); rodar(fs.readFileSync(path.join(RAIZ, "registro.js"), "utf8"), "registro.js"); rodar(fs.readFileSync(path.join(RAIZ, "backup-local.js"), "utf8"), "backup-local.js");
   const a = { w, ctx, srv, locks, idb, rodar, ev: (c) => rodar(c), json: (c) => JSON.parse(JSON.stringify(rodar("(" + c + ")"))), appRodou: false,
-    estado: () => JSON.parse(JSON.stringify(w.MovixBackup.estado())), fechar() { setTimeout(() => { try { w.close(); } catch (e) { /* */ } }, 100).unref(); } };
-  const r = await Promise.race([w.MovixBackup.aguardarInicio(), espera(1500).then(() => "sem_resposta")]);
+    estado: () => JSON.parse(JSON.stringify(w.MovixBackup.estado())), fechar() { let n = 0; const fim = setInterval(() => { try { if (n++ < 40 && rodar("typeof sincronizando !== 'undefined' && sincronizando")) return; clearInterval(fim); w.close(); } catch (e) { clearInterval(fim); } }, 100); fim.unref(); }   /* espera o ciclo em curso */ };
+  const r = await Promise.race([w.MovixBackup.aguardarInicio(() => rodar("MovixRegistro.entrar().then(MovixRegistro.abrir)")), espera(1500).then(() => "sem_resposta")]);
   if (r === "ok") { ["script.js", "auth.js", "sync.js"].forEach((f) => rodar(fs.readFileSync(path.join(RAIZ, f), "utf8"), f)); a.appRodou = true; w.MovixBackup.appCarregado(); }
   a.resultadoInicio = r; return a;
 }

@@ -10,7 +10,7 @@ async function comApp(app, fn) { try { await fn(app); } finally { app.fechar(); 
 /* ===================== §2 Backup x sincronização ===================== */
 test("backup: pendente => NENHUMA chamada de rede, mesmo com todos os gatilhos", async () => {
   const srv = new SupabaseFake();
-  const app = appLogado(srv, "u1", { backup: "pendente", seed: { "motograna:movimentacoes": [mov(1)] } });
+  const app = await appLogado(srv, "u1", { backup: "pendente", seed: { "motograna:movimentacoes": [mov(1)] } });
   await comApp(app, async () => {
     await espera(100);
     await app.ev("sincronizar()");
@@ -26,7 +26,7 @@ test("backup: pendente => NENHUMA chamada de rede, mesmo com todos os gatilhos",
 });
 test("backup: retoma sozinho quando a autorização volta (sem ninguém chamar sincronizar)", async () => {
   const srv = new SupabaseFake();
-  const app = appLogado(srv, "u1", { backup: "pendente", seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
+  const app = await appLogado(srv, "u1", { backup: "pendente", seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
   await comApp(app, async () => {
     await espera(100); assert.equal(srv.requisicoes.length, 0);
     app.backup.autorizada = true;
@@ -41,21 +41,25 @@ test("backup: falha fechada (ausente, exceção, valor não-true)", async () => 
     if (modo === "lanca") b.syncAutorizada = () => { throw new Error("boom"); };
     if (modo === "undefined") b.syncAutorizada = () => undefined;
     if (modo === "string") b.syncAutorizada = () => "true";
-    const app = appLogado(srv, "u1", { backup: modo === "ausente" ? "ausente" : b, seed: { "motograna:movimentacoes": [mov(1)] } });
+    const app = await appLogado(srv, "u1", { backup: modo === "ausente" ? "ausente" : b, seed: { "motograna:movimentacoes": [mov(1)] } });
     await comApp(app, async () => { await espera(100); await app.ev("sincronizar()"); assert.equal(srv.requisicoes.filter((r) => r.tabela).length, 0, modo); });
   }
 });
 test("backup: autorização revogada NO MEIO do ciclo interrompe antes da próxima etapa e nada é aplicado", async () => {
   const srv = new SupabaseFake();
   srv.semear("movimentacoes", "u1", [mov(50)]);
-  const app = appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1)] } });
+  const app = await appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1)] } });
   await comApp(app, async () => {
     await app.ocioso(); srv.requisicoes.length = 0;
     app.w.localStorage.setItem("motograna:turnos", "[]");
     srv.antes = (r) => { if (r.metodo === "POST") app.backup.autorizada = false; };
     app.ev("movimentacoes.push(" + JSON.stringify(mov(2)) + "); salvarDados()");
     await app.ev("sincronizar()"); await app.ocioso();
-    assert.equal(srv.requisicoes.filter((r) => r.metodo === "GET").length, 0, "recebeu depois da revogação");
+    // antes do envio há só a conferência dos registros que serão enviados (id=in.); depois da revogação, NENHUMA requisição
+    const envio = srv.requisicoes.findIndex((r) => r.metodo === "POST"), antes = srv.requisicoes.slice(0, envio);
+    assert.ok(envio >= 0 && antes.every((r) => r.metodo === "GET" && /id=in\./.test(decodeURIComponent(r.url || r.caminho || ""))), "recebeu antes do envio");
+    assert.equal(srv.requisicoes.length, envio + 1, "requisição depois da revogação");
+    assert.equal(app.json("movimentacoes.some((m) => m.id === 'm00050' )"), true); assert.equal(app.json("movimentacoes.length"), 3);
     srv.antes = null; app.backup.autorizada = true;
     await app.sincronizarAgora();
     assert.equal(srv.linhas("movimentacoes", "u1").length, 3);
@@ -64,7 +68,7 @@ test("backup: autorização revogada NO MEIO do ciclo interrompe antes da próxi
 test("ativação manual: aguarda o snapshot pre_ativacao_sync antes de qualquer envio", async () => {
   const srv = new SupabaseFake(); const b = backupFalso(false);
   let liberar; b.garantir = async (op) => { b.garantirChamadas.push(op); await new Promise((r) => { liberar = r; }); b.autorizada = true; return { ok: true }; };
-  const app = appLogado(srv, "u1", { backup: b, sync: null, seed: { "motograna:movimentacoes": [mov(1)] } });
+  const app = await appLogado(srv, "u1", { backup: b, sync: null, seed: { "motograna:movimentacoes": [mov(1)] } });
   await comApp(app, async () => {
     const p = app.ev("ativarSincronizacao()");
     await espera(300);
@@ -76,7 +80,7 @@ test("ativação manual: aguarda o snapshot pre_ativacao_sync antes de qualquer 
 });
 test("ativação manual: snapshot falhou => NÃO ativa, nada enviado, dados locais intactos", async () => {
   const srv = new SupabaseFake(); const b = backupFalso(false); b.proximoGarantir = { ok: false, motivo: "idb" };
-  const app = appLogado(srv, "u1", { backup: b, sync: null, seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
+  const app = await appLogado(srv, "u1", { backup: b, sync: null, seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
   await comApp(app, async () => {
     await app.ev("ativarSincronizacao()"); await espera(200);
     assert.equal(srv.requisicoes.filter((r) => r.tabela).length, 0);
@@ -89,13 +93,13 @@ test("ativação manual: snapshot falhou => NÃO ativa, nada enviado, dados loca
 test("paginação: 2.500 registros com updated_at distintos chegam todos", async () => {
   const srv = new SupabaseFake();
   srv.semear("movimentacoes", "u1", Array.from({ length: 2500 }, (_, i) => mov(i)));
-  const app = appLogado(srv, "u1");
+  const app = await appLogado(srv, "u1");
   await comApp(app, async () => { await app.ocioso(15000); assert.equal(app.json("movimentacoes.length"), 2500); });
 });
 test("paginação: 1.500 registros com o MESMO updated_at (sem pular nem repetir)", async () => {
   const srv = new SupabaseFake();
   srv.semear("movimentacoes", "u1", Array.from({ length: 1500 }, (_, i) => mov(i)), { mesmoTs: true });
-  const app = appLogado(srv, "u1");
+  const app = await appLogado(srv, "u1");
   await comApp(app, async () => {
     await app.ocioso(15000);
     const l = app.json("movimentacoes");
@@ -105,7 +109,7 @@ test("paginação: 1.500 registros com o MESMO updated_at (sem pular nem repetir
 test("paginação: 3.200 no mesmo updated_at (3+ páginas) e repetir a sincronização é idempotente", async () => {
   const srv = new SupabaseFake();
   srv.semear("movimentacoes", "u1", Array.from({ length: 3200 }, (_, i) => mov(i)), { mesmoTs: true });
-  const app = appLogado(srv, "u1");
+  const app = await appLogado(srv, "u1");
   await comApp(app, async () => {
     await app.ocioso(20000); await app.sincronizarAgora();
     const l = app.json("movimentacoes"); assert.equal(l.length, 3200); assert.equal(new Set(ids(l)).size, 3200);
@@ -115,7 +119,7 @@ test("paginação: 3.200 no mesmo updated_at (3+ páginas) e repetir a sincroniz
 test("paginação: registros criados DURANTE a paginação aparecem (nesta ou na próxima rodada) sem duplicar", async () => {
   const srv = new SupabaseFake();
   srv.semear("movimentacoes", "u1", Array.from({ length: 2100 }, (_, i) => mov(i)));
-  const app = appLogado(srv, "u1", { sync: { ativo: false } });
+  const app = await appLogado(srv, "u1", { sync: { ativo: false } });
   await comApp(app, async () => {
     let n = 0;
     srv.antes = (r) => { if (r.metodo === "GET" && r.tabela === "movimentacoes" && ++n === 2) srv.semear("movimentacoes", "u1", Array.from({ length: 50 }, (_, i) => mov(9000 + i))); };
@@ -126,7 +130,7 @@ test("paginação: registros criados DURANTE a paginação aparecem (nesta ou na
 test("paginação: falha na 2ª página NÃO avança o cursor; a rodada seguinte recebe tudo", async () => {
   const srv = new SupabaseFake();
   srv.semear("movimentacoes", "u1", Array.from({ length: 1500 }, (_, i) => mov(i)), { mesmoTs: true });
-  const app = appLogado(srv, "u1", { sync: { ativo: false } });
+  const app = await appLogado(srv, "u1", { sync: { ativo: false } });
   await comApp(app, async () => {
     let n = 0; srv.falhar = (r) => (r.metodo === "GET" && r.tabela === "movimentacoes" && ++n === 2 ? { status: 500 } : null);
     app.ev("estadoSync.ativo = true"); await app.sincronizarAgora();
@@ -138,14 +142,14 @@ test("paginação: falha na 2ª página NÃO avança o cursor; a rodada seguinte
 test("paginação: registro remoto inválido é descartado E reportado (cursor não o 'perde' em silêncio)", async () => {
   const srv = new SupabaseFake();
   srv.semear("movimentacoes", "u1", [mov(1), { id: "ruim", descricao: "x", tipo: "xx", categoria: "c", valor: 1, data: "2026-01-01" }]);
-  const app = appLogado(srv, "u1");
+  const app = await appLogado(srv, "u1");
   await comApp(app, async () => { await app.ocioso(); assert.equal(app.json("movimentacoes.length"), 1); assert.equal(app.json("resultadoSync.descartados.length"), 1); });
 });
 
 /* ===================== §4 Exclusões lógicas ===================== */
 async function comTresSincronizados(extra = {}) {
   const srv = new SupabaseFake();
-  const app = appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1), mov(2), mov(3)] }, ...extra });
+  const app = await appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1), mov(2), mov(3)] }, ...extra });
   await app.ocioso(); return { srv, app };
 }
 test("exclusão: confirmada => linha com deleted_at e referência removida do snapshot", async () => {
@@ -193,7 +197,7 @@ test("exclusão: nunca toca em registros de OUTRO usuário (RLS) e ids com vírg
   const srv = new SupabaseFake();
   srv.semear("movimentacoes", "u2", [{ ...mov(7), id: "b" }]);
   const esquisito = { ...mov(8), id: 'a,b' }, comum = { ...mov(9), id: "b" };
-  const app = appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [esquisito, comum] } });
+  const app = await appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [esquisito, comum] } });
   await comApp(app, async () => {
     await app.ocioso();
     app.ev("movimentacoes = movimentacoes.filter(m => m.id !== 'a,b'); salvarDados()");
@@ -207,7 +211,7 @@ test("exclusão: nunca toca em registros de OUTRO usuário (RLS) e ids com vírg
 /* ===================== §5 Concorrência ===================== */
 test("concorrência: alteração local DURANTE o envio não é perdida e vai na rodada seguinte", async () => {
   const srv = new SupabaseFake();
-  const app = appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1)] } });
+  const app = await appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1)] } });
   await comApp(app, async () => {
     await app.ocioso();
     let feito = false;
@@ -222,7 +226,7 @@ test("concorrência: alteração local DURANTE o envio não é perdida e vai na 
 });
 test("concorrência: alteração local DURANTE o recebimento não é sobrescrita pela nuvem", async () => {
   const srv = new SupabaseFake();
-  const app = appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1)] } });
+  const app = await appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1)] } });
   await comApp(app, async () => {
     await app.ocioso();
     srv.tabelas.movimentacoes[0].valor = 50; srv.tabelas.movimentacoes[0].updated_at = srv.ts();
@@ -234,7 +238,7 @@ test("concorrência: alteração local DURANTE o recebimento não é sobrescrita
 });
 test("concorrência: exclusão remota NÃO apaga alteração local pendente (e a alteração é reenviada)", async () => {
   const srv = new SupabaseFake();
-  const app = appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
+  const app = await appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
   await comApp(app, async () => {
     await app.ocioso();
     const r = srv.tabelas.movimentacoes.find((l) => l.id === "m00001"); r.deleted_at = "2026-11-20T11:00:00Z"; r.updated_at = srv.ts();
@@ -248,7 +252,7 @@ test("concorrência: exclusão remota NÃO apaga alteração local pendente (e a
 });
 test("concorrência: exclusão remota SEM alteração local apaga aqui (comportamento mantido)", async () => {
   const srv = new SupabaseFake();
-  const app = appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
+  const app = await appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
   await comApp(app, async () => {
     await app.ocioso();
     const r = srv.tabelas.movimentacoes.find((l) => l.id === "m00001"); r.deleted_at = "2026-11-20T11:00:00Z"; r.updated_at = srv.ts();
@@ -257,7 +261,7 @@ test("concorrência: exclusão remota SEM alteração local apaga aqui (comporta
 });
 test("concorrência: metas alteradas durante o recebimento não são sobrescritas", async () => {
   const srv = new SupabaseFake();
-  const app = appLogado(srv, "u1", { seed: { "motograna:metaSemanal": "500" } });
+  const app = await appLogado(srv, "u1", { seed: { "motograna:metaSemanal": "500" } });
   await comApp(app, async () => {
     await app.ocioso();
     srv.tabelas.configuracoes[0].meta_semanal = 900;
@@ -270,7 +274,7 @@ test("concorrência: metas alteradas durante o recebimento não são sobrescrita
 test("concorrência: aplicar dados remotos não dispara novo ciclo (sem loop)", async () => {
   const srv = new SupabaseFake();
   srv.semear("movimentacoes", "u1", [mov(1), mov(2)]);
-  const app = appLogado(srv, "u1");
+  const app = await appLogado(srv, "u1");
   await comApp(app, async () => {
     await app.ocioso(); const n = srv.count("GET", "veiculos"); await espera(3200);
     assert.equal(srv.count("GET", "veiculos"), n, "ciclo extra causado pela própria aplicação remota");
@@ -279,7 +283,7 @@ test("concorrência: aplicar dados remotos não dispara novo ciclo (sem loop)", 
 test("dois aparelhos na mesma conta convergem", async () => {
   const srv = new SupabaseFake(); const tok = srv.usuario("u1");
   const mk = (seed) => criarApp({ servidor: srv, seed: { ...SEED_BASE(), ...seed }, sessao: tok, sync: { ativo: true, usuario: "u1", ultimoPull: {}, snapshot: {}, ultimaSync: null, migracao: null } });
-  const A = mk({ "motograna:movimentacoes": [mov(1), mov(2)] }), B = mk({});
+  const A = await mk({ "motograna:movimentacoes": [mov(1), mov(2)] }), B = await mk({});
   try {
     await A.ocioso(); await B.ocioso(); await B.sincronizarAgora();
     assert.equal(B.json("movimentacoes.length"), 2);
@@ -295,7 +299,7 @@ test("dois aparelhos na mesma conta convergem", async () => {
 /* ===================== §6 Contas ===================== */
 test("contas: logout DURANTE a sincronização não aplica nada nem faz novas chamadas; dados locais intactos", async () => {
   const srv = new SupabaseFake(); srv.semear("movimentacoes", "u1", [mov(50)]);
-  const app = appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1)] } });
+  const app = await appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1)] } });
   await comApp(app, async () => {
     await app.ocioso();
     srv.requisicoes.length = 0; let feito = false;
@@ -311,7 +315,7 @@ test("contas: logout DURANTE a sincronização não aplica nada nem faz novas ch
 test("contas: resposta ATRASADA da conta anterior não é aplicada depois do login de outra conta", async () => {
   const srv = new SupabaseFake(); srv.semear("movimentacoes", "u1", [mov(50), mov(51)]);
   const t2 = srv.usuario("u2");
-  const app = appLogado(srv, "u1", { sync: { ativo: false }, seed: { "motograna:movimentacoes": [mov(1)] } });
+  const app = await appLogado(srv, "u1", { sync: { ativo: false }, seed: { "motograna:movimentacoes": [mov(1)] } });
   await comApp(app, async () => {
     let solta; const seg = new Promise((r) => { solta = r; });
     srv.depois = (r, resp) => (r.metodo === "GET" && r.tabela === "movimentacoes" && r.uid === "u1" ? seg : null);
@@ -326,7 +330,7 @@ test("contas: resposta ATRASADA da conta anterior não é aplicada depois do log
 });
 test("contas: trocar de conta com dados pendentes NÃO envia nada sem confirmação explícita; ativação avisa da outra conta", async () => {
   const srv = new SupabaseFake(); const t2 = srv.usuario("u2");
-  const app = appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1)] } });
+  const app = await appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1)] } });
   await comApp(app, async () => {
     await app.ocioso();
     app.ev("movimentacoes.push(" + JSON.stringify(mov(2)) + "); salvarDados()");        // pendente da conta u1
@@ -343,7 +347,7 @@ test("contas: trocar de conta com dados pendentes NÃO envia nada sem confirmaç
 test("contas: 401 persistente e 403 não apagam nem substituem dados locais", async () => {
   for (const status of [401, 403]) {
     const srv = new SupabaseFake(); srv.semear("movimentacoes", "u1", [mov(50)]);
-    const app = appLogado(srv, "u1", { sync: { ativo: false }, seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
+    const app = await appLogado(srv, "u1", { sync: { ativo: false }, seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
     await comApp(app, async () => {
       srv.falhar = (r) => (r.tabela ? { status } : null);
       app.ev("estadoSync.ativo = true"); await app.sincronizarAgora();
@@ -354,7 +358,7 @@ test("contas: 401 persistente e 403 não apagam nem substituem dados locais", as
 });
 test("contas: logout durante renovação de token não restaura a sessão com resposta atrasada", async () => {
   const srv = new SupabaseFake(); const t = srv.usuario("u1");
-  const app = criarApp({ servidor: srv, seed: SEED_BASE(), sessao: t, sync: { ativo: false, usuario: "u1", ultimoPull: {}, snapshot: {}, ultimaSync: null } });
+  const app = await criarApp({ servidor: srv, seed: SEED_BASE(), sessao: t, sync: { ativo: false, usuario: "u1", ultimoPull: {}, snapshot: {}, ultimaSync: null } });
   await comApp(app, async () => {
     let solta; const esperaResposta = new Promise((r) => { solta = r; });
     srv.antes = (r) => (r.caminho === "/auth/v1/token" ? esperaResposta : null);
@@ -368,7 +372,7 @@ test("contas: logout durante renovação de token não restaura a sessão com re
 });
 test("sync: pausar durante renovação do token impede que a requisição REST seja enviada", async () => {
   const srv = new SupabaseFake(); const t = srv.usuario("u1");
-  const app = criarApp({ servidor: srv, seed: { ...SEED_BASE(), "motograna:movimentacoes": [mov(1)] }, sessao: t,
+  const app = await criarApp({ servidor: srv, seed: { ...SEED_BASE(), "motograna:movimentacoes": [mov(1)] }, sessao: t,
     sync: { ativo: true, usuario: "u1", ultimoPull: {}, snapshot: {}, ultimaSync: null } });
   await comApp(app, async () => {
     await app.ocioso();
@@ -387,7 +391,7 @@ test("sync: pausar durante renovação do token impede que a requisição REST s
 
 test("contas: token expirado é renovado; após logout o token antigo não autoriza mais nada", async () => {
   const srv = new SupabaseFake(); const t = srv.usuario("u1"); t.expires_at = Math.floor(Date.now() / 1000) - 10;
-  const app = criarApp({ servidor: srv, seed: SEED_BASE(), sessao: t, sync: { ativo: true, usuario: "u1", ultimoPull: {}, snapshot: {}, ultimaSync: null, migracao: null } });
+  const app = await criarApp({ servidor: srv, seed: SEED_BASE(), sessao: t, sync: { ativo: true, usuario: "u1", ultimoPull: {}, snapshot: {}, ultimaSync: null, migracao: null } });
   await comApp(app, async () => {
     await app.ocioso(); assert.ok(srv.requisicoes.some((r) => r.caminho === "/auth/v1/token"));
     app.ev("encerrarSessaoLocal()"); srv.requisicoes.length = 0;
@@ -397,7 +401,7 @@ test("contas: token expirado é renovado; após logout o token antigo não autor
 
 test("contas: renovações simultâneas compartilham uma única chamada de refresh", async () => {
   const srv = new SupabaseFake(); const t = srv.usuario("u1");
-  const app = criarApp({ servidor: srv, seed: SEED_BASE(), sessao: t, sync: { ativo: false, usuario: "u1", ultimoPull: {}, snapshot: {}, ultimaSync: null } });
+  const app = await criarApp({ servidor: srv, seed: SEED_BASE(), sessao: t, sync: { ativo: false, usuario: "u1", ultimoPull: {}, snapshot: {}, ultimaSync: null } });
   await comApp(app, async () => {
     let solta; const esperaResposta = new Promise((r) => { solta = r; });
     srv.antes = (r) => (r.caminho === "/auth/v1/token" ? esperaResposta : null);
@@ -415,7 +419,7 @@ test("contas: renovações simultâneas compartilham uma única chamada de refre
 test("contas: token expirado + falha temporária de refresh não entrega token vencido", async () => {
   const srv = new SupabaseFake(); const t = srv.usuario("u1");
   t.expires_at = Math.floor(Date.now() / 1000) - 10;
-  const app = criarApp({ servidor: srv, seed: SEED_BASE(), sessao: t, sync: { ativo: false, usuario: "u1", ultimoPull: {}, snapshot: {}, ultimaSync: null } });
+  const app = await criarApp({ servidor: srv, seed: SEED_BASE(), sessao: t, sync: { ativo: false, usuario: "u1", ultimoPull: {}, snapshot: {}, ultimaSync: null } });
   await comApp(app, async () => {
     srv.falhar = (r) => (r.caminho === "/auth/v1/token" ? { status: 503 } : null);
     const token = await app.ev("obterTokenValido()");
@@ -427,7 +431,7 @@ test("contas: token expirado + falha temporária de refresh não entrega token v
 
 
 test("sync: HTTP 401 com refresh confirmado repete uma vez usando o token novo", async () => {
-  const srv = new SupabaseFake(); const app = appLogado(srv, "u1");
+  const srv = new SupabaseFake(); const app = await appLogado(srv, "u1");
   await comApp(app, async () => {
     let falhou = false;
     srv.falhar = (r) => {
@@ -447,7 +451,7 @@ test("sync: HTTP 401 com refresh confirmado repete uma vez usando o token novo",
 
 test("sync: HTTP 401 sem refresh confirmado não repete a chamada REST", async () => {
   const srv = new SupabaseFake();
-  const app = appLogado(srv, "u1");
+  const app = await appLogado(srv, "u1");
   await comApp(app, async () => {
     srv.falhar = (r) => {
       if (r.tabela === "movimentacoes") return { status: 401 };
@@ -465,7 +469,7 @@ test("sync: HTTP 401 sem refresh confirmado não repete a chamada REST", async (
 
 test("contas: pausar e reativar a sincronização volta a funcionar", async () => {
   const srv = new SupabaseFake();
-  const app = appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1)] } });
+  const app = await appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1)] } });
   await comApp(app, async () => {
     await app.ocioso(); app.ev("pausarSincronizacao()"); app.ev("movimentacoes.push(" + JSON.stringify(mov(2)) + "); salvarDados()");
     srv.requisicoes.length = 0; await app.ev("sincronizar()"); assert.equal(srv.requisicoes.length, 0);
@@ -475,7 +479,7 @@ test("contas: pausar e reativar a sincronização volta a funcionar", async () =
 
 /* ===================== §7 Chaves do LocalStorage ===================== */
 test("chaves: só dados sincronizáveis agendam; preferências do aparelho não; erro no observador não quebra setItem", async () => {
-  const srv = new SupabaseFake(); const app = appLogado(srv, "u1");
+  const srv = new SupabaseFake(); const app = await appLogado(srv, "u1");
   await comApp(app, async () => {
     await app.ocioso();
     for (const k of ["motograna:frete", "motograna:veiculoAtivo", "motograna:turnoAtual", "motograna:turnoEncerrado", "movix:sync-x"]) { app.w.localStorage.setItem(k, "1"); assert.equal(app.json("timerSync == null"), true, k); }
@@ -490,7 +494,7 @@ test("chaves: só dados sincronizáveis agendam; preferências do aparelho não;
 /* ===================== §8 Migração ===================== */
 const relatorio = (app) => app.lsJson("movix:relatorio-migracao");
 test("migração: integral => 'concluida' (banco e relatório)", async () => {
-  const srv = new SupabaseFake(); const app = appLogado(srv, "u1", { sync: null, seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
+  const srv = new SupabaseFake(); const app = await appLogado(srv, "u1", { sync: null, seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
   await comApp(app, async () => {
     await app.ev("ativarSincronizacao()"); await app.ocioso();
     const r = relatorio(app); assert.equal(r.situacao, "concluida"); assert.equal(r.totalRejeitados, 0); assert.ok(r.tabelas.includes("movimentacoes"));
@@ -499,7 +503,7 @@ test("migração: integral => 'concluida' (banco e relatório)", async () => {
 });
 test("migração: com rejeições => 'parcial', NUNCA 'concluida'; rejeições persistem entre rodadas e dados locais ficam", async () => {
   const srv = new SupabaseFake(); srv.validadores.movimentacoes = (l) => (l.id === "m00002" ? "valor fora do permitido" : null);
-  const app = appLogado(srv, "u1", { sync: null, seed: { "motograna:movimentacoes": [mov(1), mov(2), mov(3)] } });
+  const app = await appLogado(srv, "u1", { sync: null, seed: { "motograna:movimentacoes": [mov(1), mov(2), mov(3)] } });
   await comApp(app, async () => {
     await app.ev("ativarSincronizacao()"); await app.ocioso(); await app.sincronizarAgora(); await app.sincronizarAgora();
     const r = relatorio(app); assert.equal(r.situacao, "parcial"); assert.equal(r.totalRejeitados, 1); assert.equal(r.rejeitados[0].id, "m00002");
@@ -512,7 +516,7 @@ test("migração: com rejeições => 'parcial', NUNCA 'concluida'; rejeições p
 });
 test("migração: falha ao registrar 'falhou' mantém estado remoto pendente e a próxima rodada conclui", async () => {
   const srv = new SupabaseFake();
-  const app = appLogado(srv, "u1", { sync: null, seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
+  const app = await appLogado(srv, "u1", { sync: null, seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
   let falhasPatch = 0;
   await comApp(app, async () => {
     srv.falhar = (r) => {
@@ -541,7 +545,7 @@ test("migração: falha ao registrar 'falhou' mantém estado remoto pendente e a
 });
 
 test("migração: interrompida por erro => 'falhou'; retomada depois (novo carregamento) conclui", async () => {
-  const srv = new SupabaseFake(); const app = appLogado(srv, "u1", { sync: null, seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
+  const srv = new SupabaseFake(); const app = await appLogado(srv, "u1", { sync: null, seed: { "motograna:movimentacoes": [mov(1), mov(2)] } });
   let dump;
   try {
     srv.falhar = (r) => (r.tabela === "movimentacoes" && r.metodo === "GET" ? { status: 500 } : null);
@@ -550,11 +554,11 @@ test("migração: interrompida por erro => 'falhou'; retomada depois (novo carre
     dump = Object.fromEntries(Array.from({ length: app.w.localStorage.length }, (_, i) => app.w.localStorage.key(i)).map((k) => [k, app.w.localStorage.getItem(k)]));
   } finally { app.fechar(); }
   srv.falhar = null;
-  const app2 = criarApp({ servidor: srv, seed: dump });
+  const app2 = await criarApp({ servidor: srv, seed: dump });
   await comApp(app2, async () => { await app2.ocioso(); assert.equal(relatorio(app2).situacao, "concluida"); assert.equal(srv.tabelas.migracoes.length, 1); assert.equal(srv.tabelas.migracoes[0].status, "concluida"); });
 });
 test("migração: mesmos dados ativados duas vezes => 'ja_realizada' e um único registro", async () => {
-  const srv = new SupabaseFake(); const app = appLogado(srv, "u1", { sync: null, seed: { "motograna:movimentacoes": [mov(1)] } });
+  const srv = new SupabaseFake(); const app = await appLogado(srv, "u1", { sync: null, seed: { "motograna:movimentacoes": [mov(1)] } });
   await comApp(app, async () => {
     await app.ev("ativarSincronizacao()"); await app.ocioso();
     app.ev("pausarSincronizacao()"); app.ev("localStorage.removeItem('movix:backup-preventivo')");
@@ -563,7 +567,7 @@ test("migração: mesmos dados ativados duas vezes => 'ja_realizada' e um único
   });
 });
 test("migração: backup importado duas vezes é registrado uma vez e a 2ª avisa", async () => {
-  const srv = new SupabaseFake(); const app = appLogado(srv, "u1");
+  const srv = new SupabaseFake(); const app = await appLogado(srv, "u1");
   await comApp(app, async () => {
     await app.ocioso();
     const ev = () => app.w.document.dispatchEvent(new app.w.CustomEvent("movix:backup-importado", { detail: { texto: '{"x":1}', adicionados: 1, ignorados: 0 } }));
@@ -582,8 +586,8 @@ const ocultar = (app, v) => Object.defineProperty(app.w.document, "hidden", { ge
 const primeira = (cond, n = 1) => { let k = 0; return (r) => (cond(r) && k++ < n ? "rede" : null); };
 const postMov = (r) => r.metodo === "POST" && r.tabela === "movimentacoes";
 const falhou = async (app) => { for (let i = 0; i < 2000 && !app.retries.length; i++) await espera(1); assert.ok(app.retries.length, "nenhuma nova tentativa foi agendada"); };   // age logo após a falha, antes da nova tentativa
-function appRapido(srv, extra = {}) {
-  const app = appLogado(srv, "u1", { backup: "pendente", seed: { "motograna:movimentacoes": [mov(1), mov(2)] }, ...extra });
+async function appRapido(srv, extra = {}) {
+  const app = await appLogado(srv, "u1", { backup: "pendente", seed: { "motograna:movimentacoes": [mov(1), mov(2)] }, ...extra });
   const original = app.w.setTimeout; app.retries = [];
   app.w.setTimeout = (f, ms, ...a) => { if (/document\.hidden/.test(String(f))) app.retries.push(Math.round(ms)); return original(f, ms / 50, ...a); };
   app.w.Math.random = () => 0.5;
@@ -592,7 +596,7 @@ function appRapido(srv, extra = {}) {
 }
 
 test("retry: abertura com internet => exatamente 1 ciclo e nenhuma tentativa pendente", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv);
+  const srv = new SupabaseFake(), app = await appRapido(srv);
   await comApp(app, async () => {
     app.abrir(); await espera(500);
     assert.equal(ciclos(srv), 1); assert.deepEqual(app.retries, []); assert.equal(app.json("timerSync"), null);
@@ -600,7 +604,7 @@ test("retry: abertura com internet => exatamente 1 ciclo e nenhuma tentativa pen
 });
 test("retry: falha temporária (rede, 503, 429, 408) => tenta de novo sozinho; 1 ciclo completo", async () => {
   for (const falha of ["rede", { status: 503 }, { status: 429 }, { status: 408 }]) {
-    const srv = new SupabaseFake(), app = appRapido(srv); let k = 0;
+    const srv = new SupabaseFake(), app = await appRapido(srv); let k = 0;
     srv.falhar = (r) => (r.tabela && !k++ ? falha : null);
     await comApp(app, async () => {
       app.abrir(); await espera(500);
@@ -611,7 +615,7 @@ test("retry: falha temporária (rede, 503, 429, 408) => tenta de novo sozinho; 1
 });
 test("retry: erro permanente (401, 403, 404) => nenhuma tentativa rápida; dados locais intactos", async () => {
   for (const status of [401, 403, 404]) {
-    const srv = new SupabaseFake(), app = appRapido(srv); srv.falhar = (r) => (r.tabela ? { status } : null);
+    const srv = new SupabaseFake(), app = await appRapido(srv); srv.falhar = (r) => (r.tabela ? { status } : null);
     await comApp(app, async () => {
       app.abrir(); await espera(500);
       assert.deepEqual(app.retries, [], String(status)); assert.equal(app.json("movimentacoes.length"), 2);
@@ -619,7 +623,7 @@ test("retry: erro permanente (401, 403, 404) => nenhuma tentativa rápida; dados
   }
 });
 test("retry: falha contínua => espera progressiva, limite de 4 tentativas; a volta da internet recomeça", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv); srv.falhar = (r) => (r.tabela ? { status: 503 } : null);
+  const srv = new SupabaseFake(), app = await appRapido(srv); srv.falhar = (r) => (r.tabela ? { status: 503 } : null);
   await comApp(app, async () => {
     app.abrir(); await espera(1700);
     assert.deepEqual(app.retries, [2000, 5000, 15000, 30000]); assert.equal(inicios(srv), 5); assert.equal(app.json("timerSync"), null);
@@ -629,12 +633,12 @@ test("retry: falha contínua => espera progressiva, limite de 4 tentativas; a vo
 });
 test("retry: jitter fica entre 80% e 120% da espera", async () => {
   for (const [sorteio, esperado] of [[0, 1600], [1, 2400]]) {
-    const srv = new SupabaseFake(), app = appRapido(srv); srv.falhar = primeira((r) => r.tabela); app.w.Math.random = () => sorteio;
+    const srv = new SupabaseFake(), app = await appRapido(srv); srv.falhar = primeira((r) => r.tabela); app.w.Math.random = () => sorteio;
     await comApp(app, async () => { app.abrir(); await espera(300); assert.deepEqual(app.retries, [esperado]); });
   }
 });
 test("retry: outro gatilho durante a espera substitui a tentativa pendente (sem ciclo extra)", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv); srv.falhar = primeira((r) => r.tabela);
+  const srv = new SupabaseFake(), app = await appRapido(srv); srv.falhar = primeira((r) => r.tabela);
   await comApp(app, async () => {
     app.abrir(); await falhou(app); assert.deepEqual(app.retries, [2000]);
     app.w.document.getElementById("btnSyncAgora").click(); await espera(500);
@@ -642,7 +646,7 @@ test("retry: outro gatilho durante a espera substitui a tentativa pendente (sem 
   });
 });
 test("timer único: edição seguida de outro gatilho => 1 ciclo, com a edição enviada", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv);
+  const srv = new SupabaseFake(), app = await appRapido(srv);
   await comApp(app, async () => {
     app.abrir(); await espera(300); const antes = ciclos(srv);
     app.ev("movimentacoes.push(" + JSON.stringify(mov(9)) + "); salvarDados(); sincronizar()"); await espera(500);
@@ -650,7 +654,7 @@ test("timer único: edição seguida de outro gatilho => 1 ciclo, com a edição
   });
 });
 test("retry: edição DURANTE a tentativa que falha não se perde e não gera ciclo extra", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv); let k = 0;
+  const srv = new SupabaseFake(), app = await appRapido(srv); let k = 0;
   srv.falhar = (r) => { if (!postMov(r) || k++) return null; app.ev("movimentacoes.push(" + JSON.stringify(mov(9)) + "); salvarDados()"); return "rede"; };
   await comApp(app, async () => {
     app.abrir(); await espera(600);
@@ -658,7 +662,7 @@ test("retry: edição DURANTE a tentativa que falha não se perde e não gera ci
   });
 });
 test("retry: resposta perdida depois de gravar => sem linha duplicada e a edição posterior prevalece", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv); let k = 0;
+  const srv = new SupabaseFake(), app = await appRapido(srv); let k = 0;
   srv.depois = (r) => { if (postMov(r) && !k++) throw new TypeError("Failed to fetch"); };
   await comApp(app, async () => {
     app.abrir(); await falhou(app); assert.deepEqual(app.retries, [2000]);
@@ -669,7 +673,7 @@ test("retry: resposta perdida depois de gravar => sem linha duplicada e a ediç�
 });
 test("retry: logout, pausa ou troca de conta durante a espera => nada é enviado", async () => {
   for (const acao of ["encerrarSessaoLocal()", "pausarSincronizacao()", "guardarSessao({ access_token: 'at-u2', refresh_token: 'rt-u2', expires_in: 7200 }, { id: 'u2', email: 'u2@x.com' })"]) {
-    const srv = new SupabaseFake(); srv.usuario("u2"); const app = appRapido(srv); srv.falhar = primeira((r) => r.tabela);
+    const srv = new SupabaseFake(); srv.usuario("u2"); const app = await appRapido(srv); srv.falhar = primeira((r) => r.tabela);
     await comApp(app, async () => {
       app.abrir(); await falhou(app); assert.deepEqual(app.retries, [2000]);
       app.ev(acao); const n = rest(srv).length; await espera(400);
@@ -678,7 +682,7 @@ test("retry: logout, pausa ou troca de conta durante a espera => nada é enviado
   }
 });
 test("retry: backup bloqueado durante a espera => nenhuma requisição; ao liberar, 1 ciclo", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv); srv.falhar = primeira((r) => r.tabela);
+  const srv = new SupabaseFake(), app = await appRapido(srv); srv.falhar = primeira((r) => r.tabela);
   await comApp(app, async () => {
     app.abrir(); await falhou(app); app.backup.autorizada = false; const n = srv.requisicoes.length; await espera(400);
     assert.equal(srv.requisicoes.length, n); app.backup.autorizada = true; await espera(1000);
@@ -686,7 +690,7 @@ test("retry: backup bloqueado durante a espera => nenhuma requisição; ao liber
   });
 });
 test("retry: app em segundo plano não tenta; ao voltar, sincroniza uma vez", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv); srv.falhar = primeira((r) => r.tabela);
+  const srv = new SupabaseFake(), app = await appRapido(srv); srv.falhar = primeira((r) => r.tabela);
   await comApp(app, async () => {
     app.abrir(); await falhou(app); ocultar(app, true); const n = srv.requisicoes.length; await espera(400);
     assert.equal(srv.requisicoes.length, n); ocultar(app, false); evento(app, "visibilitychange", app.w.document); await espera(400);
@@ -694,7 +698,7 @@ test("retry: app em segundo plano não tenta; ao voltar, sincroniza uma vez", as
   });
 });
 test("retry: aberto sem internet => nenhuma requisição; ao voltar, 1 ciclo", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv); app.online = false;
+  const srv = new SupabaseFake(), app = await appRapido(srv); app.online = false;
   await comApp(app, async () => {
     app.abrir(); await espera(300); assert.equal(rest(srv).length, 0); assert.deepEqual(app.retries, []);
     app.online = true; evento(app, "online"); await espera(500);
@@ -702,7 +706,7 @@ test("retry: aberto sem internet => nenhuma requisição; ao voltar, 1 ciclo", a
   });
 });
 test("token: retomada com token vencido => 1 ciclo; renovação que falha por rede é tentada de novo", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv);
+  const srv = new SupabaseFake(), app = await appRapido(srv);
   await comApp(app, async () => {
     app.abrir(); await espera(300); const antes = ciclos(srv);
     app.ev("sessao.expires_at = 1000"); evento(app, "visibilitychange", app.w.document); await espera(400);
@@ -712,7 +716,7 @@ test("token: retomada com token vencido => 1 ciclo; renovação que falha por re
   });
 });
 test("rede: resposta que trava no corpo => o limite de tempo encerra o ciclo, tenta de novo e não fica preso", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv); let k = 0;
+  const srv = new SupabaseFake(), app = await appRapido(srv); let k = 0;
   app.w.fetch = async (url, o) => {
     const r = await srv.fetch(url, o);
     if (!/veiculos/.test(url) || k++) return r;
@@ -725,7 +729,7 @@ test("rede: resposta que trava no corpo => o limite de tempo encerra o ciclo, te
   });
 });
 test("rede: logout com a resposta travada cancela na hora", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv);
+  const srv = new SupabaseFake(), app = await appRapido(srv);
   app.w.fetch = async (url, o) => ({ ...(await srv.fetch(url, o)), json: () => new Promise((_, rejeitar) => o.signal.addEventListener("abort", () => rejeitar(Object.assign(new Error("abortado"), { name: "AbortError" })))) });
   await comApp(app, async () => {
     app.abrir(); await espera(100); assert.equal(app.json("sincronizando"), true);

@@ -155,11 +155,12 @@ body {
 
 /* ===== 5. Formulários (campos padronizados) ===== */
 label { display: block; font-size: .85rem; color: var(--texto-suave); margin: var(--sp-3) 0 var(--sp-1); }
-input[type="text"], input[type="number"], input[type="date"], input[type="time"], input[type="email"], input[type="password"], select, textarea {
+input[type="text"], input[type="number"], input[type="date"], input[type="time"], input[type="email"], input[type="password"], input[type="tel"], input[type="search"], select, textarea {
   width: 100%; padding: var(--sp-3); font-size: var(--fs-base); color: var(--texto);   /* 16px: evita zoom automático no celular */
   background: var(--fundo); border: 1px solid var(--borda); border-radius: var(--r-md);
   transition: border-color var(--t-normal), box-shadow var(--t-normal);
 }
+input[type="search"] { -webkit-appearance: none; appearance: none; }
 input::placeholder, textarea::placeholder { color: var(--texto-suave); opacity: .65; }
 input:hover:not(:disabled), select:hover:not(:disabled) { border-color: var(--borda-forte); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--violeta); box-shadow: 0 0 0 3px var(--violeta-foco); }
@@ -251,6 +252,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 
 /* ===== 8. Relatório, listas e blocos de resultado ===== */
 .relatorio { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-3); }
+/* toda linha "rótulo valor" (linhaInfo) nasce separada, mesmo num bloco sem estilo próprio; :where não pesa sobre os estilos das telas */
+:where(.linha-info) { display: flex; justify-content: space-between; gap: var(--sp-3); }
 .periodo { padding: var(--sp-3) var(--sp-4); background: var(--fundo); border: 1px solid var(--borda); border-radius: var(--r-lg); }
 .periodo h3 { font-size: .95rem; margin-bottom: var(--sp-2); }
 .periodo p { display: flex; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); padding: 2px 0; }
@@ -433,14 +436,14 @@ html.nav-pronta:not(.lobby-ativo) .container > [data-pagina]:not(.pagina-ativa) 
 @media (max-width: 700px) {
   :root { --barra-inferior: calc(69px + var(--safe-bottom)); }   /* altura da barra inferior (usada pelo painel "Mais") */
   .menu-inferior {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);   /* uma linha só, com 3 a 6 itens */
     padding: 6px max(6px, var(--safe-right)) calc(6px + var(--safe-bottom)) max(6px, var(--safe-left));
     background: var(--fundo-translucido); backdrop-filter: blur(12px); border-top: 1px solid var(--borda);
   }
   .menu-inferior a, .menu-inferior button {
     position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
     min-height: 56px; padding: 6px 2px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--texto-suave);
-    font: inherit; font-size: var(--fs-micro); font-weight: 600; text-decoration: none; cursor: pointer;
+    font: inherit; font-size: clamp(9px, 2.75vw, var(--fs-micro)); font-weight: 600; white-space: nowrap; text-decoration: none; cursor: pointer;
     transition: color var(--t-normal), background var(--t-normal);
   }
   .menu-inferior .icone { width: 1.5rem; height: 1.5rem; }
@@ -538,7 +541,7 @@ html.tela-auth .so-lobby { display: inline-block; margin: 0 0 var(--sp-2); }
 
 /* Resumo de encerramento do turno */
 .dlg-turno, .modal {
-  width: min(480px, 92vw); max-height: 90vh; overflow-y: auto; padding: var(--sp-5);
+  margin: auto; width: min(480px, 92vw); max-height: 90vh; overflow-y: auto; padding: var(--sp-5);
   background: var(--painel); color: var(--texto);
   border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra);
 }
@@ -1300,6 +1303,8 @@ html.nav-pronta .gar-area:not(.area-ativa) { display: none; }
 .gar-numeros > p:not(.dica) > span:first-child { font-size: var(--fs-xs); font-weight: 600; color: var(--texto-suave); }
 .gar-numeros > p:not(.dica) > span:last-child { font-size: 1.05rem; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--texto); overflow-wrap: anywhere; }
 .gar-numeros > p.d > span:last-child { color: var(--vermelho); }
+.gar-numeros > p.g > span:last-child { color: var(--verde); }
+.gar-numeros > ul { grid-column: 1 / -1; }
 .gar-numeros > p.dica { grid-column: 1 / -1; margin: 0; }
 @media (min-width: 1100px) { .comb-resumo .gar-numeros { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 #totaisHistoricoVeiculo { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: var(--sp-4); }
@@ -1397,10 +1402,11 @@ html.tela-auth #blocoPerfil { display: none; }
 .serv-ranking li { display: flex; justify-content: space-between; gap: var(--sp-2); }
 .item.serv-item .valor { color: var(--texto); }
 .item.serv-inativo { opacity: .6; }
-.btn-alternar { margin-left: var(--sp-2); }
+.btn-alternar, .btn-ver-cliente { margin-left: var(--sp-2); }
 /* botões de linha (Ativar/Desativar, Tornar padrão): mesmo visual do Excluir, mas o destaque é violeta */
-.btn-alternar { background: transparent; color: var(--texto-suave); border: 1px solid var(--borda); border-radius: var(--r-sm); padding: var(--sp-2) 10px; cursor: pointer; font: inherit; font-size: var(--fs-sm); min-height: var(--alvo-toque); transition: color var(--t-normal), border-color var(--t-normal); }
-.btn-alternar:hover { color: var(--violeta-claro); border-color: var(--violeta); }
+.btn-alternar, .btn-ver-cliente { background: transparent; color: var(--texto-suave); border: 1px solid var(--borda); border-radius: var(--r-sm); padding: var(--sp-2) 10px; cursor: pointer; font: inherit; font-size: var(--fs-sm); min-height: var(--alvo-toque); transition: color var(--t-normal), border-color var(--t-normal); }
+.btn-alternar:hover, .btn-ver-cliente:hover { color: var(--violeta-claro); border-color: var(--violeta); }
+.btn-alternar:active, .btn-ver-cliente:active { background: var(--violeta-suave); border-color: var(--violeta); }
 /* Cartões com ações (Fontes e Serviços): texto em cima, botões embaixo, todos da mesma altura, lado a lado e
    divididos por igual; no celular estreito quebram em linhas inteiras. O nome nunca se espreme letra a letra. */
 .item.com-acoes { flex-wrap: wrap; align-items: stretch; row-gap: var(--sp-2); }
@@ -1448,7 +1454,12 @@ html[data-atividade="corrida"] .so-entrega { display: none; }
 }
 
 /* ===== Clientes (MOVIX 2.0, etapa 6) ===== */
-.btn-ver-cliente { margin-left: var(--sp-2); }
+.cli-historico .periodo { margin-bottom: var(--sp-3); }
+.cli-historico .periodo p > span:first-child { flex: none; color: var(--texto-suave); }
+.cli-historico .periodo p > span:last-child { min-width: 0; font-weight: 700; text-align: right; }
+#listaClientes { margin-top: var(--sp-3); }
+#btnOutroAtendimento { display: block; width: 100%; min-height: var(--alvo-toque); }
+.jor-ativar-gps { margin: 0 auto var(--sp-3); }
 /* Indicadores de rentabilidade (etapa 8, Premium) */
 .selo-premium { margin-left: var(--sp-2); padding: 2px 8px; border-radius: 999px; font-size: .7rem; font-weight: 700; letter-spacing: .02em;
   background: var(--violeta); color: #fff; vertical-align: middle; }

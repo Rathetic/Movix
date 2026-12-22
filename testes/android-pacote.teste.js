@@ -1,0 +1,37 @@
+"use strict";
+/* O que vai para o APK (pasta www/) e o plugin de backup do Android. Não substitui o teste em aparelho. */
+const test = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path");
+const { JSDOM } = require("jsdom");
+const RAIZ = path.join(__dirname, ".."), WWW = path.join(RAIZ, "www"), ler = (...p) => fs.readFileSync(path.join(...p), "utf8");
+const LINHA = '  <script src="capacitor.js"></script>\n';
+const arquivos = (dir, base = "") => fs.readdirSync(path.join(dir, base), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? arquivos(dir, path.join(base, e.name)) : [path.join(base, e.name)]));
+
+test("www/index.html = index.html da raiz + a linha do capacitor.js, logo depois do config.js", () => {
+  const www = ler(WWW, "index.html"), raiz = ler(RAIZ, "index.html");
+  assert.equal(www.split(LINHA).length, 2, "www/index.html precisa carregar capacitor.js uma vez: sem ele não há GPS nativo nem exportação de backup no Android");
+  assert.ok(!raiz.includes("capacitor.js"), "o site não usa capacitor.js");
+  assert.ok(www.includes('<script src="config.js"></script>\n' + LINHA));
+  assert.equal(www.replace(LINHA, ""), raiz);
+});
+test("os demais arquivos de www/ são idênticos aos da raiz (só capacitor.js é exclusivo de www/)", () => {
+  const lista = arquivos(WWW).filter((f) => f !== "index.html" && f !== "capacitor.js");
+  assert.ok(lista.length > 15); lista.forEach((f) => assert.ok(fs.readFileSync(path.join(WWW, f)).equals(fs.readFileSync(path.join(RAIZ, f))), f));
+});
+test("com a ponte nativa do Capacitor e os scripts do <head>, registerPlugin existe", () => {
+  const w = new JSDOM("", { runScripts: "outside-only", url: "https://localhost" }).window;
+  w.eval("window.androidBridge = { postMessage() {} };" + ler(RAIZ, "node_modules/@capacitor/android/capacitor/src/main/assets/native-bridge.js"));
+  assert.equal(w.eval("typeof Capacitor.registerPlugin"), "undefined", "a ponte sozinha não traz registerPlugin");
+  [...ler(WWW, "index.html").split("</head>")[0].matchAll(/<script src="([^"]+)"/g)].forEach((m) => w.eval(ler(WWW, m[1])));
+  assert.equal(w.eval("typeof Capacitor.registerPlugin"), "function"); assert.equal(w.eval("Capacitor.getPlatform()"), "android");
+});
+test("documentos legais ligados no app existem em www/, com o que eles próprios carregam", () => {
+  const html = ler(WWW, "index.html"), paginas = [...new Set([...html.matchAll(/href="([^"]+)"[^>]*data-documento=/g)].map((m) => m[1]))].sort();
+  assert.deepEqual(paginas, ["excluir-conta.html", "privacidade.html", "termos.html"]);
+  paginas.forEach((p) => { const t = ler(WWW, p); assert.ok(t.replace(/<[^>]*>/g, "").length > 1500, p + " sem texto");
+    [...t.matchAll(/(?:src|href)="(?!mailto:|https?:|#)([^"#]+)/g)].forEach((m) => assert.ok(fs.existsSync(path.join(WWW, m[1])), `${p} usa ${m[1]}`)); });
+});
+test("backup no Android: o conteúdo sai dos dados da chamada antes de abrir o seletor de arquivos", () => {
+  const j = ler(RAIZ, "android/app/src/main/java/br/com/movixfinance/app/BackupFilePlugin.java"), tira = j.indexOf('getData().remove("content")'), abre = j.indexOf("startActivityForResult(call");
+  assert.ok(tira > 0 && tira < abre, "o Capacitor guarda os dados da chamada no estado da tela, que o Android limita a cerca de 1 MB");
+  assert.ok(!j.slice(abre).includes('getString("content")'), "depois do seletor, o conteúdo vem do arquivo temporário");
+});

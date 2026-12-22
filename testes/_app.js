@@ -6,6 +6,7 @@ const vm = require("vm");
 const fs = require("fs");
 const path = require("path");
 const { SupabaseFake } = require("./_supabase_fake");
+const { criarIdb } = require("./_idb_fake");
 
 const RAIZ = process.env.MOVIX_RAIZ ? path.resolve(process.env.MOVIX_RAIZ) : path.resolve(__dirname, "..");
 const ler = (n) => fs.readFileSync(path.join(RAIZ, n), "utf8");
@@ -25,8 +26,9 @@ function backupFalso(estadoInicial) {
   return B;
 }
 
-function criarApp(opcoes = {}) {
-  const { seed = {}, sessao = null, sync = null, backup = "autorizado", servidor = new SupabaseFake(), confirmar = () => true, carregarSync = true, config = true } = opcoes;
+// idb: passe o de outro app (app.idb) para "reabrir" o mesmo aparelho
+async function criarApp(opcoes = {}) {
+  const { seed = {}, sessao = null, sync = null, backup = "autorizado", servidor = new SupabaseFake(), confirmar = () => true, carregarSync = true, config = true, idb = criarIdb() } = opcoes;
   const html = ler("index.html").replace(/<script[\s\S]*?<\/script>/g, "").replace(/<link[^>]*>/g, "");
   const dom = new JSDOM(html, { url: "http://localhost/index.html", runScripts: "outside-only", pretendToBeVisual: true });
   const w = dom.window;
@@ -41,6 +43,7 @@ function criarApp(opcoes = {}) {
   w.setInterval = (f, ms, ...a) => { const id = si(f, ms, ...a); timers.add(id); return id; };
   w.setTimeout = (f, ms, ...a) => { const id = st(f, ms, ...a); timers.add(id); return id; };
   const dialogos = [];
+  w.indexedDB = idb.indexedDB; w.IDBKeyRange = idb.IDBKeyRange;
   w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
   w.confirm = (t) => { dialogos.push(String(t)); return typeof confirmar === "function" ? confirmar(String(t)) : confirmar; };
   w.fetch = (url, o) => servidor.fetch(url, o);
@@ -53,11 +56,16 @@ function criarApp(opcoes = {}) {
   const rodar = (codigo, nome) => new vm.Script(codigo, { filename: nome || "teste.js" }).runInContext(contexto);
 
   const app = {
-    w, servidor, dialogos, online: true, contexto, raiz: RAIZ,
+    w, idb, servidor, dialogos, online: true, contexto, raiz: RAIZ,
     ev: (c) => rodar(c), json: (c) => { const v = JSON.stringify(rodar("(" + c + ")")); return v === undefined ? undefined : JSON.parse(v); },
     ls: (k) => w.localStorage.getItem(k), lsJson: (k) => JSON.parse(w.localStorage.getItem(k)),
     espera,
     async ocioso(limite = 8000) { const t0 = Date.now(); for (;;) { await espera(15); let s = false; try { s = rodar("sincronizando"); } catch (e) { /* ainda não existe */ } if (!s) { await espera(25); try { if (!rodar("sincronizando")) return; } catch (e) { return; } } if (Date.now() - t0 > limite) throw new Error("sincronização não terminou"); } },
+    // espera o registro confirmar tudo o que o app pediu e a tela reagir
+    async quieto() {
+      if (!rodar("typeof MovixRegistro !== 'undefined'")) return;
+      for (let i = 0; i < 3; i++) { while (rodar("gravacaoEsperando")) await new Promise((r) => setImmediate(r)); await rodar("MovixRegistro.confirmado().catch(() => {})"); await new Promise((r) => setImmediate(r)); }
+    },
     async sincronizarAgora() { await rodar("sincronizar()"); await this.ocioso(); },
     fechar() { const fim = () => { timers.forEach((id) => { try { w.clearInterval(id); w.clearTimeout(id); } catch (e) { /* ignora */ } }); try { w.close(); } catch (e) { /* ignora */ } }; setTimeout(fim, 250).unref(); }
   };
@@ -67,6 +75,7 @@ function criarApp(opcoes = {}) {
   if (app.backup) w.MovixBackup = app.backup;
 
   if (config) rodar(ler("config.js"), "config.js");
+  if (fs.existsSync(path.join(RAIZ, "registro.js"))) { rodar(ler("registro.js"), "registro.js"); await rodar("MovixRegistro.abrir()"); }
   rodar(ler("script.js"), "script.js");
   rodar(ler("auth.js"), "auth.js");
   if (carregarSync) rodar(ler("sync.js"), "sync.js");

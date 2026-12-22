@@ -6,8 +6,8 @@ const { appLogado, mov, espera } = require("./_app");
 const rest = (srv) => srv.requisicoes.filter((r) => r.tabela && r.tabela !== "migracoes");
 async function comApp(app, fn) { try { await fn(app); } finally { app.fechar(); } }
 const falhou = async (app) => { for (let i = 0; i < 2000 && !app.retries.length; i++) await espera(1); assert.ok(app.retries.length, "nenhuma nova tentativa foi agendada"); };   // age logo após a falha, antes da nova tentativa
-function appRapido(srv, extra = {}) {
-  const app = appLogado(srv, "u1", { backup: "pendente", seed: { "motograna:movimentacoes": [mov(1), mov(2)] }, ...extra });
+async function appRapido(srv, extra = {}) {
+  const app = await appLogado(srv, "u1", { backup: "pendente", seed: { "motograna:movimentacoes": [mov(1), mov(2)] }, ...extra });
   const original = app.w.setTimeout; app.retries = [];
   app.w.setTimeout = (f, ms, ...a) => { if (/document\.hidden/.test(String(f))) app.retries.push(Math.round(ms)); return original(f, ms / 50, ...a); };
   app.w.Math.random = () => 0.5;
@@ -57,7 +57,7 @@ function vigiarLimites(app) {
 
 /* ---- A2: recebimento ---- */
 test("A2.1: resposta de 45 s que continua chegando é recebida na primeira tentativa", async () => {
-  const srv = comNuvem(), app = appRapido(srv), vivos = vigiarLimites(app);
+  const srv = comNuvem(), app = await appRapido(srv), vivos = vigiarLimites(app);
   interceptar(app, srv, baixaMov, (r, o, txt) => emPartes(r, o, txt, (t) => fatias(t, 9).map((p) => [5000, p])));
   await comApp(app, async () => {
     app.abrir(); await ate(() => temNuvem(app), 90000, "a página lenta não foi recebida"); await app.ocioso();
@@ -66,7 +66,7 @@ test("A2.1: resposta de 45 s que continua chegando é recebida na primeira tenta
   });
 });
 test("A2.2: resposta que para no meio => encerra por inatividade, nada parcial é aplicado e a nova tentativa completa", async () => {
-  const srv = comNuvem(), app = appRapido(srv), reg = {};
+  const srv = comNuvem(), app = await appRapido(srv), reg = {};
   interceptar(app, srv, (u, o) => baixaMov(u, o) && !reg.enviados, (r, o, txt) => emPartes(r, o, txt, (t) => fatias(t, 4).slice(0, 2).map((p) => [1000, p]), "aberta", reg));
   await comApp(app, async () => {
     app.abrir(); await falhou(app);
@@ -76,7 +76,7 @@ test("A2.2: resposta que para no meio => encerra por inatividade, nada parcial �
   });
 });
 test("A2.3: resposta que nunca termina, mesmo enviando dados, é encerrada pelo limite absoluto (180 s)", async () => {
-  const srv = comNuvem(), app = appRapido(srv), reg = {};
+  const srv = comNuvem(), app = await appRapido(srv), reg = {};
   interceptar(app, srv, (u, o) => baixaMov(u, o) && !reg.enviados, (r, o) => emPartes(r, o, "", () => Array.from({ length: 60 }, () => [10000, " "]), "aberta", reg));
   await comApp(app, async () => {
     const t0 = Date.now(); app.abrir(); await ate(() => app.retries.length, 400000, "a requisição nunca foi encerrada"); const seg = (Date.now() - t0) * 50 / 1000;
@@ -85,13 +85,13 @@ test("A2.3: resposta que nunca termina, mesmo enviando dados, é encerrada pelo 
   });
 });
 test("A2.4: cada trecho reinicia o prazo: intervalos de 28 s (limite de 30 s) concluem", async () => {
-  const srv = comNuvem(), app = appRapido(srv);
+  const srv = comNuvem(), app = await appRapido(srv);
   interceptar(app, srv, baixaMov, (r, o, txt) => emPartes(r, o, txt, (t) => fatias(t, 4).map((p) => [28000, p])));
   await comApp(app, async () => { app.abrir(); await ate(() => temNuvem(app), 160000, "encerrou antes do limite de inatividade"); assert.equal(getsMov(srv).length, 1); assert.deepEqual(app.retries, []); });
 });
 test("A2.5: logout, troca de conta e pausa durante a leitura cancelam na hora e nada é aplicado", async () => {
   for (const acao of ["encerrarSessaoLocal()", "guardarSessao({ access_token: 'at-u2', refresh_token: 'rt-u2', expires_in: 7200 }, { id: 'u2', email: 'b@x' })", "pausarSincronizacao()"]) {
-    const srv = comNuvem(); srv.usuario("u2"); const app = appRapido(srv), reg = {}, vivos = vigiarLimites(app);
+    const srv = comNuvem(); srv.usuario("u2"); const app = await appRapido(srv), reg = {}, vivos = vigiarLimites(app);
     interceptar(app, srv, baixaMov, (r, o, txt) => emPartes(r, o, txt, (t) => fatias(t, 10).map((p) => [5000, p]), "fecha", reg));
     await comApp(app, async () => {
       app.abrir(); await ate(() => reg.enviados >= 2, 60000); const n = rest(srv).length;
@@ -105,7 +105,7 @@ test("A2.5: logout, troca de conta e pausa durante a leitura cancelam na hora e 
 });
 test("A2.6: falha na 2ª página => a tentativa seguinte continua dela, sem baixar de novo a 1ª", async () => {
   const srv = new SupabaseFake(); srv.semear("movimentacoes", "u1", Array.from({ length: 2300 }, (_, i) => mov(i)), { mesmoTs: true });
-  const app = appRapido(srv, { seed: {} }); let n = 0;
+  const app = await appRapido(srv, { seed: {} }); let n = 0;
   srv.falhar = (r) => (r.metodo === "GET" && r.tabela === "movimentacoes" && ++n === 2 ? "rede" : null);
   await comApp(app, async () => {
     app.abrir(); await falhou(app);
@@ -117,16 +117,17 @@ test("A2.6: falha na 2ª página => a tentativa seguinte continua dela, sem baix
 });
 test("A2.7: a posição da página não sobrevive a uma restauração (cursor zerado => recomeça do início)", async () => {
   const srv = new SupabaseFake(); srv.semear("movimentacoes", "u1", Array.from({ length: 1500 }, (_, i) => mov(i)), { mesmoTs: true });
-  const app = appRapido(srv, { seed: {} }); let n = 0;
+  const app = await appRapido(srv, { seed: {} }); let n = 0;
   srv.falhar = (r) => (r.metodo === "GET" && r.tabela === "movimentacoes" && ++n === 2 ? "rede" : null);
   await comApp(app, async () => {
     app.abrir(); await falhou(app);
-    app.ev("estadoSync.snapshot = {}; estadoSync.ultimoPull = {}; movimentacoes = []; salvarDados(); sincronizar()");
+    // como no app: a restauração não é uma exclusão do usuário (a reativação zera a foto, o cursor e as marcas de exclusão)
+    app.ev("estadoSync.snapshot = {}; estadoSync.ultimoPull = {}; movimentacoes = []; salvarDados(); if (typeof limparMarcas === 'function') limparMarcas(); sincronizar()");
     await ate(() => app.json("movimentacoes.length") === 1500, 100000); const urls = getsMov(srv); assert.equal(urls[2], urls[0]);
   });
 });
 test("A2.8: página com JSON incompleto não é concluída e é tentada de novo", async () => {
-  const srv = comNuvem(), app = appRapido(srv);
+  const srv = comNuvem(), app = await appRapido(srv);
   interceptar(app, srv, baixaMov, (r, o, txt, n) => new Response(n === 1 ? txt.slice(0, -5) : txt, { status: 200 }));
   await comApp(app, async () => { app.abrir(); await falhou(app); assert.equal(app.json("estadoSync.ultimoPull.movimentacoes"), undefined); await ate(() => temNuvem(app), 20000); assert.equal(app.json("resultadoSync.erro"), ""); });
 });
@@ -134,7 +135,7 @@ test("A2.8: página com JSON incompleto não é concluída e é tentada de novo"
 /* ---- A1: renovação do token ---- */
 const travarToken = (app, srv, reg, vezes = Infinity) => interceptar(app, srv, (u) => ehToken(u), (r, o, txt, n) => (n > vezes ? new Response(txt, { status: 200 }) : emPartes(r, o, txt, (t) => [[0, t.slice(0, 10)]], "aberta", reg)));
 test("A1.1: corpo da renovação travado => encerra em 15 s, libera a sincronização e recupera", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv), reg = {}, vivos = vigiarLimites(app); travarToken(app, srv, reg, 1);
+  const srv = new SupabaseFake(), app = await appRapido(srv), reg = {}, vivos = vigiarLimites(app); travarToken(app, srv, reg, 1);
   await comApp(app, async () => {
     vencer(app); app.abrir(); await ate(() => reg.enviados, 5000); assert.equal(app.json("sincronizando"), true);
     await falhou(app); assert.equal(reg.abortado, true); assert.equal(app.json("sincronizando"), false); assert.ok(app.json("Boolean(sessao)"));
@@ -143,7 +144,7 @@ test("A1.1: corpo da renovação travado => encerra em 15 s, libera a sincroniza
 });
 test("A1.2: logout ou troca de conta com a renovação travada => interrompe na hora; nada tardio altera a sessão", async () => {
   for (const [acao, uid] of [["encerrarSessaoLocal()", null], ["guardarSessao({ access_token: 'at-u2', refresh_token: 'rt-u2', expires_in: 7200 }, { id: 'u2', email: 'b@x' })", "u2"]]) {
-    const srv = new SupabaseFake(); srv.usuario("u2"); const app = appRapido(srv), reg = {}, vivos = vigiarLimites(app); travarToken(app, srv, reg);
+    const srv = new SupabaseFake(); srv.usuario("u2"); const app = await appRapido(srv), reg = {}, vivos = vigiarLimites(app); travarToken(app, srv, reg);
     await comApp(app, async () => {
       vencer(app); app.abrir(); await ate(() => reg.enviados, 5000);
       app.ev(acao); await espera(20);
@@ -154,7 +155,7 @@ test("A1.2: logout ou troca de conta com a renovação travada => interrompe na 
   }
 });
 test("A1.3: resposta tardia de uma renovação que ignora o cancelamento não altera a conta nova", async () => {
-  const srv = new SupabaseFake(); srv.usuario("u2"); const app = appRapido(srv); let solta;
+  const srv = new SupabaseFake(); srv.usuario("u2"); const app = await appRapido(srv); let solta;
   app.w.fetch = async (u, o) => { if (!ehToken(u)) return srv.fetch(u, o); await new Promise((r) => { solta = r; }); return srv.fetch(u, { ...o, signal: undefined }); };
   await comApp(app, async () => {
     vencer(app); app.abrir(); await ate(() => solta, 5000);
@@ -163,7 +164,7 @@ test("A1.3: resposta tardia de uma renovação que ignora o cancelamento não al
   });
 });
 test("A1.4: pausar durante a renovação interrompe a requisição e mantém a sessão, que é renovada depois", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv), reg = {}; travarToken(app, srv, reg, 1);
+  const srv = new SupabaseFake(), app = await appRapido(srv), reg = {}; travarToken(app, srv, reg, 1);
   await comApp(app, async () => {
     await espera(20);   // abertura concluída: só o ciclo espera a renovação
     vencer(app); app.abrir(); await ate(() => reg.enviados, 5000); app.ev("pausarSincronizacao()"); await espera(20);
@@ -172,7 +173,7 @@ test("A1.4: pausar durante a renovação interrompe a requisição e mantém a s
   });
 });
 test("A1.5: pausar não derruba a renovação que outra parte do app também espera", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv); let solta;
+  const srv = new SupabaseFake(), app = await appRapido(srv); let solta;
   app.w.fetch = async (u, o) => { if (ehToken(u)) await new Promise((r) => { solta = r; }); return srv.fetch(u, o); };
   await comApp(app, async () => {
     vencer(app); app.abrir(); await ate(() => solta, 5000); const outra = app.ev("obterTokenValido()");
@@ -184,7 +185,7 @@ test("A1.5: pausar não derruba a renovação que outra parte do app também esp
 /* ---- M1: resposta nula, truncada ou inválida ---- */
 test("M1.1: resposta nula, vazia, truncada ou sem tokens => sessão e dados mantidos, sem erro interno, e recupera", async () => {
   for (const corpo of ["null", "", '{"access_token":"at', "{}", "[]", '"x"', '{"access_token":"at-u1"}', '{"refresh_token":"rt-u1"}', "<html></html>"]) {
-    const srv = new SupabaseFake(), app = appRapido(srv);
+    const srv = new SupabaseFake(), app = await appRapido(srv);
     interceptar(app, srv, (u) => ehToken(u), (r, o, txt, n) => new Response(n === 1 ? corpo : txt, { status: 200 }));
     await comApp(app, async () => {
       semBarulho(app); vencer(app); app.abrir(); await falhou(app);
@@ -195,7 +196,7 @@ test("M1.1: resposta nula, vazia, truncada ou sem tokens => sessão e dados mant
   }
 });
 test("M1.2: resposta inválida que não se resolve => número limitado de tentativas próprias, sem encerrar a sessão", async () => {
-  const srv = new SupabaseFake(), app = appRapido(srv); app.ev("estadoSync.ativo = false");
+  const srv = new SupabaseFake(), app = await appRapido(srv); app.ev("estadoSync.ativo = false");
   interceptar(app, srv, (u) => ehToken(u), () => new Response("null", { status: 200 }));
   await comApp(app, async () => {
     vencer(app); assert.equal(await app.ev("renovarSessao()"), false); await app50(400000);
@@ -205,7 +206,7 @@ test("M1.2: resposta inválida que não se resolve => número limitado de tentat
 });
 test("M1.3: 408, 425, 429 e 5xx na renovação são temporários; 400, 401 e 403 encerram a sessão sem apagar dados", async () => {
   for (const [status, mantem] of [[408, true], [425, true], [429, true], [503, true], [400, false], [401, false], [403, false]]) {
-    const srv = new SupabaseFake(), app = appRapido(srv); app.ev("estadoSync.ativo = false"); srv.falhar = (r) => (ehToken(r) ? { status } : null);
+    const srv = new SupabaseFake(), app = await appRapido(srv); app.ev("estadoSync.ativo = false"); srv.falhar = (r) => (ehToken(r) ? { status } : null);
     await comApp(app, async () => { vencer(app); assert.equal(await app.ev("renovarSessao()"), false); assert.equal(app.json("Boolean(sessao)"), mantem, String(status)); assert.equal(app.json("movimentacoes.length"), 2); });
   }
 });

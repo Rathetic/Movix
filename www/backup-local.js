@@ -21,7 +21,7 @@
 
    INICIALIZAÇÃO PROTEGIDA (index.html carrega o app por um pequeno carregador)
      • script.js, auth.js, sync.js, frete.js, lobby.js e nav.js só são EXECUTADOS depois que esta aba obtém a
-       participação (shared) no lock "movix-dados" (MovixBackup.aguardarInicio()). Enquanto outra aba restaura
+       participação (shared) no lock "movix-dados-v2" (MovixBackup.aguardarInicio()). Enquanto outra aba restaura
        dados (lock exclusivo), esta aba mostra um aviso de espera e nenhum código do app roda nem grava.
      • Sem Web Locks o app NÃO abre: tela de bloqueio, nenhum script do app executa, nada é gravado, sem sincronização
        e sem restauração (BLOQUEAR_APP_SEM_WEB_LOCKS = true). O carregador do index.html FALHA FECHADO: só carrega o app
@@ -82,7 +82,8 @@
     const CHAVE_RECUPERACAO = "movix:backup-recuperacao" + SUF;
     const CHAVE_SYNC = "movix:sync" + SUF;
     const CHAVE_PREVENTIVO = "movix:backup-preventivo" + SUF;
-    const LOCK_NOME = "movix-dados" + SUF;
+    const LOCK_NOME = "movix-dados-v2" + SUF;           // "movix-dados" é da barreira contra versões antigas (registro.js)
+    const REG = ISO || typeof MovixRegistro === "undefined" ? null : MovixRegistro;
     const SS_RESULTADO = "movix-backup-resultado" + SUF;
 
     const BLOQUEAR_APP_SEM_WEB_LOCKS = true;                  // sem Web Locks o app NÃO abre (tela de erro); nada é gravado
@@ -193,8 +194,10 @@
       if (d) { const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Fechar aviso"); x.style.cssText = "position:absolute;top:2px;right:8px;background:none;border:0;color:#fff;font-size:22px;cursor:pointer"; x.addEventListener("click", () => d.remove()); d.appendChild(x); }
     }
     // Chamada pelo carregador do index.html: só resolve quando esta aba pode iniciar o app (lock obtido ou política sem Web Locks)
-    function aguardarInicio() {
+    // preparar: abre o registro de operações (e refaz o espelho) já com a participação obtida e ANTES da captura e do app
+    function aguardarInicio(preparar) {
       modoCarregador = true; resolverDecisao(true);
+      let preparando = false;
       const decidir = () => {
         if (appLiberado) return;
         if (!locksDisponivel()) {
@@ -202,10 +205,13 @@
           appLiberado = true; marcos.appLiberadoEm = agora(); capturaAtual = capturarBruto() || capturaAtual;
           mostrarAvisoSemLocks(); resolverAppLiberado("sem_web_locks"); return;
         }
-        if (participando) {
-          appLiberado = true; marcos.appLiberadoEm = agora(); esconderEspera();
-          capturaAtual = capturarBruto() || capturaAtual;      // estado atual, ANTES de qualquer código do app (outra aba pode ter restaurado)
-          resolverAppLiberado("ok");
+        if (participando && !preparando) {
+          preparando = true; esconderEspera();
+          Promise.resolve(preparar ? preparar() : null).then(() => {
+            appLiberado = true; marcos.appLiberadoEm = agora();
+            capturaAtual = capturarBruto() || capturaAtual;      // estado atual, ANTES de qualquer código do app (outra aba pode ter restaurado)
+            resolverAppLiberado("ok");
+          }, (e) => resolverAppLiberado("registro: " + String((e && (e.codigo || e.message)) || e)));
         }
       };
       aoParticipar = decidir;
@@ -486,6 +492,7 @@
         for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(PREFIXO) === 0) { const v = localStorage.getItem(k); if (v !== null) o[k] = v; } }
         return o;
       };
+      if (REG && REG.espelhoAtrasado.size) return null;           // o espelho não coube inteiro: uma cópia dele seria incompleta
       try {
         let a = ler(), b = ler();
         for (let i = 0; i < 2 && !mesmoConteudo(a, b); i++) { a = b; b = ler(); }
@@ -998,6 +1005,20 @@
       return { ok: true };
     }
 
+    /* As listas restauradas passam a ser a verdade deste aparelho. O script.js guarda, à parte, as exclusões e as últimas mudanças de cada aba
+       ("Várias abas abertas"): sem isto, o que a restauração trouxe de volta seria tomado por versão velha ou já excluída.
+       Só depois de validar; roda com o lock exclusivo (nenhuma outra aba aberta). A marca do que NÃO voltou continua. */
+    function liberarRestaurados(itens) {
+      if (ISO) return;                                        // testes isolados não usam as chaves do app
+      const listas = itens.filter((it) => it.acao === "gravar" && CATALOGO_POR_CHAVE[it.chave] && CATALOGO_POR_CHAVE[it.chave].lista);
+      if (!listas.length) return;
+      try {
+        const chaves = []; for (let i = 0; i < localStorage.length; i++) chaves.push(localStorage.key(i));
+        chaves.filter((k) => k.indexOf("movix:pendente:") === 0).forEach((k) => lsRem.call(localStorage, k));
+        listas.forEach((it) => JSON.parse(it.valor).forEach((r) => { if (r && r.id) lsRem.call(localStorage, "movix:excluido:" + it.chave.slice(PREFIXO.length) + ":" + r.id); }));
+      } catch (e) { /* ignora: a restauração já foi concluída */ }
+    }
+
     /* ---------- Restauração (NÃO é atômica: várias chaves independentes) ---------- */
     async function restaurarSobLock(id, opcoes) {
       const db = await abrirBanco();
@@ -1023,11 +1044,14 @@
       if (!comp.ok || geracaoSessao !== g0) { await limparMarcador(); return { ok: false, motivo: "dono_mudou_ou_incompativel", detalhe: comp.motivo }; }
       const atrasoR = Number(t("atrasoRestauracaoMs")) || 0; if (atrasoR) await dormir(atrasoR);
 
+      // o que o app já anotou entra no registro antes; daqui em diante esta página não grava nem junta mais nada
+      if (REG) { try { await REG.confirmado(); } catch (e) { await limparMarcador(); return { ok: false, motivo: "registro_indisponivel" }; } REG.congelar(true); }
+      const soltar = () => { if (REG) REG.congelar(false); };
       // ===== A PARTIR DAQUI NÃO PODE HAVER "await" ATÉ O FIM DA APLICAÇÃO (bloco síncrono) =====
       const capB = capturarBruto();
-      if (!capB || !mesmoConteudo(capA.dados, capB.dados)) { await limparMarcador(); return { ok: false, motivo: "estado_mudou", detalhe: "o armazenamento mudou durante a preparação; nada foi aplicado" }; }
+      if (!capB || !mesmoConteudo(capA.dados, capB.dados)) { soltar(); await limparMarcador(); return { ok: false, motivo: "estado_mudou", detalhe: "o armazenamento mudou durante a preparação; nada foi aplicado" }; }
       const sy = verificarSyncParadaSincrono();
-      if (!sy.ok) { await limparMarcador(); return { ok: false, motivo: sy.motivo }; }
+      if (!sy.ok) { soltar(); await limparMarcador(); return { ok: false, motivo: sy.motivo }; }
       const esperadoFinal = Object.assign({}, capA.dados);
       let erroAplicar = null, n = 0, gravadas = 0, removidas = 0;
       try {
@@ -1056,6 +1080,11 @@
           }
         }
       }
+      // Ponto de confirmação: as chaves conferidas viram o registro, numa transação só. Interrompida antes disto, vale o estado de antes.
+      if (!erroValidar) {
+        liberarRestaurados(plano.itens);
+        if (REG) try { await REG.substituir(); } catch (e) { erroValidar = "registro:" + ((e && (e.codigo || e.name)) || e); }
+      }
       if (!erroValidar) {
         try { await gravarMeta("ultimaRestauracao", { snapshotId: id, preSnapshotId: pre.id, em: agora(), resultado: "ok", gravadas, removidas, conflitos: plano.conflitos }); } catch (e) { /* ignora */ }
         await limparMarcador();                                  // a sincronização permanece PAUSADA (reativação é manual)
@@ -1067,6 +1096,7 @@
       await gravarMarcador({ estado: "em_andamento", snapshotAlvo: id, preSnapshotId: pre.id, etapa: "rollback", desde: agora(), esperado });
       const rb = await reverterParaPre(db, pre.id, capA, preMeta);
       if (rb.ok) {
+        soltar();
         await limparMarcador();
         registrarFalha("restauracao", erroValidar, "restauracao", id);
         return { ok: false, motivo: "falha_na_aplicacao", detalhe: erroValidar, rollback: "ok" };
@@ -1084,6 +1114,11 @@
       try { await abrirBanco(); } catch (e) { return { ok: false, motivo: "indisponivel_idb" }; }
       return comExclusivo(() => restaurarSobLock(id, opcoes || {}));
     }
+    async function assumirEspelho() {        // o que acabou de ser conferido no localStorage vira o registro; a página recarrega com ele
+      if (!REG) return;
+      REG.congelar(true); await REG.substituir();
+      if (!t("semRecarregar")) setTimeout(() => { try { location.reload(); } catch (e) { /* ignora */ } }, 150);
+    }
     async function resolverRecuperacao(opcoes) {
       const acao = opcoes && opcoes.acao;
       if (acao !== "reverter" && acao !== "concluir") return { ok: false, motivo: "acao_invalida" };
@@ -1094,7 +1129,7 @@
         if (!m) return { ok: false, motivo: "sem_recuperacao" };
         if (acao === "reverter") {
           const rb = await reverterParaPre(db, m.preSnapshotId, null, null);
-          if (rb.ok) { await limparMarcador(); return { ok: true, acao }; }
+          if (rb.ok) { await assumirEspelho(); await limparMarcador(); return { ok: true, acao }; }
           return { ok: false, motivo: rb.motivo };
         }
         const atual = capturarBruto(), esp = m.esperado || {};
@@ -1105,7 +1140,7 @@
           else ok = Object.prototype.hasOwnProperty.call(atual.dados, k) && (await sha256(atual.dados[k])) === esp[k];
         }
         if (!ok) return { ok: false, motivo: "estado_nao_corresponde_ao_esperado" };
-        await limparMarcador(); return { ok: true, acao };
+        await assumirEspelho(); await limparMarcador(); return { ok: true, acao };
       });
     }
     // Restauração interrompida (aba fechada): só se conclui "pendente" sob lock exclusivo (prova de que nenhuma outra aba a executa)

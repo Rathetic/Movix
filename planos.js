@@ -6,7 +6,7 @@
      2. Guarda uma cópia do último plano confirmado (movix:plano-cache), SEPARADA POR CONTA, só para
         exibir quando estiver sem internet. Essa cópia NUNCA libera nada: quem decide é o servidor.
         Premium em cache com data vencida aparece como Free. Ao sair da conta, a cópia é apagada.
-     3. Botões "Experimentar Premium por 7 dias" e "Tenho um código de fundador", que chamam as Edge
+     3. Botões "Experimentar PRO por 7 dias" e "Tenho um código de fundador", que chamam as Edge
         Functions. O código digitado não é guardado em lugar nenhum e o campo é limpo após o resgate.
         O código de fundador só aparece no site: no app Android (Google Play) o campo fica escondido.
      4. (Etapa 4) Consulta a situação dos veículos no Free (minha_situacao_veiculos) e informa ao script.js
@@ -47,8 +47,8 @@
   const ORIGENS = ["free", "vitalicio", "assinatura", "tolerancia", "teste"];
 
   const ESTADOS_VEIC = ["livre", "unico", "escolher", "definido", "sem_ativo"];
-  const MSG_LIMITE = "No plano Free só um veículo fica ativo. Para cadastrar outro, exclua o atual ou assine o Premium.";
-  const MSG_ESCOLHER = "No plano Free só um veículo fica ativo. Escolha abaixo qual continua ativo, ou assine o Premium.";
+  const MSG_LIMITE = "No plano Free só um veículo fica ativo. Para cadastrar outro, exclua o atual ou assine o PRO.";
+  const MSG_ESCOLHER = "No plano Free só um veículo fica ativo. Escolha abaixo qual continua ativo, ou assine o PRO.";
 
   let estado = { dados: FREE, fonte: "padrao", verificadoEm: null, erro: "" };
   let veiculos = null;         // situação dos veículos no Free, vinda do servidor (ou da cópia desta conta); null = sem limite conhecido
@@ -358,13 +358,13 @@
 
   function descricaoPlano(d) {
     if (d.plano === "free") return "Free";
-    if (d.origem === "vitalicio") return "Premium Vitalício de fundador";
-    if (d.origem === "teste") return "Premium (teste grátis até " + dataBR(d.valido_ate) + ")";
-    if (d.origem === "tolerancia") return "Premium (pagamento pendente: regularize até " + dataBR(d.valido_ate) + ")";
+    if (d.origem === "vitalicio") return "PRO Vitalício de fundador";
+    if (d.origem === "teste") return "PRO (teste grátis até " + dataBR(d.valido_ate) + ")";
+    if (d.origem === "tolerancia") return "PRO (pagamento pendente: regularize até " + dataBR(d.valido_ate) + ")";
     const ciclo = d.ciclo === "anual" ? "anual" : "mensal";
     return d.cancelar_no_fim
-      ? "Premium " + ciclo + " (cancelado: continua até " + dataBR(d.valido_ate) + ")"
-      : "Premium " + ciclo + " (renova em " + dataBR(d.valido_ate) + ")";
+      ? "PRO " + ciclo + " (cancelado: continua até " + dataBR(d.valido_ate) + ")"
+      : "PRO " + ciclo + " (renova em " + dataBR(d.valido_ate) + ")";
   }
 
   function textoVerificacao() {
@@ -705,7 +705,7 @@
     const indisp = $("assinarIndisponivel");
     indisp.hidden = mostrar || d.origem === "vitalicio" || (renova && d.ciclo === "anual");
     indisp.textContent = nativo ? "No app Android, a assinatura pela Google Play chega em breve."
-      : !logado ? "Entre na sua conta para assinar o Premium." : "A contratação do Premium estará disponível em breve.";
+      : !logado ? "Entre na sua conta para assinar o PRO." : "A contratação do PRO estará disponível em breve.";
     const cancelar = $("btnCancelarAssinatura");
     cancelar.hidden = !(logado && renova && estado.fonte === "servidor" && canal !== "google_play");
     cancelar.disabled = ocupado;
@@ -744,7 +744,7 @@
     const r = await assinar(ciclo, dados);
     if (r.ok) {
       cicloEscolhido = null; $("formDadosPagador").hidden = true;
-      aviso("mensagemAssinatura", "Pagamento aberto no Asaas. Assim que ele for confirmado, o Premium aparece aqui.", false);
+      aviso("mensagemAssinatura", "Pagamento aberto no Asaas. Assim que ele for confirmado, o PRO aparece aqui.", false);
       abrirPagamento(r.url);
     } else if (r.resultado === "dados_necessarios") {
       cicloEscolhido = ciclo; $("formDadosPagador").hidden = false;
@@ -769,8 +769,8 @@
 
   async function aoCancelarAssinatura() {
     const d = estado.dados;
-    const ate = d.valido_ate ? " O Premium continua até " + dataBR(d.valido_ate) + "." : "";
-    if (!window.confirm("Cancelar a renovação do Premium?" + ate + " Não há reembolso automático.")) return;
+    const ate = d.valido_ate ? " O PRO continua até " + dataBR(d.valido_ate) + "." : "";
+    if (!window.confirm("Cancelar a renovação do PRO?" + ate + " Não há reembolso automático.")) return;
     const r = await cancelarAssinatura();
     toast(r.mensagem, !r.ok);
   }
@@ -870,9 +870,9 @@
     if (max === 0) return Object.freeze({ ok: false, limite: 0, total: n, mensagem: "Recurso desconhecido." });
     if (n < max) return Object.freeze({ ok: true, limite: max, total: n, mensagem: "" });
     const [um, varios] = NOMES_LIMITE[recurso];
-    const semConfirmar = uidAtual() && estado.fonte === "padrao" ? " Se você já é Premium, conecte-se à internet para confirmar o plano." : "";
+    const semConfirmar = uidAtual() && estado.fonte === "padrao" ? " Se você já é PRO, conecte-se à internet para confirmar o plano." : "";
     return Object.freeze({ ok: false, limite: max, total: n,
-      mensagem: "O plano Free permite até " + max + " " + (max === 1 ? um : varios) + ". Os que você já tem continuam disponíveis para consultar, editar e excluir. Para cadastrar mais, conheça o Premium." + semConfirmar });
+      mensagem: "O plano Free permite até " + max + " " + (max === 1 ? um : varios) + ". Os que você já tem continuam disponíveis para consultar, editar e excluir. Para cadastrar mais, conheça o PRO." + semConfirmar });
   }
 
   // API para os próximos passos (anúncios, limite de veículos). SÓ para exibir: nunca é autorização.
