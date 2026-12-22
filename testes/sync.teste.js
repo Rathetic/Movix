@@ -711,3 +711,25 @@ test("token: retomada com token vencido => 1 ciclo; renovação que falha por re
     assert.deepEqual(app.retries, [2000]); assert.equal(ciclos(srv) - antes, 2); assert.ok(app.json("Boolean(sessao)"));
   });
 });
+test("rede: resposta que trava no corpo => o limite de tempo encerra o ciclo, tenta de novo e não fica preso", async () => {
+  const srv = new SupabaseFake(), app = appRapido(srv); let k = 0;
+  app.w.fetch = async (url, o) => {
+    const r = await srv.fetch(url, o);
+    if (!/veiculos/.test(url) || k++) return r;
+    return { ...r, json: () => new Promise((_, rejeitar) => o.signal.addEventListener("abort", () => rejeitar(Object.assign(new Error("abortado"), { name: "AbortError" })))) };
+  };
+  await comApp(app, async () => {
+    app.abrir(); await espera(200); assert.equal(app.json("sincronizando"), true); await espera(1300);   // limite de 30 s = 600 ms
+    assert.deepEqual(app.retries, [2000]); assert.equal(app.json("sincronizando"), false);
+    assert.equal(ciclos(srv), 1); assert.equal(srv.linhas("movimentacoes", "u1").length, 2);
+  });
+});
+test("rede: logout com a resposta travada cancela na hora", async () => {
+  const srv = new SupabaseFake(), app = appRapido(srv);
+  app.w.fetch = async (url, o) => ({ ...(await srv.fetch(url, o)), json: () => new Promise((_, rejeitar) => o.signal.addEventListener("abort", () => rejeitar(Object.assign(new Error("abortado"), { name: "AbortError" })))) });
+  await comApp(app, async () => {
+    app.abrir(); await espera(100); assert.equal(app.json("sincronizando"), true);
+    app.ev("encerrarSessaoLocal()"); const n = rest(srv).length; await espera(100);
+    assert.equal(app.json("sincronizando"), false); assert.equal(rest(srv).length, n); assert.deepEqual(app.retries, []);
+  });
+});

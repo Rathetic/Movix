@@ -152,19 +152,19 @@ async function restFetch(caminho, { metodo = "GET", corpo, prefer, usuario, fora
     else sinalCiclo.addEventListener("abort", aoCancelar, { once: true });
   }
   if (ctrl.signal.aborted) { clearTimeout(limite); throw erroInterrompido((ciclo && ciclo.cancelado) || "ciclo_cancelado"); }
-  let resp;
+  let resp, dados = null;
   try {
     resp = await fetch(cfg.url + "/rest/v1/" + caminho, {
       method: metodo, signal: ctrl.signal,
       headers: { apikey: cfg.chave, Authorization: "Bearer " + token, "Content-Type": "application/json", ...(prefer ? { Prefer: prefer } : {}) },
       body: corpo ? JSON.stringify(corpo) : undefined
     });
+    try { dados = await resp.json(); }                       // o limite de tempo e o cancelamento também valem para o corpo
+    catch (erro) { if (ctrl.signal.aborted || erro.name === "TypeError" || erro.name === "AbortError") throw erro; /* senão: resposta vazia */ }
   } catch (erro) {
     if (ciclo && ciclo.cancelado) throw erroInterrompido(ciclo.cancelado);
     const e = new Error("rede"); e.rede = true; throw e;
   } finally { clearTimeout(limite); if (sinalCiclo) sinalCiclo.removeEventListener("abort", aoCancelar); }
-  let dados = null;
-  try { dados = await resp.json(); } catch (erro) { /* resposta vazia */ }
   if ((dono && usuarioAtual() !== dono) || (ciclo && ciclo.cancelado)) throw erroInterrompido((ciclo && ciclo.cancelado) || "sessao_mudou");   // resposta atrasada: descartada
   if (resp.status === 401 && repetir) {
     // Se outra chamada já renovou a sessão enquanto esta resposta chegava,
