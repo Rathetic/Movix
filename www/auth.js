@@ -25,6 +25,7 @@ let versaoSessao = 0; // invalida respostas de renovação pertencentes a sessõ
 let renovacaoPendente = null; // uma única renovação por identidade de sessão
 let falhasRenovacao = 0;       // falhas temporárias seguidas (posição em ESPERAS_RENOVACAO_MS)
 let esperaRenovacao = "";      // "" = pode renovar; "rede" ou "servidor" = aguardando após uma falha
+let retomadaUsada = false;     // uma retomada já encurtou a espera; volta a valer com sucesso, reconexão ou outra sessão
 let conectado = true;
 
 const agoraSeg = () => Math.floor(Date.now() / 1000);
@@ -176,7 +177,7 @@ function avisarMudancaDeSessao() {
 // A espera após falhas também era dela.
 function cancelarRenovacao() {
   if (renovacaoPendente) renovacaoPendente.ctrl.abort();
-  falhasRenovacao = 0; esperaRenovacao = "";
+  falhasRenovacao = 0; esperaRenovacao = ""; retomadaUsada = false;
 }
 
 function guardarSessao(tokens, user) {
@@ -229,11 +230,29 @@ function aguardarParaRenovar(e) {
     Math.max(ESPERAS_RENOVACAO_MS[insistir ? n : n - 1], e.retryAfterMs || 0));
 }
 
-// Internet de volta ou app retomado: a espera por queda de rede perde o sentido; a pedida pelo servidor (429, 5xx...) continua.
-function retomarRenovacao() {
+// A espera por queda de rede perde o sentido quando a rede pode ter voltado; a pedida pelo servidor (429, 5xx...) continua.
+function encerrarEsperaDeRede() {
   if (esperaRenovacao !== "rede") return;
   clearTimeout(timerRenovacao);
   falhasRenovacao = 0; esperaRenovacao = "";
+}
+
+function aoReconectar() {
+  retomadaUsada = false;
+  encerrarEsperaDeRede();
+  if (sessao) renovarSessao();
+}
+
+// App de volta ao primeiro plano: sempre deixa uma (e só uma) próxima renovação encaminhada.
+function aoRetomar() {
+  if (document.hidden || !sessao) return;
+  if (sessao.expires_at - agoraSeg() >= MARGEM_RENOVACAO) {   // token válido: não há pressa
+    if (!esperaRenovacao) agendarRenovacao();                 // em espera, o timer dela já fará a renovação
+    return;
+  }
+  // Precisa do token agora: encurta a espera uma vez. Retomadas seguidas não viram uma requisição cada.
+  if (esperaRenovacao === "rede" && navigator.onLine && !retomadaUsada) { retomadaUsada = true; encerrarEsperaDeRede(); }
+  renovarSessao();   // ainda em espera: não faz nada
 }
 
 const tokensValidos = (d) => Boolean(d && typeof d.access_token === "string" && d.access_token && typeof d.refresh_token === "string" && d.refresh_token);
@@ -454,8 +473,8 @@ async function iniciarAuth() {
   $("btnEsqueci").addEventListener("click", aoEsqueciSenha);
   $("btnSair").addEventListener("click", aoSair);
   $("formNovaSenha").addEventListener("submit", aoDefinirNovaSenha);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) return; retomarRenovacao(); if (sessao && sessao.expires_at - agoraSeg() < MARGEM_RENOVACAO) renovarSessao(); });
-  window.addEventListener("online", () => { retomarRenovacao(); if (sessao) renovarSessao(); });
+  document.addEventListener("visibilitychange", aoRetomar);
+  window.addEventListener("online", aoReconectar);
 
   definirModoAuth("entrar");
   renderizarConta();

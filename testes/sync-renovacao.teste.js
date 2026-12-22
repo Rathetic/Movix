@@ -63,10 +63,10 @@ test("M1c: pedidos durante a espera não geram requisição; depois dela, uma s�
   });
 });
 test("M1d: Retry-After em segundos ou data é respeitado; inválido ou menor é ignorado; exagerado é limitado", async () => {
-  const data = (s) => new Date(Date.now() + s * 1000).toUTCString();
-  await Promise.all([["120", 120000, 120000], [data(300), 298000, 300000], ["1", 2000, 2000], ["abc", 2000, 2000], ["-5", 2000, 2000], ["", 2000, 2000], ["1.5", 2000, 2000], [data(-60), 2000, 2000], ["99999999", 3600000, 3600000]].map(async ([valor, min, max]) => {
+  const agora = 1800000000000, data = (s) => new Date(agora + s * 1000).toUTCString();   // relógio parado: valores exatos
+  await Promise.all([["120", 120000], [data(300), 300000], ["1", 2000], ["abc", 2000], ["-5", 2000], ["", 2000], ["1.5", 2000], [data(-60), 2000], ["99999999", 3600000]].map(async ([valor, esperado]) => {
     const srv = new SupabaseFake(), app = await criar(srv); semSync(app); respostaToken(app, srv, () => new Response("{}", { status: 429, headers: { "Retry-After": valor } }));
-    await comApp(app, async () => { app.vencer(); await app.ev("renovarSessao()"); assert.ok(app.renov[0] >= min && app.renov[0] <= max, valor + " => " + app.renov[0]); });
+    await comApp(app, async () => { app.ev("Date.now = () => " + agora); await app.ev("renovarSessao()"); assert.deepEqual(app.renov, [esperado], valor); });
   }));
 });
 test("M1e: internet de volta ou retomada encurta a espera de uma queda de rede, mas não a de um 429", async () => {
@@ -140,6 +140,103 @@ test("M2e: logout ou troca de conta durante a espera após o 401 => nada é envi
     await comApp(app, async () => {
       app.abrir(); await ate(() => app.retries.length, 10000); ligado = false; const n = rest(srv).length, t = nTokens(srv); app.ev(acao); await app50(60000);
       assert.equal(rest(srv).length, n, acao); assert.equal(nTokens(srv), t, acao); assert.equal(linhas(srv, "u2"), 0); assert.equal(linhas(srv, "u1"), 0); assert.equal(app.json("movimentacoes.length"), 2);
+    });
+  }));
+});
+
+/* ---- Retomada do app depois de uma falha na renovação ---- */
+const retomar = (app) => evento(app, "visibilitychange", app.w.document);
+const REDE = "rede", QUEDA_1 = (srv) => (r) => (ehToken(r) && nTokens(srv) === 1 ? REDE : null);
+// quantas renovações automáticas estão agendadas agora (tem de ser no máximo 1)
+function vigiarAgenda(app) {
+  const vivos = new Map(), st = app.w.setTimeout, ct = app.w.clearTimeout.bind(app.w);
+  app.w.setTimeout = (f, ms, ...a) => {
+    if (f !== app.ev("renovarSessao") && !/^\(\) => \{ esperaRenovacao/.test(String(f))) return st(f, ms, ...a);
+    const g = (...x) => { vivos.delete(id); return f(...x); }; g.toString = () => String(f);
+    const id = st(g, ms, ...a); vivos.set(id, ms); return id;
+  };
+  app.w.clearTimeout = (id) => { vivos.delete(id); ct(id); };
+  return vivos;
+}
+test("R1: falha por falta de rede + retomada com token válido => a próxima renovação continua agendada e recupera", async () => {
+  const srv = new SupabaseFake(), app = await criar(srv), agenda = vigiarAgenda(app); semSync(app); srv.falhar = QUEDA_1(srv);
+  await comApp(app, async () => {
+    await app.ev("renovarSessao()"); assert.equal(app.json("conectado"), false); assert.equal(agenda.size, 1);
+    retomar(app); assert.equal(agenda.size, 1, "a renovação deixou de ser agendada"); assert.equal(nTokens(srv), 1, "token válido não precisa de renovação imediata");
+    await ate(() => app.json("conectado"), 20000, "não recuperou sozinho"); assert.equal(nTokens(srv), 2); assert.equal(agenda.size, 1);
+  });
+});
+test("R2: retomada com token vencido => renova na hora, uma vez, e deixa a próxima agendada", async () => {
+  const srv = new SupabaseFake(), app = await criar(srv), agenda = vigiarAgenda(app); semSync(app); srv.falhar = QUEDA_1(srv);
+  await comApp(app, async () => {
+    app.vencer(); await app.ev("renovarSessao()"); retomar(app); retomar(app); await espera(15);
+    assert.equal(nTokens(srv), 2); assert.equal(app.json("conectado"), true); assert.equal(agenda.size, 1); await app50(30000); assert.equal(nTokens(srv), 2);
+  });
+});
+test("R3: retomadas repetidas sem internet de fato => não viram uma requisição por retomada", async () => {
+  for (const vencido of [true, false]) {
+    const srv = new SupabaseFake(), app = await criar(srv), agenda = vigiarAgenda(app); semSync(app); srv.falhar = (r) => (ehToken(r) ? REDE : null);
+    await comApp(app, async () => {
+      if (vencido) app.vencer(); await app.ev("renovarSessao()");
+      for (let i = 0; i < 10; i++) { retomar(app); await espera(1); }
+      assert.ok(nTokens(srv) <= (vencido ? 2 : 1), "requisições: " + nTokens(srv)); assert.equal(agenda.size, 1); assert.ok(app.json("Boolean(sessao)"));
+    });
+  }
+});
+test("R4: aparelho sem conexão => a retomada mantém a espera; a volta da internet renova uma vez", async () => {
+  const srv = new SupabaseFake(), app = await criar(srv), agenda = vigiarAgenda(app); semSync(app); srv.falhar = QUEDA_1(srv);
+  await comApp(app, async () => {
+    app.vencer(); app.online = false; await app.ev("renovarSessao()"); retomar(app); retomar(app); await espera(5);
+    assert.equal(nTokens(srv), 1, "renovou sem conexão"); assert.equal(agenda.size, 1);
+    app.online = true; evento(app, "online"); await espera(15); assert.equal(nTokens(srv), 2); assert.equal(app.json("conectado"), true); assert.equal(agenda.size, 1);
+  });
+});
+test("R5: reconexão antes, depois ou junto da retomada => uma única renovação, sem registro duplicado", async () => {
+  await Promise.all([["online", "retomar"], ["retomar", "online"]].map(async (ordem) => {
+    const srv = new SupabaseFake(), app = await criar(srv), agenda = vigiarAgenda(app); srv.falhar = QUEDA_1(srv);
+    await comApp(app, async () => {
+      app.vencer(); app.online = true; app.abrir(); await ate(() => app.renov.length && app.retries.length, 10000); assert.equal(ciclos(srv), 0);
+      for (const g of ordem) (g === "online" ? evento(app, "online") : retomar(app));
+      await ate(() => linhas(srv) === 2, 20000); await app.ocioso(); await app50(20000);
+      assert.equal(nTokens(srv), 2, ordem.join()); assert.equal(linhas(srv), 2); assert.equal(agenda.size, 1); assert.ok(ciclos(srv) <= 2, "ciclos: " + ciclos(srv));   // dois gatilhos no mesmo instante: o sync.js pode repetir o ciclo uma vez
+    });
+  }));
+});
+test("R6: logout ou troca de conta durante a espera, seguido de retomada => nada da sessão anterior volta", async () => {
+  await Promise.all([["encerrarSessaoLocal()", null, 0], [TROCA, "u2", 1]].map(async ([acao, uid, agendados]) => {
+    const srv = new SupabaseFake(); srv.usuario("u2"); const app = await criar(srv), agenda = vigiarAgenda(app); semSync(app); srv.falhar = QUEDA_1(srv);
+    await comApp(app, async () => {
+      app.vencer(); await app.ev("renovarSessao()"); app.ev(acao); retomar(app); retomar(app); assert.equal(agenda.size, agendados); await app50(60000);
+      assert.equal(nTokens(srv), 1); assert.equal(app.json("sessao && sessao.user.id"), uid); assert.equal(app.json("sessao && sessao.access_token"), uid && "at-u2"); assert.equal(rest(srv).length, 0);
+    });
+  }));
+});
+test("R7: 429 com Retry-After => a retomada não encurta nem perde a espera, com token válido ou vencido", async () => {
+  await Promise.all([true, false].map(async (vencido) => {
+    const srv = new SupabaseFake(), app = await criar(srv), agenda = vigiarAgenda(app); semSync(app);
+    respostaToken(app, srv, (n) => n === 1 && new Response("{}", { status: 429, headers: { "Retry-After": "60" } }));
+    await comApp(app, async () => {
+      if (vencido) app.vencer(); await app.ev("renovarSessao()"); for (let i = 0; i < 5; i++) { retomar(app); await app50(5000); }
+      assert.equal(nTokens(srv), 1); assert.deepEqual([...agenda.values()], [60000]);
+      await ate(() => app.json("conectado"), 60000, "não renovou depois do Retry-After"); assert.equal(nTokens(srv), 2); assert.equal(agenda.size, 1);
+    });
+  }));
+});
+test("R8: tentativas esgotadas => a retomada volta a agendar a renovação normal, uma só", async () => {
+  const srv = new SupabaseFake(), app = await criar(srv), agenda = vigiarAgenda(app); semSync(app); srv.falhar = (r) => (ehToken(r) ? REDE : null);
+  await comApp(app, async () => {
+    await app.ev("renovarSessao()"); await app50(250000); const n = nTokens(srv); assert.equal(n, 6); assert.equal(agenda.size, 0);
+    retomar(app); retomar(app); assert.equal(agenda.size, 1); assert.ok([...agenda.values()][0] > 60000, "deve seguir o vencimento do token"); await espera(10); assert.equal(nTokens(srv), n);
+  });
+});
+test("R9: um único gatilho (retomada ou reconexão) durante a espera => uma renovação e um ciclo de sincronização", async () => {
+  await Promise.all(["retomar", "online"].map(async (g) => {
+    const srv = new SupabaseFake(), app = await criar(srv); srv.falhar = QUEDA_1(srv);
+    await comApp(app, async () => {
+      app.vencer(); app.abrir(); await ate(() => app.renov.length && app.retries.length, 10000);
+      if (g === "online") evento(app, "online"); else retomar(app);
+      await ate(() => linhas(srv) === 2, 20000); await app.ocioso(); await app50(40000);
+      assert.equal(nTokens(srv), 2, g); assert.equal(ciclos(srv), 1, g); assert.equal(linhas(srv), 2, g);
     });
   }));
 });
