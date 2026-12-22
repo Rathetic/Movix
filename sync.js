@@ -36,6 +36,7 @@ const SYNC_CHAVE = "movix:sync";               // estado da sincronização (nã
 const BACKUP_PREVENTIVO_CHAVE = "movix:backup-preventivo";
 const LOTE = 200, ESPERA_MS = 2500, JANELA_SEGURANCA_MS = 10000, LIMITE_PAGINA = 1000;
 const ESPERA_BACKUP_MS = 2000, ESPERA_BACKUP_MAX_MS = 30000;   // nova consulta à autorização do backup (recuo progressivo)
+const ESPERAS_RETRY_MS = [2000, 5000, 15000, 30000];   // novas tentativas após falha temporária; depois, só os gatilhos normais (60 s)
 // Chaves do LocalStorage que representam dados sincronizáveis. As demais chaves "motograna:" (veiculoAtivo, frete,
 // turnoAtual, turnoEncerrado) são preferências/estado do aparelho: gravá-las não dispara envio.
 const CHAVES_DADOS = ["motograna:movimentacoes", "motograna:combustivel", "motograna:manutencoes", "motograna:turnos", "motograna:objetivos",
@@ -44,6 +45,7 @@ const CHAVES_DADOS = ["motograna:movimentacoes", "motograna:combustivel", "motog
 let estadoSync = null;      // { ativo, usuario, ultimoPull:{}, snapshot:{}, ultimaSync }
 let sincronizando = false, refazer = false, timerSync = null, aplicandoRemoto = false;
 let ultimoErroAvisado = "";
+let falhasSeguidas = 0;       // falhas temporárias consecutivas (posição em ESPERAS_RETRY_MS)
 let cicloAtual = null;       // { estado, usuario, ctrl, cancelado } do ciclo em andamento (um por vez)
 let timerBackup = null, tentativasBackup = 0, usuarioVisto = null, ativando = false;
 let resultadoSync = { erro: "", offline: false, rejeitados: [], descartados: [], enviados: {}, recebidos: {} };
@@ -450,6 +452,18 @@ function backupAutoriza() {
   catch (erro) { return false; }
 }
 
+// Só vale repetir o que pode se resolver sozinho. semSessao com sessão ainda guardada = a renovação do token falhou por rede.
+const erroTemporario = (e) => Boolean(e.rede) || [408, 425, 429].includes(e.status) || e.status >= 500 || Boolean(e.semSessao && usuarioAtual());
+
+// Usa o MESMO timer do agendar(): no máximo uma tentativa futura. Devolve false quando não agendou.
+function agendarNovaTentativa() {
+  if (!podeSincronizar() || !navigator.onLine || falhasSeguidas >= ESPERAS_RETRY_MS.length) return false;
+  const espera = ESPERAS_RETRY_MS[falhasSeguidas++] * (0.8 + Math.random() * 0.4);
+  clearTimeout(timerSync);
+  timerSync = setTimeout(() => { timerSync = null; if (!document.hidden) sincronizar(); }, espera);   // em 2º plano, espera a retomada
+  return true;
+}
+
 // Sincronização bloqueada pelo backup: consulta de novo (recuo progressivo) e retoma sozinha quando a autorização volta
 function aguardarBackup() {
   if (timerBackup || !podeSincronizar()) return;
@@ -480,10 +494,12 @@ async function sincronizar() {
   if (!podeSincronizar()) return;
   if (!backupAutoriza()) { aguardarBackup(); renderizarSync(); return; }   // nunca contorna a proteção (eventos, timers, botão, auth)
   clearTimeout(timerBackup); timerBackup = null; tentativasBackup = 0;   // autorizada: a reconsulta pendente não é mais necessária
+  clearTimeout(timerSync); timerSync = null;                              // este ciclo substitui qualquer tentativa agendada
   if (sincronizando) { refazer = true; return; }
   if (!navigator.onLine) { resultadoSync.offline = true; renderizarSync(); return; }
   const E = estadoSync, ciclo = { estado: E, usuario: usuarioAtual(), ctrl: new AbortController(), cancelado: "" };
   cicloAtual = ciclo; sincronizando = true;
+  let temporario = false;
   resultadoSync = { erro: "", offline: false, rejeitados: [], descartados: [], enviados: {}, recebidos: {} };
   renderizarSync();
   try {
@@ -498,7 +514,9 @@ async function sincronizar() {
     if (mudou) { prepararVeiculos(); atualizarTela(); }
     acumularMigracao(E);
     checar(); await concluirMigracao(E);
+    falhasSeguidas = 0;
   } catch (e) {
+    temporario = !e.interrompido && erroTemporario(e);
     acumularMigracao(E);
     if (e.interrompido) { /* conta trocada, pausa ou backup revogado: não é erro; nada foi aplicado depois da interrupção */ }
     else if (e.rede) resultadoSync.offline = true;
@@ -513,7 +531,8 @@ async function sincronizar() {
     }
     renderizarSync();
     if (ciclo.cancelado === "backup") aguardarBackup();
-    if (refazer) { refazer = false; agendar(); }
+    const reagendou = temporario && !ciclo.cancelado && vigente && agendarNovaTentativa();
+    if (refazer) { refazer = false; if (!reagendou) agendar(); }
   }
 }
 
@@ -879,14 +898,15 @@ function instalarObservadorStorage() {
 // Renovação de token da MESMA conta não é mudança de usuário.
 function aoMudarSessao() {
   const atual = usuarioAtual();
-  if (atual !== usuarioVisto) {
+  const trocou = atual !== usuarioVisto;
+  if (trocou) {
     usuarioVisto = atual;
     cancelarCiclo("conta_mudou");
     clearTimeout(timerSync); timerSync = null; clearTimeout(timerBackup); timerBackup = null; tentativasBackup = 0;
-    refazer = false; ultimoErroAvisado = "";
+    refazer = false; ultimoErroAvisado = ""; falhasSeguidas = 0;
   }
   renderizarSync();
-  if (podeSincronizar()) sincronizar();
+  if (podeSincronizar() && (trocou || !sincronizando)) sincronizar();   // renovação de token durante o ciclo não pede outro
 }
 
 function iniciarSync() {
@@ -895,7 +915,7 @@ function iniciarSync() {
   usuarioVisto = usuarioAtual();
 
   $("btnSyncAtivar").addEventListener("click", ativarSincronizacao);
-  $("btnSyncAgora").addEventListener("click", () => sincronizar());
+  $("btnSyncAgora").addEventListener("click", () => { falhasSeguidas = 0; sincronizar(); });
   $("btnSyncPausar").addEventListener("click", pausarSincronizacao);
   // plano/exclusão atualizados pelo servidor: exclusão agendada para a sync; cancelada, ela volta
   // (só reage quando a situação da exclusão muda: as consultas normais do plano não disparam sincronização)
@@ -923,8 +943,8 @@ function iniciarSync() {
     } catch (e) { /* registro é opcional */ }
   });
   document.addEventListener("movix:auth", aoMudarSessao);
-  window.addEventListener("online", () => sincronizar());
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) sincronizar(); });
+  window.addEventListener("online", () => { falhasSeguidas = 0; sincronizar(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { falhasSeguidas = 0; sincronizar(); } });
   setInterval(() => { if (!document.hidden) sincronizar(); }, 60000);
 
   renderizarSync();

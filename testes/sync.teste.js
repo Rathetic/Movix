@@ -571,3 +571,143 @@ test("migração: backup importado duas vezes é registrado uma vez e a 2ª avis
     assert.equal(srv.tabelas.migracoes.length, 1); assert.match(app.w.document.getElementById("toast").textContent, /já tinha sido importado/);
   });
 });
+
+/* ===================== Nova tentativa controlada (falha temporária) ===================== */
+/* Relógio acelerado (50x) e jitter neutro: 2 s viram 40 ms. app.retries guarda as esperas pedidas por agendarNovaTentativa(). */
+const ehCiclo = (r) => r.metodo === "GET" && r.tabela === "veiculos" && /select=\*/.test(decodeURIComponent(r.url));
+const ciclos = (srv) => srv.requisicoes.filter(ehCiclo).length;
+const inicios = (srv) => srv.requisicoes.filter((r) => r.tabela === "veiculos" && r.metodo === "GET" && !ehCiclo(r)).length;   // 1ª chamada de cada tentativa com veículo a enviar
+const evento = (app, nome, alvo = app.w) => alvo.dispatchEvent(new app.w.Event(nome));
+const ocultar = (app, v) => Object.defineProperty(app.w.document, "hidden", { get: () => v, configurable: true });
+const primeira = (cond, n = 1) => { let k = 0; return (r) => (cond(r) && k++ < n ? "rede" : null); };
+const postMov = (r) => r.metodo === "POST" && r.tabela === "movimentacoes";
+const falhou = async (app) => { for (let i = 0; i < 2000 && !app.retries.length; i++) await espera(1); assert.ok(app.retries.length, "nenhuma nova tentativa foi agendada"); };   // age logo após a falha, antes da nova tentativa
+function appRapido(srv, extra = {}) {
+  const app = appLogado(srv, "u1", { backup: "pendente", seed: { "motograna:movimentacoes": [mov(1), mov(2)] }, ...extra });
+  const original = app.w.setTimeout; app.retries = [];
+  app.w.setTimeout = (f, ms, ...a) => { if (/document\.hidden/.test(String(f))) app.retries.push(Math.round(ms)); return original(f, ms / 50, ...a); };
+  app.w.Math.random = () => 0.5;
+  app.abrir = () => { app.backup.autorizada = true; app.ev("sincronizar()"); };
+  return app;
+}
+
+test("retry: abertura com internet => exatamente 1 ciclo e nenhuma tentativa pendente", async () => {
+  const srv = new SupabaseFake(), app = appRapido(srv);
+  await comApp(app, async () => {
+    app.abrir(); await espera(500);
+    assert.equal(ciclos(srv), 1); assert.deepEqual(app.retries, []); assert.equal(app.json("timerSync"), null);
+  });
+});
+test("retry: falha temporária (rede, 503, 429, 408) => tenta de novo sozinho; 1 ciclo completo", async () => {
+  for (const falha of ["rede", { status: 503 }, { status: 429 }, { status: 408 }]) {
+    const srv = new SupabaseFake(), app = appRapido(srv); let k = 0;
+    srv.falhar = (r) => (r.tabela && !k++ ? falha : null);
+    await comApp(app, async () => {
+      app.abrir(); await espera(500);
+      assert.equal(srv.linhas("movimentacoes", "u1").length, 2, JSON.stringify(falha));
+      assert.equal(ciclos(srv), 1); assert.deepEqual(app.retries, [2000]); assert.equal(app.json("falhasSeguidas"), 0);
+    });
+  }
+});
+test("retry: erro permanente (401, 403, 404) => nenhuma tentativa rápida; dados locais intactos", async () => {
+  for (const status of [401, 403, 404]) {
+    const srv = new SupabaseFake(), app = appRapido(srv); srv.falhar = (r) => (r.tabela ? { status } : null);
+    await comApp(app, async () => {
+      app.abrir(); await espera(500);
+      assert.deepEqual(app.retries, [], String(status)); assert.equal(app.json("movimentacoes.length"), 2);
+    });
+  }
+});
+test("retry: falha contínua => espera progressiva, limite de 4 tentativas; a volta da internet recomeça", async () => {
+  const srv = new SupabaseFake(), app = appRapido(srv); srv.falhar = (r) => (r.tabela ? { status: 503 } : null);
+  await comApp(app, async () => {
+    app.abrir(); await espera(1700);
+    assert.deepEqual(app.retries, [2000, 5000, 15000, 30000]); assert.equal(inicios(srv), 5); assert.equal(app.json("timerSync"), null);
+    srv.falhar = null; evento(app, "online"); await espera(400);
+    assert.equal(srv.linhas("movimentacoes", "u1").length, 2); assert.equal(app.json("falhasSeguidas"), 0);
+  });
+});
+test("retry: jitter fica entre 80% e 120% da espera", async () => {
+  for (const [sorteio, esperado] of [[0, 1600], [1, 2400]]) {
+    const srv = new SupabaseFake(), app = appRapido(srv); srv.falhar = primeira((r) => r.tabela); app.w.Math.random = () => sorteio;
+    await comApp(app, async () => { app.abrir(); await espera(300); assert.deepEqual(app.retries, [esperado]); });
+  }
+});
+test("retry: outro gatilho durante a espera substitui a tentativa pendente (sem ciclo extra)", async () => {
+  const srv = new SupabaseFake(), app = appRapido(srv); srv.falhar = primeira((r) => r.tabela);
+  await comApp(app, async () => {
+    app.abrir(); await falhou(app); assert.deepEqual(app.retries, [2000]);
+    app.w.document.getElementById("btnSyncAgora").click(); await espera(500);
+    assert.equal(ciclos(srv), 1); assert.equal(app.json("timerSync"), null);
+  });
+});
+test("timer único: edição seguida de outro gatilho => 1 ciclo, com a edição enviada", async () => {
+  const srv = new SupabaseFake(), app = appRapido(srv);
+  await comApp(app, async () => {
+    app.abrir(); await espera(300); const antes = ciclos(srv);
+    app.ev("movimentacoes.push(" + JSON.stringify(mov(9)) + "); salvarDados(); sincronizar()"); await espera(500);
+    assert.equal(ciclos(srv) - antes, 1); assert.equal(srv.linhas("movimentacoes", "u1").length, 3);
+  });
+});
+test("retry: edição DURANTE a tentativa que falha não se perde e não gera ciclo extra", async () => {
+  const srv = new SupabaseFake(), app = appRapido(srv); let k = 0;
+  srv.falhar = (r) => { if (!postMov(r) || k++) return null; app.ev("movimentacoes.push(" + JSON.stringify(mov(9)) + "); salvarDados()"); return "rede"; };
+  await comApp(app, async () => {
+    app.abrir(); await espera(600);
+    assert.equal(srv.linhas("movimentacoes", "u1").length, 3); assert.equal(ciclos(srv), 1);
+  });
+});
+test("retry: resposta perdida depois de gravar => sem linha duplicada e a edição posterior prevalece", async () => {
+  const srv = new SupabaseFake(), app = appRapido(srv); let k = 0;
+  srv.depois = (r) => { if (postMov(r) && !k++) throw new TypeError("Failed to fetch"); };
+  await comApp(app, async () => {
+    app.abrir(); await falhou(app); assert.deepEqual(app.retries, [2000]);
+    app.ev("movimentacoes[0].valor = 777; salvarDados()"); await espera(500);
+    const linhas = srv.linhas("movimentacoes", "u1");
+    assert.equal(linhas.length, 2); assert.equal(linhas.find((l) => l.id === mov(1).id).valor, 777); assert.equal(app.json("contarPendencias()"), 0);
+  });
+});
+test("retry: logout, pausa ou troca de conta durante a espera => nada é enviado", async () => {
+  for (const acao of ["encerrarSessaoLocal()", "pausarSincronizacao()", "guardarSessao({ access_token: 'at-u2', refresh_token: 'rt-u2', expires_in: 7200 }, { id: 'u2', email: 'u2@x.com' })"]) {
+    const srv = new SupabaseFake(); srv.usuario("u2"); const app = appRapido(srv); srv.falhar = primeira((r) => r.tabela);
+    await comApp(app, async () => {
+      app.abrir(); await falhou(app); assert.deepEqual(app.retries, [2000]);
+      app.ev(acao); const n = rest(srv).length; await espera(400);
+      assert.equal(rest(srv).length, n, acao); assert.equal(app.json("movimentacoes.length"), 2);
+    });
+  }
+});
+test("retry: backup bloqueado durante a espera => nenhuma requisição; ao liberar, 1 ciclo", async () => {
+  const srv = new SupabaseFake(), app = appRapido(srv); srv.falhar = primeira((r) => r.tabela);
+  await comApp(app, async () => {
+    app.abrir(); await falhou(app); app.backup.autorizada = false; const n = srv.requisicoes.length; await espera(400);
+    assert.equal(srv.requisicoes.length, n); app.backup.autorizada = true; await espera(1000);
+    assert.equal(ciclos(srv), 1); assert.equal(srv.linhas("movimentacoes", "u1").length, 2);
+  });
+});
+test("retry: app em segundo plano não tenta; ao voltar, sincroniza uma vez", async () => {
+  const srv = new SupabaseFake(), app = appRapido(srv); srv.falhar = primeira((r) => r.tabela);
+  await comApp(app, async () => {
+    app.abrir(); await falhou(app); ocultar(app, true); const n = srv.requisicoes.length; await espera(400);
+    assert.equal(srv.requisicoes.length, n); ocultar(app, false); evento(app, "visibilitychange", app.w.document); await espera(400);
+    assert.equal(ciclos(srv), 1); assert.equal(srv.linhas("movimentacoes", "u1").length, 2);
+  });
+});
+test("retry: aberto sem internet => nenhuma requisição; ao voltar, 1 ciclo", async () => {
+  const srv = new SupabaseFake(), app = appRapido(srv); app.online = false;
+  await comApp(app, async () => {
+    app.abrir(); await espera(300); assert.equal(rest(srv).length, 0); assert.deepEqual(app.retries, []);
+    app.online = true; evento(app, "online"); await espera(500);
+    assert.equal(ciclos(srv), 1); assert.equal(srv.linhas("movimentacoes", "u1").length, 2);
+  });
+});
+test("token: retomada com token vencido => 1 ciclo; renovação que falha por rede é tentada de novo", async () => {
+  const srv = new SupabaseFake(), app = appRapido(srv);
+  await comApp(app, async () => {
+    app.abrir(); await espera(300); const antes = ciclos(srv);
+    app.ev("sessao.expires_at = 1000"); evento(app, "visibilitychange", app.w.document); await espera(400);
+    assert.equal(ciclos(srv) - antes, 1);
+    srv.falhar = primeira((r) => /token/.test(r.url)); app.ev("sessao.expires_at = 1000; sincronizar()"); await espera(400);
+    assert.deepEqual(app.retries, [2000]); assert.equal(ciclos(srv) - antes, 2); assert.ok(app.json("Boolean(sessao)"));
+  });
+});
