@@ -10,7 +10,9 @@
 
 const SESSAO_CHAVE = "movix:sessao";   // não é incluída nos backups
 const MARGEM_RENOVACAO = 60;           // renova o token 60 s antes de vencer
-const TEMPO_LIMITE_MS = 15000;
+const TEMPO_LIMITE_MS = 15000;         // requisição de autenticação inteira, inclusive o corpo (respostas de poucos KB)
+const RENOVAR_DE_NOVO_MS = 30000;      // espera após falha temporária da renovação
+const MAX_RESPOSTAS_INVALIDAS = 5;     // renovações seguidas com resposta inválida antes de parar de insistir sozinho
 const SENHA_MIN = 8;
 
 let sessao = null;          // { access_token, refresh_token, expires_at, user: { id, email, nome } }
@@ -19,6 +21,7 @@ let tokenRecuperacao = null; // { tokens, user } enquanto o usuário define a no
 let timerRenovacao = null;
 let versaoSessao = 0; // invalida respostas de renovação pertencentes a sessões anteriores
 let renovacaoPendente = null; // uma única renovação por identidade de sessão
+let respostasInvalidas = 0;
 let conectado = true;
 
 const agoraSeg = () => Math.floor(Date.now() / 1000);
@@ -51,25 +54,69 @@ function lerConfiguracao() {
 
 /* ---------- 2. Chamadas à API de autenticação ---------- */
 
-async function authFetch(caminho, { metodo = "POST", corpo, token } = {}) {
+// Requisição + leitura COMPLETA do corpo sob os mesmos limites; usada também pelo sync.js.
+//  • inatividadeMs: tempo máximo sem receber nada (cabeçalhos ou um trecho do corpo); cada trecho recebido reinicia o prazo.
+//  • totalMs: limite absoluto, mesmo que os dados continuem chegando.
+//  • sinal: cancelamento externo (logout, troca de conta, fim do ciclo).
+// Limite ou cancelamento rejeita na hora, sem depender de o fetch reagir. Nunca devolve corpo parcial como completo:
+// "completo" só é true quando o corpo inteiro chegou e é um JSON válido (senão, dados = null).
+async function buscarJson(url, opcoes, { sinal, totalMs, inatividadeMs = totalMs }) {
+  if (sinal && sinal.aborted) throw new Error("cancelada");
+  const ctrl = new AbortController();
+  let leitor = null, prazo = null, interromper;
+  const interrompida = new Promise((_, rejeitar) => { interromper = rejeitar; });
+  const abortar = () => {
+    interromper(new Error("interrompida"));   // primeiro: um corpo cortado pelo cancelamento nunca chega a ser entregue
+    ctrl.abort();
+    if (leitor) leitor.cancel().catch(() => { /* já encerrado */ });
+  };
+  const houveProgresso = () => { if (ctrl.signal.aborted) return; clearTimeout(prazo); prazo = setTimeout(abortar, inatividadeMs); };
+  const total = setTimeout(abortar, totalMs);
+  if (sinal) sinal.addEventListener("abort", abortar, { once: true });
+  houveProgresso();
+
+  const executar = async () => {
+    const resp = await fetch(url, { ...opcoes, signal: ctrl.signal });
+    houveProgresso();
+    let dados = null, completo = false;
+    if (resp.body && resp.body.getReader) {
+      leitor = resp.body.getReader();
+      const decodificador = new TextDecoder();
+      let texto = "";
+      for (;;) {
+        const { done, value } = await leitor.read();
+        if (done) break;
+        houveProgresso();
+        texto += decodificador.decode(value, { stream: true });
+      }
+      texto += decodificador.decode();
+      try { dados = JSON.parse(texto); completo = true; } catch (erro) { /* corpo vazio ou inválido */ }
+    } else {
+      try { dados = await resp.json(); completo = true; }
+      catch (erro) { if (erro.name === "TypeError" || erro.name === "AbortError") throw erro; /* senão: corpo vazio ou inválido */ }
+    }
+    return { resp, dados, completo };
+  };
+  try { return await Promise.race([executar(), interrompida]); }
+  finally {
+    clearTimeout(total); clearTimeout(prazo);
+    if (sinal) sinal.removeEventListener("abort", abortar);
+  }
+}
+
+async function authFetch(caminho, { metodo = "POST", corpo, token, sinal } = {}) {
   const cfg = lerConfiguracao();
   if (!cfg.ok) { const e = new Error("sem configuração"); e.semConfig = true; throw e; }
-  const ctrl = new AbortController();
-  const limite = setTimeout(() => ctrl.abort(), TEMPO_LIMITE_MS);
-  let resp;
+  let resp, dados;
   try {
-    resp = await fetch(cfg.url + "/auth/v1" + caminho, {
+    ({ resp, dados } = await buscarJson(cfg.url + "/auth/v1" + caminho, {
       method: metodo,
-      signal: ctrl.signal,
       headers: { "Content-Type": "application/json", apikey: cfg.chave, ...(token ? { Authorization: "Bearer " + token } : {}) },
       body: corpo ? JSON.stringify(corpo) : undefined
-    });
+    }, { sinal, totalMs: TEMPO_LIMITE_MS }));
   } catch (erro) {
     const e = new Error("rede"); e.rede = true; throw e;
-  } finally { clearTimeout(limite); }
-
-  let dados = null;
-  try { dados = await resp.json(); } catch (erro) { /* resposta sem corpo (ex.: logout) */ }
+  }
   if (!resp.ok) {
     const e = new Error((dados && (dados.msg || dados.error_description || dados.message)) || "erro");
     e.status = resp.status;
@@ -114,8 +161,15 @@ function avisarMudancaDeSessao() {
   document.dispatchEvent(new CustomEvent("movix:auth", { detail: { logado: Boolean(sessao) } }));
 }
 
+// A sessão que pediu a renovação deixou de valer: interrompe a requisição em vez de só ignorar a resposta.
+function cancelarRenovacao() {
+  if (renovacaoPendente) renovacaoPendente.ctrl.abort();
+}
+
 function guardarSessao(tokens, user) {
   versaoSessao++;
+  cancelarRenovacao();
+  respostasInvalidas = 0;
   sessao = {
     access_token: tokens.access_token,
     refresh_token: tokens.refresh_token,
@@ -140,6 +194,8 @@ function carregarSessao() {
 // Encerra só a sessão deste aparelho. Os dados do app NÃO são tocados.
 function encerrarSessaoLocal() {
   versaoSessao++; // qualquer refresh pendente passa a ser obsoleto e não poderá reabrir a sessão
+  cancelarRenovacao();
+  respostasInvalidas = 0;
   sessao = null;
   clearTimeout(timerRenovacao);
   try { localStorage.removeItem(SESSAO_CHAVE); } catch (erro) { /* ignora */ }
@@ -153,29 +209,41 @@ function agendarRenovacao() {
   timerRenovacao = setTimeout(renovarSessao, Math.min(espera, 2147000000));
 }
 
-function renovarSessao() {
-  if (!sessao) return Promise.resolve(false);
+const tokensValidos = (d) => Boolean(d && typeof d.access_token === "string" && d.access_token && typeof d.refresh_token === "string" && d.refresh_token);
 
+// Chamadas concorrentes da mesma sessão compartilham a mesma operação de refresh.
+// "sinal" (opcional): quem chamou pode desistir, e recebe false na hora. A requisição só é interrompida quando ninguém mais a espera.
+function renovarSessao(sinal) {
+  if (!sessao || (sinal && sinal.aborted)) return Promise.resolve(false);
+  let pendente = renovacaoPendente;
+  if (!pendente || pendente.sessao !== sessao || pendente.versao !== versaoSessao || pendente.ctrl.signal.aborted) pendente = iniciarRenovacao();
+  pendente.interessados++;
+  if (!sinal) return pendente.promessa;
+  return new Promise((resolver, rejeitar) => {
+    const desistir = () => { if (--pendente.interessados === 0) pendente.ctrl.abort(); resolver(false); };
+    sinal.addEventListener("abort", desistir, { once: true });
+    pendente.promessa.finally(() => sinal.removeEventListener("abort", desistir)).then(resolver, rejeitar);
+  });
+}
+
+function iniciarRenovacao() {
   const sessaoOrigem = sessao, versaoOrigem = versaoSessao;
-  // Chamadas concorrentes da mesma sessão compartilham a mesma operação de refresh.
-  if (renovacaoPendente && renovacaoPendente.sessao === sessaoOrigem
-      && renovacaoPendente.versao === versaoOrigem) {
-    return renovacaoPendente.promessa;
-  }
-
-  const pendente = { sessao: sessaoOrigem, versao: versaoOrigem, promessa: null };
+  const pendente = { sessao: sessaoOrigem, versao: versaoOrigem, promessa: null, interessados: 0, ctrl: new AbortController() };
   renovacaoPendente = pendente;
   pendente.promessa = Promise.resolve().then(async () => {
     let dados;
     try {
-      dados = await authFetch("/token?grant_type=refresh_token", { corpo: { refresh_token: sessaoOrigem.refresh_token } });
+      dados = await authFetch("/token?grant_type=refresh_token", { corpo: { refresh_token: sessaoOrigem.refresh_token }, sinal: pendente.ctrl.signal });
+      if (!tokensValidos(dados)) { const e = new Error("resposta inválida"); e.respostaInvalida = true; throw e; }
     } catch (e) {
       // Não deixe uma falha atrasada da conta anterior encerrar ou reagendar a sessão atual.
       if (versaoSessao !== versaoOrigem || sessao !== sessaoOrigem) return false;
-      if (e.rede || e.status >= 500) {          // sem internet/servidor: mantém a sessão e tenta de novo
+      if (pendente.ctrl.signal.aborted) { agendarRenovacao(); return false; }   // o ciclo desistiu, a sessão continua: não é falha
+      if (e.rede || e.respostaInvalida || e.status >= 500 || [408, 425, 429].includes(e.status)) {   // temporária: mantém a sessão e tenta de novo
         conectado = false;
         clearTimeout(timerRenovacao);
-        timerRenovacao = setTimeout(renovarSessao, 30000);
+        // Resposta inválida que se repete não é queda de internet: para de insistir; sync, retomada e reconexão ainda renovam.
+        if (!e.respostaInvalida || ++respostasInvalidas < MAX_RESPOSTAS_INVALIDAS) timerRenovacao = setTimeout(renovarSessao, RENOVAR_DE_NOVO_MS);
       } else {                                  // token recusado: sessão não vale mais
         encerrarSessaoLocal();
         toast("Sua sessão expirou. Entre novamente.", true);
@@ -187,20 +255,20 @@ function renovarSessao() {
     }
 
     if (versaoSessao !== versaoOrigem || sessao !== sessaoOrigem) return false;
-    guardarSessao(dados, dados.user || sessaoOrigem.user);
+    guardarSessao(dados, dados.user && dados.user.id ? dados.user : sessaoOrigem.user);
     conectado = true;
     renderizarConta();
     return true;
   });
-  return pendente.promessa;
+  return pendente;
 }
 
 // Para a sincronização usar: devolve um token ainda válido ou null.
 // Uma falha temporária não impede o uso do token antigo enquanto ele não expirou.
-async function obterTokenValido() {
+async function obterTokenValido(sinal) {
   const sessaoOrigem = sessao;
   if (!sessaoOrigem) return null;
-  if (sessaoOrigem.expires_at - agoraSeg() < MARGEM_RENOVACAO) await renovarSessao();
+  if (sessaoOrigem.expires_at - agoraSeg() < MARGEM_RENOVACAO) await renovarSessao(sinal);
   if (!sessao || sessao.expires_at <= agoraSeg()) return null;
   return sessao.access_token;
 }

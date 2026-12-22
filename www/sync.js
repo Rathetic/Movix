@@ -37,6 +37,9 @@ const BACKUP_PREVENTIVO_CHAVE = "movix:backup-preventivo";
 const LOTE = 200, ESPERA_MS = 2500, JANELA_SEGURANCA_MS = 10000, LIMITE_PAGINA = 1000;
 const ESPERA_BACKUP_MS = 2000, ESPERA_BACKUP_MAX_MS = 30000;   // nova consulta à autorização do backup (recuo progressivo)
 const ESPERAS_RETRY_MS = [2000, 5000, 15000, 30000];   // novas tentativas após falha temporária; depois, só os gatilhos normais (60 s)
+// Limites de cada requisição. Inatividade: 30 s sem chegar nada. Absoluto: 180 s mesmo com dados chegando; uma página de 1000
+// registros (~343 KB sem compressão) cabe nele a partir de ~16 kbit/s, e uma conexão que "pinga" para sempre não prende o ciclo.
+const INATIVIDADE_MS = 30000, LIMITE_TOTAL_MS = 180000;
 // Chaves do LocalStorage que representam dados sincronizáveis. As demais chaves "motograna:" (veiculoAtivo, frete,
 // turnoAtual, turnoEncerrado) são preferências/estado do aparelho: gravá-las não dispara envio.
 const CHAVES_DADOS = ["motograna:movimentacoes", "motograna:combustivel", "motograna:manutencoes", "motograna:turnos", "motograna:objetivos",
@@ -48,6 +51,9 @@ let ultimoErroAvisado = "";
 let falhasSeguidas = 0;       // falhas temporárias consecutivas (posição em ESPERAS_RETRY_MS)
 let cicloAtual = null;       // { estado, usuario, ctrl, cancelado } do ciclo em andamento (um por vez)
 let timerBackup = null, tentativasBackup = 0, usuarioVisto = null, ativando = false;
+// Última página já aplicada de uma tabela que falhou no meio, para a tentativa seguinte continuar dali. A chave é o próprio
+// objeto ultimoPull: ativação, restauração e recarga criam outro objeto e, com isso, recomeçam do cursor gravado.
+const paginasAplicadas = new WeakMap();   // ultimoPull -> { [tabela]: { ultima, maior, mudou } }
 let resultadoSync = { erro: "", offline: false, rejeitados: [], descartados: [], enviados: {}, recebidos: {} };
 
 /* ---------- 1. Estado ---------- */
@@ -134,7 +140,7 @@ async function restFetch(caminho, { metodo = "GET", corpo, prefer, usuario, fora
   const ciclo = foraDoCiclo ? null : cicloAtual;
   const dono = usuario || (ciclo && ciclo.usuario) || usuarioAtual();
   if (dono && usuarioAtual() !== dono) throw erroInterrompido("sessao_mudou");
-  const cfg = lerConfiguracao(), token = await obterTokenValido();
+  const cfg = lerConfiguracao(), token = await obterTokenValido(ciclo && ciclo.ctrl.signal);
   // A renovação do token pode demorar. Nesse intervalo o usuário pode pausar a sync,
   // sair da conta ou o backup pode perder autorização. Revalidar ANTES de criar/enviar
   // a requisição impede que uma escrita atrasada chegue à nuvem depois do cancelamento.
@@ -145,32 +151,24 @@ async function restFetch(caminho, { metodo = "GET", corpo, prefer, usuario, fora
   if (ciclo) checar();
   else if (!backupAutoriza()) throw erroInterrompido("backup"); // inclui o registro da migração na ativação manual
   if (dono && usuarioAtual() !== dono) throw erroInterrompido("sessao_mudou");
-  const ctrl = new AbortController(), limite = setTimeout(() => ctrl.abort(), 30000);
-  const aoCancelar = () => ctrl.abort(), sinalCiclo = ciclo && ciclo.ctrl.signal;
-  if (sinalCiclo) {
-    if (sinalCiclo.aborted) ctrl.abort();
-    else sinalCiclo.addEventListener("abort", aoCancelar, { once: true });
-  }
-  if (ctrl.signal.aborted) { clearTimeout(limite); throw erroInterrompido((ciclo && ciclo.cancelado) || "ciclo_cancelado"); }
-  let resp, dados = null;
+  let resp, dados, completo;
   try {
-    resp = await fetch(cfg.url + "/rest/v1/" + caminho, {
-      method: metodo, signal: ctrl.signal,
+    ({ resp, dados, completo } = await buscarJson(cfg.url + "/rest/v1/" + caminho, {
+      method: metodo,
       headers: { apikey: cfg.chave, Authorization: "Bearer " + token, "Content-Type": "application/json", ...(prefer ? { Prefer: prefer } : {}) },
       body: corpo ? JSON.stringify(corpo) : undefined
-    });
-    try { dados = await resp.json(); }                       // o limite de tempo e o cancelamento também valem para o corpo
-    catch (erro) { if (ctrl.signal.aborted || erro.name === "TypeError" || erro.name === "AbortError") throw erro; /* senão: resposta vazia */ }
+    }, { sinal: ciclo && ciclo.ctrl.signal, inatividadeMs: INATIVIDADE_MS, totalMs: LIMITE_TOTAL_MS }));
+    if (metodo === "GET" && resp.ok && !completo) throw new Error("resposta incompleta");   // leitura sempre traz JSON: não é uma página vazia
   } catch (erro) {
     if (ciclo && ciclo.cancelado) throw erroInterrompido(ciclo.cancelado);
     const e = new Error("rede"); e.rede = true; throw e;
-  } finally { clearTimeout(limite); if (sinalCiclo) sinalCiclo.removeEventListener("abort", aoCancelar); }
+  }
   if ((dono && usuarioAtual() !== dono) || (ciclo && ciclo.cancelado)) throw erroInterrompido((ciclo && ciclo.cancelado) || "sessao_mudou");   // resposta atrasada: descartada
   if (resp.status === 401 && repetir) {
     // Se outra chamada já renovou a sessão enquanto esta resposta chegava,
     // basta repetir com o token novo; caso contrário, compartilha o refresh.
     const tokenJaRenovado = Boolean(sessao && sessao.access_token !== token);
-    const renovou = tokenJaRenovado || await renovarSessao();
+    const renovou = tokenJaRenovado || await renovarSessao(ciclo && ciclo.ctrl.signal);
     if ((dono && usuarioAtual() !== dono) || (ciclo && ciclo.cancelado))
       throw erroInterrompido((ciclo && ciclo.cancelado) || "sessao_mudou");
     if (renovou) return restFetch(caminho, { metodo, corpo, prefer, usuario, foraDoCiclo }, false);
@@ -354,11 +352,14 @@ function aplicarLinhas(t, linhas, E) {
 // Paginação por (updated_at, id): ordem total e determinística. Com mais de LIMITE_PAGINA registros no mesmo
 // updated_at a próxima página começa DEPOIS do último (updated_at, id) recebido, sem repetir nem pular nada.
 // O cursor gravado (ultimoPull) só avança quando a tabela inteira foi lida e aplicada; falha = nada avança.
+// As páginas já aplicadas não são baixadas de novo: a tentativa seguinte continua da última (ver paginasAplicadas).
 async function receberTabela(t, E) {
   const ultimo = E.ultimoPull[t.nome] || "1970-01-01T00:00:00.000Z";
   // Recua alguns segundos: transações que terminaram depois não ficam para trás. Reaplicar é seguro (idempotente).
   const inicio = new Date(Math.max(0, tsParaMs(ultimo) - JANELA_SEGURANCA_MS)).toISOString();
-  let ultima = null, mudou = false, maior = ultimo;
+  const cursores = E.ultimoPull, parciais = paginasAplicadas.get(cursores) || {};
+  paginasAplicadas.set(cursores, parciais);
+  let { ultima, mudou, maior } = parciais[t.nome] || { ultima: null, mudou: false, maior: ultimo };
   for (;;) {
     checar();
     const filtro = ultima
@@ -374,8 +375,10 @@ async function receberTabela(t, E) {
     if (ultima) { const c = compararTs(fim.updated_at, ultima.updated_at); if (c < 0 || (c === 0 && !(fim.id > ultima.id))) throw new Error("paginação não avançou em " + t.nome); }
     ultima = { updated_at: fim.updated_at, id: fim.id };
     if (compararTs(fim.updated_at, maior) > 0) maior = fim.updated_at;
+    parciais[t.nome] = { ultima, mudou, maior };
     if (linhas.length < LIMITE_PAGINA) break;
   }
+  delete parciais[t.nome];
   E.ultimoPull[t.nome] = maior;
   return mudou;
 }
