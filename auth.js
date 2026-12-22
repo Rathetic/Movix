@@ -11,8 +11,10 @@
 const SESSAO_CHAVE = "movix:sessao";   // não é incluída nos backups
 const MARGEM_RENOVACAO = 60;           // renova o token 60 s antes de vencer
 const TEMPO_LIMITE_MS = 15000;         // requisição de autenticação inteira, inclusive o corpo (respostas de poucos KB)
-const RENOVAR_DE_NOVO_MS = 30000;      // espera após falha temporária da renovação
-const MAX_RESPOSTAS_INVALIDAS = 5;     // renovações seguidas com resposta inválida antes de parar de insistir sozinho
+// Espera após cada falha temporária seguida da renovação. Enquanto ela dura, nenhum pedido chega ao servidor. Esgotada a lista,
+// o app para de insistir sozinho; sync, retomada, reconexão e quem precisar do token ainda renovam, a no máximo 1 vez por 60 s.
+const ESPERAS_RENOVACAO_MS = [2000, 5000, 15000, 30000, 60000];
+const RETRY_AFTER_MAX_MS = 3600000;    // um Retry-After exagerado não bloqueia a renovação por mais de 1 h
 const SENHA_MIN = 8;
 
 let sessao = null;          // { access_token, refresh_token, expires_at, user: { id, email, nome } }
@@ -21,7 +23,8 @@ let tokenRecuperacao = null; // { tokens, user } enquanto o usuário define a no
 let timerRenovacao = null;
 let versaoSessao = 0; // invalida respostas de renovação pertencentes a sessões anteriores
 let renovacaoPendente = null; // uma única renovação por identidade de sessão
-let respostasInvalidas = 0;
+let falhasRenovacao = 0;       // falhas temporárias seguidas (posição em ESPERAS_RENOVACAO_MS)
+let esperaRenovacao = "";      // "" = pode renovar; "rede" ou "servidor" = aguardando após uma falha
 let conectado = true;
 
 const agoraSeg = () => Math.floor(Date.now() / 1000);
@@ -104,6 +107,13 @@ async function buscarJson(url, opcoes, { sinal, totalMs, inatividadeMs = totalMs
   }
 }
 
+// Retry-After em segundos inteiros ou data HTTP; ausente, inválido ou no passado = 0. (O navegador só o mostra se o servidor o expuser no CORS.)
+function lerRetryAfter(resp) {
+  const valor = ((resp.headers && resp.headers.get("Retry-After")) || "").trim();
+  const ms = /^\d+$/.test(valor) ? Number(valor) * 1000 : /^[A-Za-z]{3}, .+ GMT$/.test(valor) ? Date.parse(valor) - Date.now() : 0;
+  return ms > 0 ? Math.min(ms, RETRY_AFTER_MAX_MS) : 0;
+}
+
 async function authFetch(caminho, { metodo = "POST", corpo, token, sinal } = {}) {
   const cfg = lerConfiguracao();
   if (!cfg.ok) { const e = new Error("sem configuração"); e.semConfig = true; throw e; }
@@ -121,6 +131,7 @@ async function authFetch(caminho, { metodo = "POST", corpo, token, sinal } = {})
     const e = new Error((dados && (dados.msg || dados.error_description || dados.message)) || "erro");
     e.status = resp.status;
     e.codigo = dados ? (dados.error_code || dados.error || "") : "";
+    e.retryAfterMs = lerRetryAfter(resp);
     throw e;
   }
   return dados;
@@ -162,14 +173,15 @@ function avisarMudancaDeSessao() {
 }
 
 // A sessão que pediu a renovação deixou de valer: interrompe a requisição em vez de só ignorar a resposta.
+// A espera após falhas também era dela.
 function cancelarRenovacao() {
   if (renovacaoPendente) renovacaoPendente.ctrl.abort();
+  falhasRenovacao = 0; esperaRenovacao = "";
 }
 
 function guardarSessao(tokens, user) {
   versaoSessao++;
   cancelarRenovacao();
-  respostasInvalidas = 0;
   sessao = {
     access_token: tokens.access_token,
     refresh_token: tokens.refresh_token,
@@ -195,7 +207,6 @@ function carregarSessao() {
 function encerrarSessaoLocal() {
   versaoSessao++; // qualquer refresh pendente passa a ser obsoleto e não poderá reabrir a sessão
   cancelarRenovacao();
-  respostasInvalidas = 0;
   sessao = null;
   clearTimeout(timerRenovacao);
   try { localStorage.removeItem(SESSAO_CHAVE); } catch (erro) { /* ignora */ }
@@ -209,6 +220,22 @@ function agendarRenovacao() {
   timerRenovacao = setTimeout(renovarSessao, Math.min(espera, 2147000000));
 }
 
+// Falha temporária: bloqueia novas renovações durante a espera (a maior entre a progressiva e o Retry-After).
+function aguardarParaRenovar(e) {
+  const n = Math.min(falhasRenovacao++, ESPERAS_RENOVACAO_MS.length), insistir = n < ESPERAS_RENOVACAO_MS.length;
+  esperaRenovacao = e.rede ? "rede" : "servidor";
+  clearTimeout(timerRenovacao);
+  timerRenovacao = setTimeout(() => { esperaRenovacao = ""; if (insistir) renovarSessao(); },
+    Math.max(ESPERAS_RENOVACAO_MS[insistir ? n : n - 1], e.retryAfterMs || 0));
+}
+
+// Internet de volta ou app retomado: a espera por queda de rede perde o sentido; a pedida pelo servidor (429, 5xx...) continua.
+function retomarRenovacao() {
+  if (esperaRenovacao !== "rede") return;
+  clearTimeout(timerRenovacao);
+  falhasRenovacao = 0; esperaRenovacao = "";
+}
+
 const tokensValidos = (d) => Boolean(d && typeof d.access_token === "string" && d.access_token && typeof d.refresh_token === "string" && d.refresh_token);
 
 // Chamadas concorrentes da mesma sessão compartilham a mesma operação de refresh.
@@ -216,7 +243,10 @@ const tokensValidos = (d) => Boolean(d && typeof d.access_token === "string" && 
 function renovarSessao(sinal) {
   if (!sessao || (sinal && sinal.aborted)) return Promise.resolve(false);
   let pendente = renovacaoPendente;
-  if (!pendente || pendente.sessao !== sessao || pendente.versao !== versaoSessao || pendente.ctrl.signal.aborted) pendente = iniciarRenovacao();
+  if (!pendente || pendente.sessao !== sessao || pendente.versao !== versaoSessao || pendente.ctrl.signal.aborted) {
+    if (esperaRenovacao) return Promise.resolve(false);   // falhou há pouco: sem rajada
+    pendente = iniciarRenovacao();
+  }
   pendente.interessados++;
   if (!sinal) return pendente.promessa;
   return new Promise((resolver, rejeitar) => {
@@ -241,9 +271,7 @@ function iniciarRenovacao() {
       if (pendente.ctrl.signal.aborted) { agendarRenovacao(); return false; }   // o ciclo desistiu, a sessão continua: não é falha
       if (e.rede || e.respostaInvalida || e.status >= 500 || [408, 425, 429].includes(e.status)) {   // temporária: mantém a sessão e tenta de novo
         conectado = false;
-        clearTimeout(timerRenovacao);
-        // Resposta inválida que se repete não é queda de internet: para de insistir; sync, retomada e reconexão ainda renovam.
-        if (!e.respostaInvalida || ++respostasInvalidas < MAX_RESPOSTAS_INVALIDAS) timerRenovacao = setTimeout(renovarSessao, RENOVAR_DE_NOVO_MS);
+        aguardarParaRenovar(e);
       } else {                                  // token recusado: sessão não vale mais
         encerrarSessaoLocal();
         toast("Sua sessão expirou. Entre novamente.", true);
@@ -426,8 +454,8 @@ async function iniciarAuth() {
   $("btnEsqueci").addEventListener("click", aoEsqueciSenha);
   $("btnSair").addEventListener("click", aoSair);
   $("formNovaSenha").addEventListener("submit", aoDefinirNovaSenha);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && sessao && sessao.expires_at - agoraSeg() < MARGEM_RENOVACAO) renovarSessao(); });
-  window.addEventListener("online", () => { if (sessao) renovarSessao(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) return; retomarRenovacao(); if (sessao && sessao.expires_at - agoraSeg() < MARGEM_RENOVACAO) renovarSessao(); });
+  window.addEventListener("online", () => { retomarRenovacao(); if (sessao) renovarSessao(); });
 
   definirModoAuth("entrar");
   renderizarConta();

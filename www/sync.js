@@ -172,6 +172,8 @@ async function restFetch(caminho, { metodo = "GET", corpo, prefer, usuario, fora
     if ((dono && usuarioAtual() !== dono) || (ciclo && ciclo.cancelado))
       throw erroInterrompido((ciclo && ciclo.cancelado) || "sessao_mudou");
     if (renovou) return restFetch(caminho, { metodo, corpo, prefer, usuario, foraDoCiclo }, false);
+    // A sessão continua guardada (recusa definitiva a teria encerrado, acima): a renovação falhou por ora. Não é pedido de login.
+    const e = new Error("Sessão não renovada."); e.status = 401; e.semSessao = true; throw e;
   }
   if (!resp.ok) {
     const e = new Error((dados && (dados.message || dados.hint)) || "erro " + resp.status);
@@ -441,7 +443,7 @@ function removerVeiculoPadraoVazio() {
 /* ---------- 6. Orquestração ---------- */
 function traduzirErroSync(e) {
   if (e.rede) return "";
-  if (e.semSessao) return "Sessão indisponível. Entre novamente.";
+  if (e.semSessao) return usuarioAtual() ? "Não foi possível renovar a sessão agora. O app tenta de novo sozinho." : "Sessão indisponível. Entre novamente.";
   if (e.status === 401) return "O servidor não reconheceu a sessão. Entre novamente.";
   if (e.status === 403) return "O servidor negou o acesso (RLS). Confira se o SQL da etapa 3.1 foi executado inteiro.";
   if (e.status === 404) return "Tabela não encontrada no Supabase. Execute o SQL da etapa 3.1.";
@@ -455,7 +457,7 @@ function backupAutoriza() {
   catch (erro) { return false; }
 }
 
-// Só vale repetir o que pode se resolver sozinho. semSessao com sessão ainda guardada = a renovação do token falhou por rede.
+// Só vale repetir o que pode se resolver sozinho. semSessao com sessão ainda guardada = a renovação do token teve uma falha temporária.
 const erroTemporario = (e) => Boolean(e.rede) || [408, 425, 429].includes(e.status) || e.status >= 500 || Boolean(e.semSessao && usuarioAtual());
 
 // Usa o MESMO timer do agendar(): no máximo uma tentativa futura. Devolve false quando não agendou.
