@@ -29,7 +29,7 @@ test("backup JSON: importação restaura remuneração quando o aparelho ainda n
 test("dashboard: totais acumulados (histórico completo), arredondamento e lucro", async () => {
   const app = novo({ "motograna:movimentacoes": [ganho("a", 0.1, "2025-01-01"), ganho("b", 0.2, "2026-11-01"), desp("c", 0.05, "2026-11-02")] });
   try {
-    assert.deepEqual(app.json("calcularTotais()"), { ganhos: 0.3, despesas: 0.05, lucro: 0.25 });
+    assert.deepEqual(app.json("calcularTotais()"), { ganhos: 0.3, despesas: 0.05, lucro: 0.25, pessoais: 0, saldo: 0.25 });
     assert.equal(app.json("calcularTotais('2026-11-01','2026-11-30').ganhos"), 0.2);
     assert.match(texto(app, "totalLucro"), /0,25/); assert.match(app.w.document.getElementById("totalLucro").previousElementSibling.textContent, /total/i);
   } finally { app.fechar(); }

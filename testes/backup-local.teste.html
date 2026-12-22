@@ -231,9 +231,22 @@ async function preparaRestauracao(iso, hook, mutar) {
 T("T8 Restaurar snapshot válido: dados recuperados, hashes iguais, chaves fora do plano e movix:sync intactas", async (iso) => {
   localStorage.setItem(SYNC(iso), JSON.stringify({ ativo: false, usuario: null, x: 1 })); const { f, id, m } = await preparaRestauracao(iso, null, () => { localStorage.setItem(K(iso, "turnoAtual"), JSON.stringify({ inicio: 5, pausas: [] })); });
   const r = await m.api.restaurar(id, {}); ok(r.ok, "restaurou: " + JSON.stringify(r)); const d = lsDados(iso);
+  f.veiculos = JSON.stringify(JSON.parse(f.veiculos).map((v) => Object.assign(v, { kmAtual: 0 })));   // hodômetro ausente vira 0 na restauração (ver T8b)
   for (const k of Object.keys(f)) eq(await sha(d[K(iso, k)] || ""), await sha(f[k]), "hash de " + k);
   eq(d[K(iso, "turnoAtual")], JSON.stringify({ inicio: 5, pausas: [] }), "turnoAtual atual NÃO foi tocado"); eq(localStorage.getItem(SYNC(iso)), JSON.stringify({ ativo: false, usuario: null, x: 1 }), "movix:sync intacto");
   eq(localStorage.getItem(RECUP(iso)), null, "marcador limpo"); const snaps = await m.api.listar(); ok(snaps.some((s) => s.origem === "pre_restauracao"), "snapshot de segurança existe"); ok(snaps.some((s) => s.id === id), "o snapshot de origem NÃO foi apagado pela retenção");
+});
+T("T8b Hodômetro na restauração: o km nunca diminui, veículo só do estado atual é mantido e o padrão nunca usado não volta", async (iso) => {
+  const V = (id, km, apelido) => ({ id, apelido, kmAtual: km }), por = (l) => Object.fromEntries(l.map((v) => [v.id, v.kmAtual]));
+  fixture(iso, { veiculos: JSON.stringify([V("atualMaior", 1000, "A"), V("snapMaior", 5000, "B"), V("abast", 100, "C"), V("manut", 100, "D")]),
+    combustivel: JSON.stringify([{ id: "c0", veiculoId: "abast", kmFinal: 300 }]), manutencoes: JSON.stringify([{ id: "u0", veiculoId: "manut", km: 900 }]) });
+  let m = await novo(iso); const a = await m.api.garantir({ origem: "manual" }); await m.fechar(); await dormir(120);
+  localStorage.setItem(K(iso, "veiculos"), JSON.stringify([V("atualMaior", 1500, "A"), V("snapMaior", 4000, "B"), V("abast", 100, "C"), V("manut", 100, "D"), V("soAtual", 70, "E"), V("padrao", 0, "Minha moto")]));
+  localStorage.setItem(K(iso, "combustivel"), JSON.stringify([{ id: "c1", veiculoId: "abast", kmFinal: 800 }])); localStorage.setItem(K(iso, "manutencoes"), "[]");
+  m = await novo(iso); const r = await m.api.restaurar(a.id, {}); ok(r.ok, "restaurou: " + JSON.stringify(r));
+  const d = lsDados(iso), km = por(JSON.parse(d[K(iso, "veiculos")]));
+  eq(JSON.stringify(km), JSON.stringify({ atualMaior: 1500, snapMaior: 5000, abast: 800, manut: 900, soAtual: 70 }), "maior km conhecido por veículo");
+  eq(d[K(iso, "combustivel")], JSON.stringify([{ id: "c0", veiculoId: "abast", kmFinal: 300 }]), "abastecimentos voltaram ao snapshot");
 });
 T("T9 Falha no snapshot pré-restauração: restauração bloqueada e dados atuais inalterados", async (iso) => {
   const { id, m } = await preparaRestauracao(iso, { falharGravacao: true }); const antes = JSON.stringify(lsDados(iso));

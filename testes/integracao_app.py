@@ -58,9 +58,9 @@ def novo_contexto(p, sessao=False, sync=False, hook=None, sem_locks=False, sem_m
             reqs["todos"].append((route.request.method, u.split("supabase.co")[1][:80], agora_ms()))
             if "/auth/v1/token" in u:     # renovação de sessão (o auth.js a dispara em 'online'/'visibilitychange')
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"access_token": "tk2", "refresh_token": "rt2", "expires_in": 7200, "expires_at": int(time.time()) + 7200, "user": {"id": "u1", "email": "a@b.c"}}))
-            if "/rest/v1" in u:
+            if "/rest/v1" in u and "/rest/v1/rpc/" not in u:     # rpc/* = consultas de plano e conta (planos.js), não é sincronização
                 reqs["rest"].append((route.request.method, u.split("supabase.co")[1][:70], agora_ms()))
-                if route.request.method == "GET" and "/rest/v1/veiculos?select" in u: reqs["ciclos"].append(agora_ms())   # 1º GET de cada ciclo de recebimento
+                if route.request.method == "GET" and "/rest/v1/veiculos?select=*" in u: reqs["ciclos"].append(agora_ms())   # 1º GET de cada ciclo de recebimento
             return route.fulfill(status=200, content_type="application/json", body="[]", headers={"content-range": "0-0/0"})
         return route.abort()
     ctx.route("**/*", rota)

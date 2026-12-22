@@ -479,6 +479,7 @@ function checar() {
 async function sincronizar() {
   if (!podeSincronizar()) return;
   if (!backupAutoriza()) { aguardarBackup(); renderizarSync(); return; }   // nunca contorna a proteção (eventos, timers, botão, auth)
+  clearTimeout(timerBackup); timerBackup = null; tentativasBackup = 0;   // autorizada: a reconsulta pendente não é mais necessária
   if (sincronizando) { refazer = true; return; }
   if (!navigator.onLine) { resultadoSync.offline = true; renderizarSync(); return; }
   const E = estadoSync, ciclo = { estado: E, usuario: usuarioAtual(), ctrl: new AbortController(), cancelado: "" };
