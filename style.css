@@ -1462,7 +1462,7 @@ html[data-atividade="corrida"] .so-entrega { display: none; }
 .jor-ativar-gps { margin: 0 auto var(--sp-3); }
 /* Indicadores de rentabilidade (etapa 8, Premium) */
 .selo-premium { margin-left: var(--sp-2); padding: 2px 8px; border-radius: 999px; font-size: .7rem; font-weight: 700; letter-spacing: .02em;
-  background: var(--violeta); color: #fff; vertical-align: middle; }
+  background: #6d28d9; color: #fff; vertical-align: middle; }   /* contraste 7:1; o violeta padrão dava 4,2:1 */
 .ind-lista { margin: var(--sp-2) 0 var(--sp-3); padding-left: var(--sp-4); display: grid; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--texto-suave); }
 .ind-melhores { margin: var(--sp-2) 0 0; padding: 0; list-style: none; display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
 .ind-melhores li { display: flex; justify-content: space-between; gap: var(--sp-2); }
@@ -1476,3 +1476,31 @@ html[data-atividade="corrida"] .so-entrega { display: none; }
 .acoes-idade button { flex: 1 1 180px; }
 .bloco-idade a { display: inline-flex; align-items: center; min-height: var(--alvo-toque); color: var(--violeta-claro, #A77AFF); }
 .bloco-idade [hidden] { display: none; }
+
+/* Editar registros */
+.btn-editar {
+  background: transparent; color: var(--violeta-claro); border: 1px solid var(--borda);
+  border-radius: var(--r-sm); padding: var(--sp-2) 10px; cursor: pointer; font-size: var(--fs-sm); transition: border-color var(--t-normal);
+}
+.btn-editar:hover { border-color: var(--violeta); }
+.item.tem-editar .btn-editar { min-height: 40px; padding-inline: var(--sp-4); }
+#listaHistorico .item.tem-editar .btn-editar, #listaCombustivel .item.tem-editar .btn-editar, .gar .historico .item.tem-editar .btn-editar { grid-column: 2; grid-row: 2; justify-self: end; }
+#listaHistorico .item.tem-editar .btn-excluir, #listaCombustivel .item.tem-editar .btn-excluir, .gar .historico .item.tem-editar .btn-excluir { grid-column: 3; grid-row: 2; }
+#listaTurnos .item .btn-editar { flex: 1 1 calc(50% - 6px); }
+@media (min-width: 701px) {
+  #listaHistorico .item.tem-editar, #listaCombustivel .item.tem-editar, .gar .historico .item.tem-editar { grid-template-columns: 36px minmax(0, 1fr) auto auto auto; }
+  #listaHistorico .item.tem-editar .btn-editar, #listaCombustivel .item.tem-editar .btn-editar, .gar .historico .item.tem-editar .btn-editar { grid-column: 4; grid-row: 1; }
+  #listaHistorico .item.tem-editar .btn-excluir, #listaCombustivel .item.tem-editar .btn-excluir, .gar .historico .item.tem-editar .btn-excluir { grid-column: 5; grid-row: 1; }
+  #listaTurnos .item .btn-editar { flex: 0 0 auto; }
+}
+.mais-historico { display: grid; gap: var(--sp-2); justify-items: center; margin-top: var(--sp-3); text-align: center; }
+.mais-historico[hidden] { display: none; }
+
+/* Registros que sumiram e cópias automáticas */
+.lista-sumidos { display: grid; gap: var(--sp-2); margin: var(--sp-3) 0; padding: 0; list-style: none; }
+.lista-sumidos .check { min-height: var(--alvo-toque); overflow-wrap: anywhere; }
+.copias-automaticas { margin-top: var(--sp-4); }
+.copias-automaticas summary { display: list-item; min-height: var(--alvo-toque); padding: var(--sp-2) 0; cursor: pointer; color: var(--violeta-claro); }
+.bloco-recuperacao { margin-top: var(--sp-4); padding: var(--sp-4); border: 1px solid var(--amarelo); border-radius: var(--raio); }
+.bloco-recuperacao[hidden] { display: none; }
+.bloco-recuperacao button { width: 100%; margin-top: var(--sp-2); }

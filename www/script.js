@@ -198,6 +198,7 @@ function gravarEstados(nome, E) {
   localStorage.setItem(chaveDaLista(nome), texto);
   if (localStorage.getItem(chaveDaLista(nome)) !== texto) throw new Error("não gravou");
   textosLidos[nome] = texto;
+  MovixRegistro.marcarLista(nome, texto);
 }
 // Passa o estado para a memória, mantendo os objetos que não mudaram. Devolve true se algo mudou na lista.
 function mostrarEstados(nome, E) {
@@ -508,7 +509,7 @@ function validarFormulario() {
   if (descricao === "") return "Informe uma descrição.";
   if (tipoSelecionado() === "despesa" && CATEGORIAS_VEICULO.includes(campoCategoria.value)) return "Despesas do veículo são registradas na Garagem.";
   if (!CATEGORIAS[tipoSelecionado()].includes(campoCategoria.value)) return "Escolha uma categoria.";
-  if (!isFinite(valor) || valor <= 0) return "Informe um valor maior que zero.";
+  if (!isFinite(valor) || !(arred(valor) > 0)) return "Informe um valor maior que zero.";
   if (campoData.value === "" || isNaN(new Date(campoData.value + "T00:00:00"))) return "Informe uma data válida.";
   return "";
 }
@@ -558,9 +559,20 @@ function atualizarKmInicialAbastecimento() {
   }
 }
 
+// Abastecimento do veículo com o menor KM acima de km (exceto o registro "menos")
+const proximoAbastecimento = (vid, km, menos) => extras.combustivel.filter((c) => c.veiculoId === vid && c.id !== menos && c.kmFinal > km).sort((a, b) => a.kmFinal - b.kmFinal)[0] || null;
+// Um abastecimento entrou ou mudou no meio: o trecho seguinte passa a começar nele. Litros e valor pago não mudam
+function mudarInicioDoTrecho(c, km) {
+  const medida = medidaCombustivel(c);
+  c.kmInicial = km;
+  if (c.distancia !== undefined) c.distancia = arred(c.kmFinal - km);
+  if (medida) c.consumo = arred((c.kmFinal - km) / medida.litros);
+}
 function obterKmInicialAbastecimento(kmFinal) {
   const anteriores = extras.combustivel.filter((c) => c.veiculoId === veiculoAtivo && c.kmFinal < kmFinal);
-  if (anteriores.length) return Math.max(...anteriores.map((c) => c.kmFinal));
+  const seguinte = proximoAbastecimento(veiculoAtivo, kmFinal), base = seguinte && seguinte.kmInicial < kmFinal ? seguinte.kmInicial : null;   // esquecido: cai dentro do trecho seguinte
+  if (anteriores.length) return Math.max(...anteriores.map((c) => c.kmFinal), base === null ? 0 : base);
+  if (base !== null) return base;
   const kmVeiculo = extras.veiculos.find((v) => v.id === veiculoAtivo)?.kmAtual || 0;
   if (kmVeiculo > 0 && kmVeiculo < kmFinal) return kmVeiculo;
   const informado = Number($("kmInicialCombDespesa")?.value);
@@ -618,8 +630,19 @@ function renderizarRelatorio() {
   });
 }
 
-// Desenha a lista de movimentações (mais recentes primeiro)
+// Desenha a lista de movimentações (mais recentes primeiro), em partes: o app abre rápido mesmo com milhares de registros
+const HISTORICO_PARTE = 50;
+let historicoVisivel = HISTORICO_PARTE;
+function mostrarMaisHistorico() {
+  const antes = historicoVisivel;
+  historicoVisivel += HISTORICO_PARTE;
+  renderizarHistorico();
+  const primeiro = listaHistorico.children[antes] && listaHistorico.children[antes].querySelector("button");
+  if (primeiro) primeiro.focus();                      // quem usa teclado ou leitor de tela continua de onde estava
+}
 function renderizarHistorico() {
+  $("maisHistorico").hidden = movimentacoes.length <= historicoVisivel;
+  $("contagemHistorico").textContent = "Mostrando " + Math.min(historicoVisivel, movimentacoes.length) + " de " + movimentacoes.length + " movimentações.";
   listaHistorico.innerHTML = "";
 
   if (movimentacoes.length === 0) {
@@ -634,7 +657,7 @@ function renderizarHistorico() {
     return b.data.localeCompare(a.data) || b.id.localeCompare(a.id);
   });
 
-  ordenadas.forEach(function (m) {
+  ordenadas.slice(0, historicoVisivel).forEach(function (m) {
     const item = document.createElement("li");
     item.className = "item " + m.tipo;
 
@@ -658,6 +681,14 @@ function renderizarHistorico() {
     botao.dataset.id = m.id;
 
     item.append(info, valor, botao);
+    if (!m.origem || m.origem.tipo !== "estimativa") {
+      const editar = el("button", "btn-editar", "Editar");
+      editar.type = "button";
+      editar.setAttribute("aria-label", "Editar " + m.descricao);
+      editar.addEventListener("click", () => editarMovimentacao(m.id));
+      item.classList.add("tem-editar");
+      item.insertBefore(editar, botao);
+    }
     listaHistorico.appendChild(item);
   });
 }
@@ -1167,11 +1198,19 @@ function linhaInfo(rotulo, texto, classe) {
 }
 
 // Item de lista no mesmo estilo do histórico principal
-function criarItem(classe, titulo, detalhe, direita, aoExcluir, perguntaExcluir = "Excluir este registro?") {
+function criarItem(classe, titulo, detalhe, direita, aoExcluir, perguntaExcluir = "Excluir este registro?", aoEditar) {
   const li = el("li", "item " + classe);
   const info = el("div", "info");
   info.append(el("strong", "", titulo), el("small", "", detalhe));
   li.append(info, el("span", "valor", direita));
+  if (aoEditar) {
+    const b = el("button", "btn-editar", "Editar");
+    b.type = "button";
+    b.setAttribute("aria-label", "Editar " + titulo);
+    b.addEventListener("click", aoEditar);
+    li.classList.add("tem-editar");
+    li.append(b);
+  }
   if (aoExcluir) {
     const b = el("button", "btn-excluir", "Excluir");
     b.type = "button";
@@ -1288,7 +1327,11 @@ function validarAbastecimento(valor, data) {
   if (!veiculoAtivo) return "Cadastre ou selecione um veículo na Garagem antes de registrar o abastecimento.";
   if ($("kmCombDespesa").value.trim() === "" || !Number.isFinite(km) || km <= 0) return "Informe o KM atual do veículo.";
   if (!Number.isFinite(litros) || litros <= 0) return "Informe a quantidade de litros abastecidos.";
-  if ($("kmInicialCombDespesa").value.trim() !== "") {
+  if (extras.combustivel.some((c) => c.veiculoId === veiculoAtivo && c.kmFinal === km)) return "Já existe um abastecimento com este KM neste veículo.";
+  const campoInicial = $("kmInicialCombDespesa");
+  if (campoInicial.readOnly && Number(campoInicial.value) >= km) {     // esquecido, de antes do último KM: a referência preenchida pelo app não serve
+    if (obterKmInicialAbastecimento(km) === null) { campoInicial.value = ""; campoInicial.readOnly = false; campoInicial.closest("div").hidden = false; }
+  } else if (campoInicial.value.trim() !== "") {
     const inicial = Number($("kmInicialCombDespesa").value);
     if (!Number.isFinite(inicial) || inicial < 0) return "O KM inicial não pode ser negativo.";
     if (inicial >= km) return "O KM inicial deve ser menor que o KM atual.";
@@ -1306,12 +1349,16 @@ async function aoRegistrarAbastecimento(ev) {
   if (erro) return aviso("mensagemAbastecimento", erro, true);
   const id = gerarId(), kmFinal = Number($("kmCombDespesa").value), kmInicial = obterKmInicialAbastecimento(kmFinal);
   const litros = Number($("litrosCombDespesa").value), distancia = arred(kmFinal - kmInicial);
+  const seguinte = proximoAbastecimento(veiculoAtivo, kmFinal), noMeio = seguinte && seguinte.kmInicial < kmFinal;
+  if (kmFinal < kmAtual() && !confirm(formatarNumero(kmFinal) + " km é menor que o último KM deste veículo (" + formatarNumero(kmAtual()) + " km). É um abastecimento que você esqueceu de registrar?"
+    + (noMeio ? " O trecho do abastecimento seguinte, de " + formatarData(seguinte.data) + ", passa a começar em " + formatarNumero(kmFinal) + " km." : ""))) return;
   const abastecimento = { id, data, veiculoId: veiculoAtivo, kmInicial, kmFinal, consumo: arred(distancia / litros), preco: arred(valor / litros),
     distancia, litros: arred(litros), custo: valor };
   const lancadas = extras.estimativas.map((e) => mesmoCombustivel(e, abastecimento) && movimentacaoDaOrigem("estimativa", e.id)).filter(Boolean);
   if (lancadas.length && !confirm("Você já lançou " + formatarMoeda(arred(lancadas.reduce((s, m) => s + m.valor, 0))) + " de combustível ESTIMADO deste veículo no mesmo dia ou trecho. "
     + "Registrar também este abastecimento de " + formatarMoeda(valor) + " pode contar o mesmo combustível duas vezes. Se for o mesmo, cancele e exclua antes a estimativa em Cálculos de trajeto. Registrar mesmo assim?")) return;
   const falha = await gravarOuDesfazer(() => {
+    if (noMeio) mudarInicioDoTrecho(seguinte, kmFinal);
     extras.combustivel.push(abastecimento);
     salvarExtras("combustivel");
     lancarDespesa("Combustível • " + formatarNumero(litros) + " L • " + nomeVeiculo(), "Combustível", valor, data, { tipo: "combustivel", id });
@@ -1326,7 +1373,7 @@ async function aoRegistrarDespesaVeiculo(ev) {
   ev.preventDefault();
   const categoria = $("despVeicCategoria").value, valor = parseFloat($("despVeicValor").value), data = $("despVeicData").value;
   if (!CATEGORIAS_OUTRAS_VEICULO.includes(categoria)) return aviso("mensagemDespesaVeiculo", "Escolha a categoria.", true);
-  if (!Number.isFinite(valor) || valor <= 0) return aviso("mensagemDespesaVeiculo", "Informe um valor maior que zero.", true);
+  if (!Number.isFinite(valor) || !(arred(valor) > 0)) return aviso("mensagemDespesaVeiculo", "Informe um valor maior que zero.", true);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return aviso("mensagemDespesaVeiculo", "Informe a data.", true);
   const descricao = $("despVeicDescricao").value.trim() || categoria + (extras.veiculos.length ? " • " + nomeVeiculo() : "");
   const erro = await gravarOuDesfazer(() => lancarDespesa(descricao, categoria, valor, data));
@@ -1346,7 +1393,7 @@ function renderizarDespesasVeiculo() {
     if (erro) return toast(erro, true);
     atualizarTela();
     toast("Despesa excluída.");
-  }, "Excluir esta despesa? Ela sai também do Financeiro.")));
+  }, "Excluir esta despesa? Ela sai também do Financeiro.", () => editarMovimentacao(m.id))));
 }
 
 function renderizarListaCombustivel() {
@@ -1366,7 +1413,7 @@ function renderizarListaCombustivel() {
       (litros !== null ? formatarNumero(litros) + " L a " : "") + formatarMoeda(c.preco) + "/L • " + formatarNumero(c.consumo) + " km/L",
       formatarMoeda(c.custo),
       () => removerExtra("combustivel", c.id),
-      perguntaExcluirComDespesa("este abastecimento", "combustivel", c.id)
+      perguntaExcluirComDespesa("este abastecimento", "combustivel", c.id), () => editarRegistro("combustivel", c.id)
     ));
   });
 }
@@ -1485,7 +1532,7 @@ function renderizarManutencao() {
   if (!doVeiculo.length) return listaVazia(hist, "Nenhuma manutenção deste veículo ainda.");
   maisRecentes(doVeiculo).forEach((m) => hist.append(criarItem(
     "neutro", m.descricao, formatarData(m.data) + " • " + formatarNumero(m.km) + " km", formatarMoeda(m.valor),
-    () => removerExtra("manutencoes", m.id), perguntaExcluirComDespesa("esta manutenção", "manutencao", m.id)
+    () => removerExtra("manutencoes", m.id), perguntaExcluirComDespesa("esta manutenção", "manutencao", m.id), () => editarRegistro("manutencoes", m.id)
   )));
 }
 
@@ -1714,7 +1761,7 @@ function renderizarTurnos() {
       (moduloAtivo("garagem") ? (veiculoIdValido(x.veiculoId) ? nomeDoVeiculo(x.veiculoId) : "Sem veículo associado") + " • " : "") + formatarMoeda(arred(x.ganhos / (x.minutos / 60))) + "/h • " + x.entregas + " " + rotuloQuantidade(x.entregas, atividadeDoTurno(x.id)) + (x.entregas > 0 ? " • " + formatarMoeda(arred(x.ganhos / x.entregas)) + "/" + rotuloQuantidade(1, atividadeDoTurno(x.id)) : "") + (fonteDoTurno(x.id) ? " • " + fonteDoTurno(x.id).nome : "") + (lancado ? " • ganho lançado" : ""),
       formatarMoeda(x.ganhos),
       () => removerExtra("turnos", x.id),
-      lancado ? "Excluir este turno? O ganho de " + formatarMoeda(ganhoLancado.valor) + " lançado por ele no Financeiro também será excluído." : undefined
+      lancado ? "Excluir este turno? O ganho de " + formatarMoeda(ganhoLancado.valor) + " lançado por ele no Financeiro também será excluído." : undefined, () => editarRegistro("turnos", x.id)
     );
     if (!lancado && x.ganhos > 0) {   // permite lançar depois (turno finalizado sem lançar)
       const b = el("button", "btn-lancar", "Lançar ganho");
@@ -2621,7 +2668,7 @@ function renderizarServicos() {
   maisRecentes(extras.atendimentos).slice(0, 50).forEach((a) => {
     const detalhe = [formatarData(a.data), nomeDoCliente(a.clienteId), a.brinde ? "🎁 brinde" : "", a.recebido === false ? "a receber" : "", a.desconto > 0 ? "desconto de " + formatarMoeda(a.desconto) : "", a.servicoId ? "" : "avulso", a.observacao || ""].filter(Boolean).join(" • ");
     ul.append(criarItem("ganho com-acoes", a.nome, detalhe, formatarMoeda(a.valor), () => excluirAtendimento(a.id),
-      a.valor > 0 ? "Excluir este atendimento? O ganho de " + formatarMoeda(a.valor) + " lançado por ele no Financeiro também será excluído." : undefined));
+      a.valor > 0 ? "Excluir este atendimento? O ganho de " + formatarMoeda(a.valor) + " lançado por ele no Financeiro também será excluído." : undefined, () => editarRegistro("atendimentos", a.id)));
   });
 
   const cat = $("listaServicos");
@@ -3967,7 +4014,7 @@ async function aoRegistrarPagamentoFonte(ev) {
   ev.preventDefault();
   const fonte = fontePorId($("pagFonte").value), valor = valorCampo("pagValor"), data = $("pagData").value, observacao = $("pagObs").value.trim();
   if (!fonte || fonte.ativa === false) return aviso("mensagemPagamento", "Escolha a fonte que fez o pagamento.", true);
-  if (!(isFinite(valor) && valor > 0)) return aviso("mensagemPagamento", "Informe um valor maior que zero.", true);
+  if (!(isFinite(valor) && arred(valor) > 0)) return aviso("mensagemPagamento", "Informe um valor maior que zero.", true);
   if (!DATA_ISO.test(data)) return aviso("mensagemPagamento", "Informe a data do pagamento.", true);
   if (data < fonte.dataInicio) return aviso("mensagemPagamento", "A data é anterior ao início da fonte (" + formatarData(fonte.dataInicio) + "). Esse pagamento não entraria no saldo.", true);
   const v = arred(valor);
@@ -4399,6 +4446,7 @@ function iniciar() {
     radio.addEventListener("change", atualizarCategorias);
   });
   listaHistorico.addEventListener("click", aoClicarNoHistorico);
+  $("btnMaisHistorico").addEventListener("click", mostrarMaisHistorico);
 
   // Meta semanal e palavra de incentivo
   document.getElementById("btnSalvarMeta").addEventListener("click", aoSalvarMeta);

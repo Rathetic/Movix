@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=19">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script>
@@ -198,6 +198,13 @@
       <a id="linkIdadeBackup" href="#/backup" hidden>Exportar meus dados</a>
     </section>
 
+    <!-- REGISTROS QUE SUMIRAM (copias.js): uma versão antiga regravou a lista sem eles; a pessoa decide -->
+    <section data-pagina="inicio" id="blocoSumidos" class="painel" aria-labelledby="tituloSumidos" hidden>
+      <h2 id="tituloSumidos">Confira estes registros</h2>
+      <p id="textoSumidos" class="dica"></p>
+      <button type="button" id="btnVerSumidos" class="btn-principal">Ver e decidir</button>
+    </section>
+
     <!-- 1. DASHBOARD: totais gerais (histórico completo, sem filtro de período) -->
     <p data-pagina="inicio" id="alertaManutencao" class="alerta" hidden></p>
 
@@ -324,6 +331,10 @@
       <div class="jor-card fin-historico">
         <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Histórico</h3>
         <ul id="listaHistorico" class="historico"></ul>
+        <div id="maisHistorico" class="mais-historico" hidden>
+          <p id="contagemHistorico" class="dica" role="status"></p>
+          <button type="button" id="btnMaisHistorico" class="btn-secundario">Mostrar mais</button>
+        </div>
       </div>
     </section>
 
@@ -1019,8 +1030,13 @@
         </div>
         <form id="formAuth" novalidate>
           <div id="campoNomeAuth" hidden>
-            <label for="authNome">Nome (opcional)</label>
-            <input type="text" id="authNome" maxlength="80" autocomplete="name">
+            <label for="authNome">Nome</label>
+            <input type="text" id="authNome" maxlength="40" autocomplete="given-name">
+            <label for="authSobrenome">Sobrenome</label>
+            <input type="text" id="authSobrenome" maxlength="60" autocomplete="family-name">
+            <label for="authNascimento">Data de nascimento</label>
+            <input type="date" id="authNascimento" autocomplete="bday" aria-describedby="dicaNascimentoAuth">
+            <p id="dicaNascimentoAuth" class="dica">O Movix é para maiores de 18 anos. O app calcula a sua idade aqui mesmo. A data não é guardada nem enviada.</p>
           </div>
           <label for="authEmail">E-mail</label>
           <input type="email" id="authEmail" autocomplete="email" inputmode="email">
@@ -1029,9 +1045,6 @@
           <div id="campoConfirmarAuth" hidden>
             <label for="authConfirmar">Confirmar senha</label>
             <input type="password" id="authConfirmar" autocomplete="new-password">
-          </div>
-          <div id="campoIdadeAuth" hidden>
-            <label class="check"><input type="checkbox" id="authIdade"> Declaro que tenho 18 anos ou mais</label>
           </div>
           <p id="authDocumentos" class="dica auth-documentos" data-documento-texto hidden>Ao criar a conta, você concorda com os <a href="termos.html" data-documento="termos">Termos de Uso</a> e declara que leu a <a href="privacidade.html" data-documento="privacidade">Política de Privacidade</a>.</p>
           <p id="mensagemAuth" class="aviso" role="alert"></p>
@@ -1256,12 +1269,29 @@
     <section data-pagina="backup" class="painel" id="sec-backup">
       <h2><svg class="icone" aria-hidden="true"><use href="#i-hard-drive"/></svg> Backup dos dados</h2>
       <p class="dica">Salve seus registros em um arquivo para guardar ou levar para outro aparelho. Faça isso regularmente: clientes, serviços e atendimentos não são sincronizados com a conta.</p>
+      <p class="dica">O arquivo não tem senha: quem abrir vê seus valores e os dados dos seus clientes. Guarde em um lugar só seu e não mande para outras pessoas.</p>
       <div class="botoes-backup">
         <button type="button" id="btnExportar" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-download"/></svg> Exportar backup</button>
         <button type="button" id="btnImportar" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-upload"/></svg> Importar backup</button>
         <input type="file" id="arquivoImportar" accept=".json,application/json" hidden>
       </div>
       <p id="mensagemBackup" class="aviso" role="status"></p>
+
+      <!-- Restauração interrompida (copias.js) -->
+      <div id="blocoRecuperacao" class="bloco-recuperacao" role="alert" hidden>
+        <h3 class="subtitulo">Uma restauração foi interrompida</h3>
+        <p class="dica">Os dados que aparecem no app são os que estavam aqui antes dela, mais o que você registrou depois. A sincronização fica pausada até você ativar de novo.</p>
+        <button type="button" id="btnRecuperacaoManter" class="btn-principal">Continuar com os dados de agora</button>
+        <button type="button" id="btnRecuperacaoReverter" class="btn-secundario">Voltar à cópia feita antes da restauração</button>
+      </div>
+      <p id="msgRecuperacao" class="aviso" role="status"></p>
+
+      <details id="detalhesCopias" class="copias-automaticas">
+        <summary>Cópias automáticas deste aparelho</summary>
+        <p class="dica">O Movix guarda cópias sozinho neste aparelho. Elas ajudam a voltar atrás, mas somem se o app for desinstalado ou os dados dele forem apagados: continue exportando o backup.</p>
+        <ul id="listaCopias" class="historico"></ul>
+        <p id="msgCopias" class="aviso" role="status"></p>
+      </details>
     </section>
 
     <!-- AJUDA E SUPORTE (04/12/2026). Só informações reais do app. Contato, privacidade e termos aparecem apenas quando
@@ -1601,6 +1631,40 @@
     <button type="button" id="btnSairMesmo" class="btn-secundario">Sair mesmo assim</button>
   </dialog>
 
+  <!-- EDITAR REGISTRO (editar.js) -->
+  <dialog id="dlgEditar" class="dlg-turno" aria-labelledby="tituloEditar">
+    <h3 id="tituloEditar">Editar registro</h3>
+    <form id="formEditar" novalidate>
+      <p id="notaEditar" class="dica" hidden>O lançamento ligado a este registro no Financeiro muda junto.</p>
+      <div id="camposEditar"></div>
+      <p id="msgEditar" class="aviso" role="alert"></p>
+      <button type="submit" id="btnEditarSalvar" class="btn-principal">Salvar alteração</button>
+      <button type="button" id="btnEditarCancelar" class="btn-secundario">Cancelar</button>
+    </form>
+  </dialog>
+
+  <!-- REGISTROS QUE SUMIRAM (copias.js) -->
+  <dialog id="dlgSumidos" class="dlg-turno" aria-labelledby="tituloDlgSumidos">
+    <h3 id="tituloDlgSumidos">Quer excluir algum destes?</h3>
+    <p class="dica">Uma versão antiga do Movix, usada neste aparelho, gravou a lista sem estes registros. Se foi você que excluiu, marque. Se não reconhece a exclusão, deixe desmarcado: ele continua na lista.</p>
+    <p id="alertaSumidos" class="alerta" hidden>São muitos registros. Isso costuma ser perda, e não exclusão. Na dúvida, mantenha todos.</p>
+    <ul id="listaSumidos" class="lista-sumidos"></ul>
+    <p id="msgSumidos" class="aviso" role="alert"></p>
+    <button type="button" id="btnSumidosConcluir" class="btn-principal">Excluir os marcados e manter os outros</button>
+    <button type="button" id="btnSumidosDepois" class="btn-secundario">Decidir depois</button>
+  </dialog>
+
+  <!-- RESTAURAR UMA CÓPIA AUTOMÁTICA (copias.js) -->
+  <dialog id="dlgCopia" class="dlg-turno" aria-labelledby="tituloCopia">
+    <h3 id="tituloCopia">Restaurar esta cópia?</h3>
+    <p class="dica">Os dados deste aparelho voltam ao que eram naquele momento. O que foi registrado depois sai da lista, mas antes o app guarda uma cópia do estado atual, para você poder voltar.</p>
+    <div id="comparacaoCopia" class="periodo resultado"></div>
+    <p class="dica">Se a sincronização estiver ativa, ela é pausada. Ao ativar de novo, os dados são reunidos com os da nuvem.</p>
+    <p id="msgCopia" class="aviso" role="alert"></p>
+    <button type="button" id="btnCopiaRestaurar" class="btn-principal">Restaurar</button>
+    <button type="button" id="btnCopiaCancelar" class="btn-secundario">Cancelar</button>
+  </dialog>
+
   <!-- RESUMO DE ENCERRAMENTO DO TURNO -->
   <dialog id="dlgTurno" class="dlg-turno" aria-labelledby="tituloResumo">
     <h3 id="tituloResumo">Resumo do turno ⏹</h3>
@@ -1641,7 +1705,7 @@
        Qualquer falha (arquivo ausente/HTTP, erro de execução, objeto ou função ausentes, rejeição, resposta diferente
        de "ok" ou módulo que não responde) mostra a tela de erro e NÃO carrega nem inicializa o app: sem fallback. */
     (function () {
-      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "nav.js"];
+      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "nav.js"];
       var bloqueado = false, resolvido = false, preparando = false;
       window.__movixProtecaoLocal = true;
       function bloquear(detalhe) {

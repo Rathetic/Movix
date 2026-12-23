@@ -104,12 +104,22 @@
       { sufixo: "manutencoes", grupo: "nucleo", tipo: "lista", lista: true },
       { sufixo: "turnos", grupo: "nucleo", tipo: "lista", lista: true },
       { sufixo: "veiculos", grupo: "nucleo", tipo: "lista", lista: true },
+      // presos ao núcleo: um lançamento restaurado sem o atendimento, o serviço ou a fonte dele ficaria solto
+      { sufixo: "estimativas", grupo: "nucleo", tipo: "lista", lista: true },
+      { sufixo: "servicos", grupo: "nucleo", tipo: "lista", lista: true },
+      { sufixo: "atendimentos", grupo: "nucleo", tipo: "lista", lista: true },
+      { sufixo: "clientes", grupo: "nucleo", tipo: "lista", lista: true },
+      { sufixo: "fontes", grupo: "nucleo", tipo: "lista", lista: true },
+      { sufixo: "turnoFontes", grupo: "nucleo", tipo: "lista", lista: true },
+      { sufixo: "pagamentosFonte", grupo: "nucleo", tipo: "lista", lista: true },
       { sufixo: "objetivos", grupo: "objetivos", tipo: "lista", lista: true },
       { sufixo: "metaSemanal", grupo: "metas", tipo: "numero" },
       { sufixo: "metaMensal", grupo: "metas", tipo: "numero" },
       { sufixo: "remuneracao", grupo: "remuneracao", tipo: "objeto", campos: ["fixo", "porEntrega"] },
       { sufixo: "veiculoAtivo", grupo: "preferencias", tipo: "texto" },
       { sufixo: "frete", grupo: "preferencias", tipo: "objeto" },
+      { sufixo: "perfil", grupo: "preferencias", tipo: "objeto", manterSeAusente: true },
+      { sufixo: "fidelidade", grupo: "preferencias", tipo: "objeto", manterSeAusente: true },
       { sufixo: "turnoEncerrado", grupo: "turno_encerrado", tipo: "turnoEncerrado" },
       { sufixo: "turnoAtual", grupo: "turno_em_andamento", tipo: "turnoAtual" }
     ].map((c) => Object.assign({ chave: PREFIXO + c.sufixo }, c));
@@ -975,7 +985,7 @@
               }
               if (motivoConflito) { acao = "manter"; conflitos.push({ chave: k, motivo: motivoConflito }); } else acao = "gravar";
             }
-          } else if (s === null) acao = a === null ? "manter" : "remover";
+          } else if (s === null) acao = a === null || CATALOGO_POR_CHAVE[k].manterSeAusente ? "manter" : "remover";
           else acao = s === a ? "manter" : "gravar";
           itens.push({ chave: k, grupo: g, acao, valor: acao === "gravar" ? s : undefined });
         });
@@ -1017,6 +1027,15 @@
         chaves.filter((k) => k.indexOf("movix:pendente:") === 0).forEach((k) => lsRem.call(localStorage, k));
         listas.forEach((it) => JSON.parse(it.valor).forEach((r) => { if (r && r.id) lsRem.call(localStorage, "movix:excluido:" + it.chave.slice(PREFIXO.length) + ":" + r.id); }));
       } catch (e) { /* ignora: a restauração já foi concluída */ }
+    }
+
+    /* A nuvem continua com o que mudou depois do backup: o histórico da sincronização não descreve mais este aparelho. Sem ele, a reativação
+       recomeça do zero (sync.js) e nada do que foi restaurado é desfeito por uma exclusão antiga. */
+    function esquecerHistoricoSync() {
+      try {
+        const e = JSON.parse(localStorage.getItem(CHAVE_SYNC));
+        if (e && typeof e === "object") lsSet.call(localStorage, CHAVE_SYNC, JSON.stringify(Object.assign({}, e, { ativo: false, snapshot: {}, ultimoPull: {}, enviando: {}, migracao: null })));
+      } catch (e) { /* ilegível: a ativação já recomeça do zero */ }
     }
 
     /* ---------- Restauração (NÃO é atômica: várias chaves independentes) ---------- */
@@ -1082,7 +1101,7 @@
       }
       // Ponto de confirmação: as chaves conferidas viram o registro, numa transação só. Interrompida antes disto, vale o estado de antes.
       if (!erroValidar) {
-        liberarRestaurados(plano.itens);
+        liberarRestaurados(plano.itens); esquecerHistoricoSync();
         if (REG) try { await REG.substituir(); } catch (e) { erroValidar = "registro:" + ((e && (e.codigo || e.name)) || e); }
       }
       if (!erroValidar) {
@@ -1116,17 +1135,22 @@
     }
     async function assumirEspelho() {        // o que acabou de ser conferido no localStorage vira o registro; a página recarrega com ele
       if (!REG) return;
+      esquecerHistoricoSync();
       REG.congelar(true); await REG.substituir();
       if (!t("semRecarregar")) setTimeout(() => { try { location.reload(); } catch (e) { /* ignora */ } }, 150);
     }
     async function resolverRecuperacao(opcoes) {
       const acao = opcoes && opcoes.acao;
-      if (acao !== "reverter" && acao !== "concluir") return { ok: false, motivo: "acao_invalida" };
+      if (["reverter", "concluir", "manter"].indexOf(acao) === -1) return { ok: false, motivo: "acao_invalida" };
       return comExclusivo(async () => {
         const db = await abrirBanco();
         let m = null; try { m = await lerMeta("recuperacao"); } catch (e) { /* ignora */ }
         m = m || marcadorAtual();
         if (!m) return { ok: false, motivo: "sem_recuperacao" };
+        if (acao === "manter") {                                                 // ao abrir, o registro já refez o espelho com o estado inteiro (registro.js)
+          if (!REG || !REG.pronto() || REG.espelhoAtrasado.size) return { ok: false, motivo: "registro_indisponivel" };
+          await limparMarcador(); return { ok: true, acao };
+        }
         if (acao === "reverter") {
           const rb = await reverterParaPre(db, m.preSnapshotId, null, null);
           if (rb.ok) { await assumirEspelho(); await limparMarcador(); return { ok: true, acao }; }

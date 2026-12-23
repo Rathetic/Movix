@@ -97,8 +97,8 @@ function gravarProgresso(E) {
   if (!salvarEstadoSync()) throw erroSemEspaco();
 }
 // O que já foi anotado está mesmo no registro? Antes de falar com a nuvem e antes de dizer "sincronizado"
-async function confirmarNoAparelho() { try { await MovixRegistro.confirmado(); } catch (erro) { throw erroSemEspaco(); } checar(); }
-const erroSemEspaco = () => { const e = new Error("sem espaço"); e.semEspaco = true; return e; };
+async function confirmarNoAparelho() { try { await MovixRegistro.confirmado(); } catch (erro) { throw erroSemEspaco(erro); } checar(); }
+const erroSemEspaco = (causa) => { const e = new Error("não gravou no aparelho"); e.semEspaco = true; e.causa = causa; return e; };
 
 // Estado gravado por versões anteriores (sem marcas de exclusão nem anotações de envio):
 // • o que estava na foto e não está na lista era uma exclusão pendente;
@@ -449,6 +449,7 @@ function aplicarLinhas(t, linhas, E) {
   const snap = (E.snapshot[t.nome] = E.snapshot[t.nome] || {});
   atualizarDeOutrasAbas(t.local);          // parte do que as outras abas já gravaram
   const mapa = new Map(t.lista().map((i) => [i.id, i]));
+  const ganhos = [];                       // [antes, depois] de ganhos de atendimento que a nuvem mudou
   const marcas = [];                       // [id, hash | null]: aplicadas ao snapshot só depois de gravar
   let mudou = false;
   linhas.forEach((r) => {
@@ -482,20 +483,38 @@ function aplicarLinhas(t, linhas, E) {
       refazer = true;
       return;
     }
-    if (!local || hashLocal !== h) { mapa.set(r.id, novo); mudou = true; if (!local) contar("recebidos", t.nome, 1); }
+    if (!local || hashLocal !== h) { mapa.set(r.id, novo); mudou = true; if (!local) contar("recebidos", t.nome, 1); else if (novo.origem && novo.origem.tipo === "servico") ganhos.push([local, novo]); }
     marcas.push([r.id, h]);
   });
   if (mudou) {
     E.aplicando = { tabela: t.nome, marcas };
     gravarProgresso(E);
     aplicandoRemoto = true;
-    try { if (!t.gravar([...mapa.values()], true)) throw erroSemEspaco(); } finally { aplicandoRemoto = false; }
+    try { acertarAtendimentos(ganhos); if (!t.gravar([...mapa.values()], true)) throw erroSemEspaco(); } finally { aplicandoRemoto = false; }
   }
   const env = E.enviando[t.nome] || {};
   marcas.forEach(([id, h]) => { if (h === null) delete snap[id]; else snap[id] = h; delete env[id]; });
   delete E.aplicando;
   if (marcas.length) gravarProgresso(E);
   return mudou;
+}
+
+// O atendimento fica só neste aparelho, mas o ganho dele sincroniza e pode ter sido editado em outro: o atendimento acompanha.
+// Só muda o que a nuvem mudou. Vai antes do ganho: se o app fechar entre os dois, a página é aplicada de novo e dá no mesmo.
+function acertarAtendimentos(ganhos) {
+  if (!ganhos.length) return;
+  atualizarDeOutrasAbas("atendimentos");
+  let mudou = false;
+  ganhos.forEach(([antes, depois]) => {
+    const a = extras.atendimentos.find((x) => x.id === depois.origem.id);
+    if (!a) return;
+    const texto = JSON.stringify(a);
+    if (depois.valor !== antes.valor && !a.brinde) { a.valor = depois.valor; a.desconto = arred(Math.max(0, a.precoTabela - a.valor)); }
+    if (depois.data !== antes.data) a.data = depois.data;
+    if (depois.descricao !== antes.descricao && antes.descricao === a.nome) a.nome = depois.descricao;
+    if (JSON.stringify(a) !== texto) mudou = true;
+  });
+  if (mudou && !salvarExtras("atendimentos", true)) throw erroSemEspaco();
 }
 
 // Paginação por (updated_at, id): ordem total e determinística. Com mais de LIMITE_PAGINA registros no mesmo
@@ -590,8 +609,11 @@ function removerVeiculoPadraoVazio() {
 }
 
 /* ---------- 6. Orquestração ---------- */
+const CAUSAS_SYNC = { [ERRO_ESPACO]: "Sem espaço neste aparelho para salvar com segurança.", [ERRO_DEMORA]: "O aparelho demorou demais para salvar.",
+  [ERRO_INDISPONIVEL]: "O armazenamento do app não está disponível.", [ERRO_VERSAO]: "Esta janela está desatualizada: atualize a página.", [ERRO_RESTAURANDO]: "Um backup está sendo restaurado." };
 function traduzirErroSync(e) {
-  if (e.semEspaco) return "Sem espaço neste aparelho para salvar com segurança. A sincronização parou; nada foi apagado da nuvem.";
+  if (e.semEspaco) return (CAUSAS_SYNC[mensagemDaFalha(e.causa)] || (e.causa ? "Não foi possível salvar neste aparelho com segurança." : CAUSAS_SYNC[ERRO_ESPACO]))
+    + " A sincronização parou; nada foi apagado da nuvem.";
   if (e.rede) return "";
   if (e.semSessao) return usuarioAtual() ? "Não foi possível renovar a sessão agora. O app tenta de novo sozinho." : "Sessão indisponível. Entre novamente.";
   if (e.status === 401) return "O servidor não reconheceu a sessão. Entre novamente.";
@@ -768,13 +790,16 @@ async function ativarSincronizacao() {
     if (podeSincronizar()) { renderizarSync(); sincronizar(); return; }   // acabou de ser ativada em outra aba
   }
   if (contaEmExclusao()) { toast("Esta conta tem exclusão agendada. Cancele a exclusão para sincronizar.", true); return; }
+  if (typeof registrosSumidos === "function" && registrosSumidos().length) { toast("Antes de ativar, responda o que fazer com os registros que sumiram.", true); abrirSumidos(); return; }
   ativando = true;
   try {
     const email = sessao.user.email, outraConta = Boolean(estadoSync) && estadoSync.usuario !== uid;
+    const voltou = Boolean(estadoSync) && !outraConta && estadoSync.outraConta === true;
     const mensagem = "Ativar a sincronização?\n\n"
       + "• Antes de tudo, será criada uma cópia de segurança independente deste aparelho (e um arquivo, se o navegador permitir).\n"
       + "• Os dados deste aparelho serão ENVIADOS para a conta " + email + ".\n"
       + "• Os dados que já estiverem nessa conta serão TRAZIDOS para cá.\n"
+      + (voltou ? "\n⚠️ Outra conta foi usada neste aparelho depois da sua. O que foi editado ou excluído nesse período não muda o que está na sua nuvem, mas o que foi criado aqui será enviado para a sua conta. Continue só se forem seus dados.\n" : "")
       + (outraConta ? "\n⚠️ Este aparelho estava sincronizado com OUTRA conta. Os dados que estão aqui serão enviados para ESTA conta (" + email + "). Continue só se forem seus dados.\n" : "")
       + "\nNada é apagado deste aparelho.";
     if (!confirm(mensagem)) return;
@@ -794,11 +819,78 @@ async function ativarSincronizacao() {
       else migracao.id = reg.id;
     } catch (e) { /* tenta de novo depois */ }
     if (usuarioAtual() !== uid) { toast("A conta mudou durante a ativação. Nada foi enviado.", true); return; }
-    limparMarcas();                         // começa do zero: nada excluído antes da ativação é excluído na nuvem
-    estadoSync = { v: ESTADO_V, ativo: true, usuario: uid, ultimoPull: {}, snapshot: {}, enviando: {}, ultimaSync: null, migracao };
+    if (temHistoricoDaConta(uid)) { estadoSync.ativo = true; estadoSync.migracao = migracao; }   // continua de onde parou
+    else {
+      const anterior = estadoSync && estadoSync.usuario === uid ? estadoSync : {}, confirmadas = Array.isArray(anterior.exclusoes) ? anterior.exclusoes : [];
+      limparMarcas();                       // começa do zero: nada excluído antes da ativação é excluído na nuvem...
+      estadoSync = { v: ESTADO_V, ativo: true, usuario: uid, ultimoPull: {}, snapshot: {}, enviando: {}, ultimaSync: null, migracao };
+      retomarExclusoes(confirmadas);        // ...a não ser o que a pessoa confirmou uma a uma (script.js, registros que sumiram)
+      if (anterior.outraConta) retomarEdicoes(anterior.pendentes);
+    }
     salvarEstadoSync();
     await sincronizar();
   } finally { ativando = false; }
+}
+
+/* Reativar a MESMA conta continua do histórico guardado (o que este aparelho já enviou e recebeu): sem ele, o que foi excluído durante a
+   pausa, aqui ou em outro aparelho, voltaria. Conta trocada (mesmo que a primeira volte depois), backup restaurado ou histórico ausente: recomeça do zero, reunindo tudo. */
+function temHistoricoDaConta(uid) {
+  const E = estadoSync, objeto = (o) => Boolean(o) && typeof o === "object" && !Array.isArray(o);
+  return Boolean(E) && !E.outraConta && E.usuario === uid && E.v === ESTADO_V && objeto(E.snapshot) && objeto(E.ultimoPull) && Object.keys(E.ultimoPull).length > 0;
+}
+// Exclusões escolhidas pela pessoa quando não havia histórico: { tabela, id, h }. A nuvem só exclui se o registro lá ainda for o mesmo (h)
+function anotarExclusoesConfirmadas(itens) {
+  if (!estadoSync || temHistoricoDaConta(estadoSync.usuario)) return;           // com histórico, as marcas de exclusão bastam
+  const novas = itens.map(({ nome, item }) => { const t = TABELAS.find((x) => x.local === nome); return t && { tabela: t.nome, id: item.id, h: hashLinha(t, item) }; }).filter(Boolean);
+  if (!novas.length) return;
+  estadoSync.exclusoes = (Array.isArray(estadoSync.exclusoes) ? estadoSync.exclusoes : []).concat(novas);
+  salvarEstadoSync();
+}
+function retomarExclusoes(lista) {
+  lista.forEach((x) => {
+    const t = x && TABELAS.find((y) => y.nome === x.tabela);
+    if (!t || typeof x.id !== "string" || t.lista().some((i) => i.id === x.id)) return;       // criado de novo depois: vale o que está aqui
+    try { marcarExclusao(t.local, x.id); } catch (erro) { return; }
+    (estadoSync.snapshot[t.nome] = estadoSync.snapshot[t.nome] || {})[x.id] = x.h;
+  });
+}
+
+/* Outra conta entrou neste aparelho: o que ela mudar aqui não pode ir para a nuvem da conta anterior. A sincronização da anterior para e
+   só volta quando ela ativar de novo, reunindo tudo do zero: na dúvida vale a nuvem, e nada é excluído lá.
+   "presenciou": a troca aconteceu agora, então o que está pendente ainda é da conta anterior e fica anotado para ela. */
+function separarDeOutraConta(presenciou) {
+  const uid = usuarioAtual();
+  if (!uid) return;
+  atualizarEstadoDeOutraAba();
+  const E = estadoSync;
+  if (!E || E.usuario === uid || E.outraConta) return;
+  if (presenciou && temHistoricoDaConta(E.usuario)) {
+    const exclusoes = [], edicoes = [];
+    TABELAS.forEach((t) => {
+      const snap = E.snapshot[t.nome] || {}, ids = new Set();
+      t.lista().forEach((i) => { ids.add(i.id); const h = hashLinha(t, i); if (snap[i.id] !== undefined && snap[i.id] !== h) edicoes.push({ tabela: t.nome, id: i.id, h, base: snap[i.id] }); });
+      Object.keys(snap).forEach((id) => { const m = ids.has(id) ? null : marcaExclusao(t.local, id); if (m && !m.nuvem) exclusoes.push({ tabela: t.nome, id, h: snap[id] }); });
+    });
+    E.exclusoes = (Array.isArray(E.exclusoes) ? E.exclusoes : []).concat(exclusoes);
+    E.pendentes = { edicoes, config: { h: hashTexto(JSON.stringify(linhaConfigCompleta())), base: (E.snapshot.configuracoes || {}).hash } };
+  }
+  E.outraConta = true; E.ativo = false;
+  salvarEstadoSync();
+}
+// A conta anterior voltou: suas edições pendentes continuam valendo se ninguém mexeu nelas; metas mudadas nesse meio-tempo cedem à nuvem
+function retomarEdicoes(p) {
+  const snap = estadoSync.snapshot, env = estadoSync.enviando, agora = hashTexto(JSON.stringify(linhaConfigCompleta()));
+  TABELAS.forEach((t) => {
+    const minhas = new Map(((p && p.edicoes) || []).filter((x) => x.tabela === t.nome).map((x) => [x.id, x]));
+    t.lista().forEach((i) => {
+      const h = hashLinha(t, i), x = minhas.get(i.id);
+      if (x && x.h === h) (snap[t.nome] = snap[t.nome] || {})[i.id] = x.base;
+      else (env[t.nome] = env[t.nome] || {})[i.id] = { h };        // "envio incerto": se já existe na nuvem, vale o que está lá; se não, é enviado
+    });
+  });
+  const c = p && p.config;
+  if (!c || c.h !== agora) snap.configuracoes = { hash: agora };
+  else if (c.base !== undefined) snap.configuracoes = { hash: c.base };
 }
 
 function pausarSincronizacao() {
@@ -857,6 +949,7 @@ function renderizarSync() {
     status.append(linhaInfo("Alterações pendentes", String(p), p > 0 ? "d" : "g"));
   }
   if (!ativo) status.append(el("p", "dica", "⚠️ Seus dados ainda NÃO estão na nuvem. Toque em \"Ativar sincronização\" para enviá-los."));
+  if (!ativo && estadoSync && !outraConta && estadoSync.outraConta) status.append(el("p", "dica", "Outra conta foi usada neste aparelho, por isso a sincronização da sua foi pausada. Confira se os dados daqui são seus antes de ativar."));
   if (outraConta) status.append(el("p", "dica", "Este aparelho estava sincronizado com outra conta. Ao ativar, os dados que estão aqui serão enviados para esta conta."));
   const rej = resultadoSync.rejeitados, desc = resultadoSync.descartados || [];
   $("erroSync").textContent = resultadoSync.erro || (rej.length ? rej.length + " registro(s) não aceito(s) ou não confirmado(s) pelo servidor (ficam salvos aqui). Primeiro motivo: " + rej[0].motivo
@@ -1101,6 +1194,8 @@ function aoMudarSessao() {
     cancelarCiclo("conta_mudou");
     clearTimeout(timerSync); timerSync = null; clearTimeout(timerBackup); timerBackup = null; tentativasBackup = 0;
     refazer = false; ultimoErroAvisado = ""; falhasSeguidas = 0;
+    separarDeOutraConta(true);
+    if (atual && estadoSync && estadoSync.usuario === atual && estadoSync.outraConta) toast("Outra conta foi usada neste aparelho. A sincronização da sua está pausada: veja em Conta.", true);
   }
   renderizarSync();
   if (podeSincronizar() && (trocou || !sincronizando)) sincronizar();   // renovação de token durante o ciclo não pede outro
@@ -1110,6 +1205,7 @@ function iniciarSync() {
   carregarEstadoSync();
   instalarObservadorStorage();
   usuarioVisto = usuarioAtual();
+  separarDeOutraConta(false);
   if (MovixRegistro.syncPausadaPorVersaoAntiga()) toast("Uma versão antiga do Movix sincronizou este aparelho. Por segurança, a sincronização foi pausada: ative de novo na seção Conta para conferir tudo.", true);
 
   $("btnSyncAtivar").addEventListener("click", ativarSincronizacao);
