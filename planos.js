@@ -270,8 +270,11 @@
   const VENDA_NO_APP = "O PRO não é vendido neste aplicativo. Se a sua conta já é PRO, entre com ela: os recursos são liberados aqui também.";
   const VENDAS_DESLIGADAS = { ok: false, mensagem: "A contratação do PRO estará disponível em breve." };
 
+  // renovação mensal vencida, dentro da tolerância: o servidor devolve a fatura que já existe
+  const emAtraso = () => estado.dados.origem === "tolerancia" && !estado.dados.cancelar_no_fim && estado.fonte === "servidor" && canal !== "google_play";
+
   async function assinar(ciclo, dados) {
-    if (!vendasLigadas()) return VENDAS_DESLIGADAS;
+    if (!vendasLigadas() && !(ciclo !== "anual" && emAtraso())) return VENDAS_DESLIGADAS;   // pagar a renovação vencida não é contratar
     if (ocupado) return { ok: false, mensagem: "Aguarde a operação anterior terminar." };
     if (appNativo()) return { ok: false, mensagem: VENDA_NO_APP };
     ocupado = true; renderizar();
@@ -711,10 +714,12 @@
     const bloco = $("blocoAssinar");
     if (!bloco) return;
     const nativo = appNativo(), pago = d.plano === "premium" && (d.origem === "assinatura" || d.origem === "tolerancia");
-    const renova = pago && !d.cancelar_no_fim;
-    const mostrar = vendasLigadas() && logado && cfgOk && !nativo && estado.fonte === "servidor" && d.origem !== "vitalicio" && !(renova && d.ciclo === "anual");
+    const renova = pago && !d.cancelar_no_fim, atraso = emAtraso();
+    const mostrar = (vendasLigadas() || atraso) && logado && cfgOk && !nativo && estado.fonte === "servidor" && d.origem !== "vitalicio" && !(renova && d.ciclo === "anual");
     bloco.hidden = !mostrar;
-    $("btnAssinarMensal").hidden = renova;                           // assinante mensal só pode ir para o anual
+    $("btnAssinarMensal").hidden = renova && !atraso;                // assinante mensal em dia só pode ir para o anual
+    $("btnAssinarMensal").textContent = atraso ? "Pagar agora" : "Assinar mensal: R$ 12,90";
+    $("btnAssinarAnual").hidden = !vendasLigadas();
     $("btnAssinarAnual").textContent = renova && d.ciclo === "mensal" ? "Mudar para o anual: R$ 119,90" : "Assinar anual: R$ 119,90";
     $("btnAssinarMensal").disabled = $("btnAssinarAnual").disabled = $("btnContinuarPagamento").disabled = ocupado;
     const indisp = $("assinarIndisponivel");

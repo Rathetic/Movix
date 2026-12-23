@@ -103,3 +103,13 @@ test("app Android: mesmo com as vendas ligadas, não vende, não cita o site e n
 });
 
 test("raiz e www iguais", () => { for (const n of ["planos.js", "script.js", "style.css", "config.js"]) assert.equal(fs.readFileSync(path.join(RAIZ, n), "utf8"), fs.readFileSync(path.join(RAIZ, "www", n), "utf8"), n); });
+
+test("renovação em atraso: 'Pagar agora' abre a fatura mesmo com as vendas desligadas; no Android e pela Google Play não aparece", async () => {
+  const atraso = { ...PRO(), origem: "tolerancia" };
+  const a = await abrir({ plano: atraso }), btn = $(a, "btnAssinarMensal"); assert.equal($(a, "blocoAssinar").hidden, false); assert.equal(btn.hidden, false); assert.equal(btn.textContent, "Pagar agora");
+  assert.equal($(a, "btnAssinarAnual").hidden, true, "vendas desligadas: nada de contratação nova"); a.chamadas.length = 0;
+  await a.ev("MovixPlanos.assinar('mensal')"); assert.ok(a.chamadas.some((u) => u.endsWith("/assinar-premium"))); a.chamadas.length = 0;
+  assert.equal((await a.ev("MovixPlanos.assinar('anual')")).ok, false); assert.deepEqual(a.chamadas, []); a.fechar();
+  for (const op of [{ plano: atraso, nativo: true }, { plano: { ...atraso, cancelar_no_fim: true } }, { plano: PRO() }, { plano: FREE }]) { const b = await abrir(op); if (op.nativo) b.ev("atualizarTela(); MovixPlanos.consultar && MovixPlanos.consultar()"); await espera(20); assert.equal($(b, "blocoAssinar").hidden, true); b.chamadas.length = 0; assert.equal((await b.ev("MovixPlanos.assinar('mensal')")).ok, false); assert.ok(!b.chamadas.some((u) => u.endsWith("/assinar-premium"))); b.fechar(); }
+  const c = await abrir({ plano: PRO(), vendas: true }); c.ev("MovixPlanos.consultar && MovixPlanos.consultar()"); await espera(40); assert.equal($(c, "btnAssinarMensal").hidden, true, "em dia não paga de novo"); assert.equal($(c, "btnAssinarAnual").hidden, false); c.fechar();
+});
