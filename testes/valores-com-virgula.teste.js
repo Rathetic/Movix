@@ -9,6 +9,8 @@ const { criarApp, SEED_BASE } = require("./_app");
 const com = (fn, seed = {}) => async () => { const a = await criarApp({ seed: { ...SEED_BASE(), ...seed }, carregarSync: false }); try { await fn(a); } finally { a.fechar(); } };
 const $ = (a, id) => a.w.document.getElementById(id);
 const cru = (a, el) => Object.getOwnPropertyDescriptor(a.w.HTMLInputElement.prototype, "value").get.call(el);
+const quieto = (a) => (a.quieto ? a.quieto() : a.espera(20));      // a versão do site não tem o registro novo
+const temEdicao = require("node:fs").existsSync(require("node:path").join(__dirname, "..", "editar.js"));
 // o que a pessoa digita: texto cru, sem passar pelo app
 function digitar(a, el, texto) {
   Object.getOwnPropertyDescriptor(a.w.HTMLInputElement.prototype, "value").set.call(el, texto);
@@ -61,7 +63,7 @@ test("campo: o código continua lendo com ponto, a tela mostra com vírgula", co
 
 test("ganho de 25,00 é gravado como 25", com(async (a) => {
   $(a, "descricao").value = "Entrega"; digitar(a, $(a, "valor"), "25,00"); $(a, "data").value = "2026-12-01";
-  enviar(a, "formMovimentacao"); await a.quieto();
+  enviar(a, "formMovimentacao"); await quieto(a);
   assert.equal(a.json("movimentacoes.length"), 1);
   assert.equal(a.json("movimentacoes[0].valor"), 25);
 }));
@@ -69,7 +71,7 @@ test("ganho de 25,00 é gravado como 25", com(async (a) => {
 test("abastecimento com vírgula grava litros, valor e km certos", com(async (a) => {
   digitar(a, $(a, "kmCombDespesa"), "1100,5"); digitar(a, $(a, "litrosCombDespesa"), "8,5"); digitar(a, $(a, "valorAbastecimento"), "1.050,25");
   $(a, "dataAbastecimento").value = "2026-12-01";
-  enviar(a, "formAbastecimento"); await a.quieto();
+  enviar(a, "formAbastecimento"); await quieto(a);
   const m = a.json("movimentacoes[0]"), c = a.json("extras.combustivel[0]");
   assert.equal(m.valor, 1050.25); assert.equal(c.litros, 8.5); assert.equal(c.kmFinal, 1100.5);
 }));
@@ -78,25 +80,25 @@ test("texto que não é número não grava e não conta como campo vazio", com(a
   // no formulário: a quilometragem é opcional, e não pode sumir calada
   $(a, "apelidoVeic").value = "Moto nova"; digitar(a, $(a, "kmVeic"), "1,2,3");
   const antes = a.json("extras.veiculos.length");
-  enviar(a, "formVeiculo"); await a.quieto();
+  enviar(a, "formVeiculo"); await quieto(a);
   assert.equal(a.json("extras.veiculos.length"), antes);
   assert.match($(a, "toast").textContent, /número/i);
   assert.equal(cru(a, $(a, "kmVeic")), "1,2,3", "o que a pessoa digitou fica na tela");
   // fora de formulário: a meta vazia apaga a meta; a inválida não pode apagar
   a.ev("metaSemanal = 800");
-  digitar(a, $(a, "campoMeta"), "8,0,0"); await a.ev("aoSalvarMeta()"); await a.quieto();
+  digitar(a, $(a, "campoMeta"), "8,0,0"); await a.ev("aoSalvarMeta()"); await quieto(a);
   assert.equal(a.json("metaSemanal"), 800);
 }));
 
-test("janela de edição: abre com vírgula, lê milhar e recusa número errado em campo opcional", com(async (a) => {
+test("janela de edição: abre com vírgula, lê milhar e recusa número errado em campo opcional", { skip: !temEdicao && "esta versão não tem a janela de edição" }, com(async (a) => {
   a.ev("HTMLDialogElement.prototype.showModal = function () { this.open = true; }; HTMLDialogElement.prototype.close = function () { this.open = false; }");
   a.ev("editarRegistro('manutencoes', 'm1')");
   const v = $(a, "editar-valor"), p = $(a, "editar-proxKm"), form = v.closest("form");
   assert.equal(cru(a, v), "80,5"); assert.equal(v.type, "text");
   digitar(a, v, "1.250"); digitar(a, p, "1,2,3");
-  form.dispatchEvent(new a.w.Event("submit", { cancelable: true, bubbles: true })); await a.quieto();
+  form.dispatchEvent(new a.w.Event("submit", { cancelable: true, bubbles: true })); await quieto(a);
   assert.equal(a.json("extras.manutencoes[0].valor"), 80.5, "não grava com o opcional errado");
   digitar(a, p, "3.000");
-  form.dispatchEvent(new a.w.Event("submit", { cancelable: true, bubbles: true })); await a.quieto();
+  form.dispatchEvent(new a.w.Event("submit", { cancelable: true, bubbles: true })); await quieto(a);
   assert.equal(a.json("extras.manutencoes[0].valor"), 1250); assert.equal(a.json("extras.manutencoes[0].proxKm"), 3000);
 }, { "motograna:manutencoes": [{ id: "m1", tipo: "Outra", descricao: "Revisão", valor: 80.5, km: 1000, data: "2026-12-01", veiculoId: "v1", proxKm: 2000 }] }));
