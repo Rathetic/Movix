@@ -341,9 +341,9 @@ function definirModoAuth(modo) {
   $("campoNomeAuth").hidden = modo !== "criar";
   $("campoConfirmarAuth").hidden = modo !== "criar";
   $("authDocumentos").hidden = modo !== "criar";   // links da Política de Privacidade e dos Termos antes de criar a conta
-  $("campoIdadeAuth").hidden = modo !== "criar";
   $("btnEsqueci").hidden = modo === "criar";
   $("btnReenviar").hidden = true;
+  apagarNascimento();
   $("btnAuth").textContent = textoBotaoAuth();
   $("authSenha").autocomplete = modo === "criar" ? "new-password" : "current-password";
   mostrarMensagemAuth("", false);
@@ -352,11 +352,12 @@ function definirModoAuth(modo) {
 async function aoEnviarAuth(ev) {
   ev.preventDefault();
   const email = $("authEmail").value.trim().toLowerCase(), senha = $("authSenha").value;
+  const falta = modoAuth === "criar" ? conferirCadastro() : null;          // na ordem em que os campos aparecem
+  if (falta) { $(falta.campo).focus(); return mostrarMensagemAuth(falta.texto, true); }
   if (!emailValido(email)) return mostrarMensagemAuth("Informe um e-mail válido.", true);
   if (modoAuth === "criar") {
     if (senha.length < SENHA_MIN) return mostrarMensagemAuth("A senha precisa ter ao menos " + SENHA_MIN + " caracteres.", true);
     if (senha !== $("authConfirmar").value) return mostrarMensagemAuth("As senhas não são iguais.", true);
-    if (!$("authIdade").checked) return mostrarMensagemAuth("Para criar a conta, marque que você tem 18 anos ou mais.", true);
   } else if (senha === "") return mostrarMensagemAuth("Informe a senha.", true);
 
   const botao = $("btnAuth");
@@ -369,10 +370,10 @@ async function aoEnviarAuth(ev) {
       guardarSessao(d, d.user);
       toast("Bem-vindo de volta!");
     } else {
-      const nome = $("authNome").value.trim().slice(0, 80);
-      const d = await authFetch("/signup" + parametroRedirecionamento(), { corpo: { email, password: senha, data: nome ? { nome } : {} } });
+      const nome = nomeDoCadastro();
+      const d = await authFetch("/signup" + parametroRedirecionamento(), { corpo: { email, password: senha, data: { nome } } });
       declararMaioridade();
-      $("authIdade").checked = false;
+      ["authNome", "authSobrenome"].forEach((id) => { $(id).value = ""; });
       if (d && d.access_token) {          // projeto sem confirmação de e-mail: já entra
         guardarSessao(d, d.user);
         toast("Conta criada! Você já está conectado.");
@@ -387,6 +388,7 @@ async function aoEnviarAuth(ev) {
     mostrarMensagemAuth(traduzirErro(e), true);
     if (emailNaoConfirmado(e)) oferecerReenvio();
   } finally {
+    apagarNascimento();                     // conta criada ou recusada: a data já cumpriu o papel dela
     botao.disabled = false;
     botao.textContent = textoBotaoAuth();   // depois do cadastro o formulário passa para "Entrar"
   }
@@ -484,6 +486,31 @@ async function processarLinkDoEmail() {
   if (secao) secao.scrollIntoView({ behavior: "smooth" });
 }
 
+/* ---------- 6a. Dados obrigatórios do cadastro ----------
+   Nome e sobrenome vão para a conta. A data de nascimento só serve para calcular a idade no aparelho: não é guardada nem enviada,
+   e sai do campo depois do envio ou quando a pessoa desiste (outra aba, outra página, app fechado). */
+const apagarNascimento = () => { $("authNascimento").value = ""; };
+// Idade em anos completos na data de hoje do aparelho; null = data impossível
+function idadeEm(nascimento, hoje = new Date()) {
+  const p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(nascimento || "");
+  if (!p) return null;
+  const [a, m, d] = p.slice(1).map(Number), dt = new Date(a, m - 1, d);
+  if (dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+  const antesDoAniversario = hoje.getMonth() + 1 < m || (hoje.getMonth() + 1 === m && hoje.getDate() < d);
+  const anos = hoje.getFullYear() - a - (antesDoAniversario ? 1 : 0);
+  return anos >= 0 && anos <= 120 ? anos : null;
+}
+const nomeDoCadastro = () => ["authNome", "authSobrenome"].map((id) => $(id).value.trim().replace(/\s+/g, " ")).join(" ");
+function conferirCadastro() {
+  const temLetras = (id) => (($(id).value.match(/\p{L}/gu) || []).length >= 2);
+  if (!temLetras("authNome")) return { campo: "authNome", texto: "Informe seu nome." };
+  if (!temLetras("authSobrenome")) return { campo: "authSobrenome", texto: "Informe seu sobrenome." };
+  const idade = idadeEm($("authNascimento").value);
+  if (idade === null) return { campo: "authNascimento", texto: "Informe sua data de nascimento." };
+  if (idade < 18) return { campo: "authNascimento", texto: "O Movix é destinado a pessoas com 18 anos ou mais." };
+  return null;
+}
+
 /* ---------- 6. Declaração de idade ----------
    Só a resposta "18 anos ou mais" é guardada. Quem ainda não respondeu vê o pedido no Início, sem bloqueio:
    os dados continuam acessíveis e podem ser exportados. */
@@ -545,6 +572,9 @@ async function iniciarAuth() {
   $("formNovaSenha").addEventListener("submit", aoDefinirNovaSenha);
   document.addEventListener("visibilitychange", aoRetomar);
   window.addEventListener("online", aoReconectar);
+  window.addEventListener("hashchange", apagarNascimento);
+  window.addEventListener("popstate", apagarNascimento);          // "Voltar" do cadastro para a tela inicial
+  window.addEventListener("pagehide", apagarNascimento);
 
   definirModoAuth("entrar");
   renderizarConta();

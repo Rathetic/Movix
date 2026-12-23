@@ -125,7 +125,7 @@ const MovixRegistro = (function () {
      (a conferência é feita dentro de cada transação) e pede para atualizar. */
   const FORMATO = 1, MINIMO = 1;
   const LISTAS = ["movimentacoes", "combustivel", "estimativas", "manutencoes", "turnos", "objetivos", "veiculos", "servicos", "atendimentos", "clientes", "fontes", "turnoFontes", "pagamentosFonte"];
-  const SYNC = "movix:sync", MARCA_PREF = "movix:marca:", EPOCA = "movix:epoca", CAIXA = "movix:pendente:", MARCADOR_RESTAURACAO = "movix:backup-recuperacao";
+  const SYNC = "movix:sync", MARCA_PREF = "movix:marca:", EPOCA = "movix:epoca", MARCA_LISTA = "movix:lista:", SUMIDOS = "movix:sumidos", CAIXA = "movix:pendente:", MARCADOR_RESTAURACAO = "movix:backup-recuperacao";
   const PREFERENCIAS = ["metaSemanal", "metaMensal", "remuneracao", "perfil", "fidelidade", "veiculoAtivo", "turnoAtual", "turnoEncerrado", "atividadeJornada"].map((n) => "motograna:" + n).concat(SYNC);
   const chaveDaLista = (nome) => "motograna:" + nome;
   const valido = (i) => Boolean(i) && typeof i === "object" && typeof i.id === "string";
@@ -370,10 +370,12 @@ const MovixRegistro = (function () {
     for (const cx of caixas) for (const op of cx.ops) await gravarOperacao(op);
     if (caixas.some((c) => c.ops.length)) r = await lerNovidades(null);
 
+    let sumidos = [];
     // O que o espelho sabe e o registro não: mudança anotada no último instante ou feita por uma versão antiga do app.
     // Restauração de backup interrompida: o espelho está pela metade e não vale nada; o registro tem o estado inteiro de antes.
     if (ler(MARCADOR_RESTAURACAO) === null && !superado) {
       const esp = lerEspelho(), por = new Map(r.registros.map((x) => [x.nome + ":" + x.id, x])), itens = [], prefs = [];
+      sumidos = procurarSumidos(r.registros, esp);
       itensDoEspelho(esp).forEach((x) => {
         const g = por.get(x.nome + ":" + x.id), u = unirComEspelho(g && { c: g.c, s: g.s }, { c: x.c, s: x.s });
         if (!g || !mesmoEstado(g, u) || (x.nuvem && !g.nuvem && !g.s.length && mesmoEstado(g, x))) itens.push({ nome: x.nome, id: x.id, ...u, ...(u.s.length ? {} : { em: x.em, nuvem: x.nuvem }) });
@@ -387,6 +389,7 @@ const MovixRegistro = (function () {
       if (itens.length || prefs.length) { await gravarOperacao({ op: novaOperacao(), itens, prefs }); r = await lerNovidades(null); }
     }
     visto = r.seq;
+    if (sumidos.length) guardarSumidos(sumidos);
     carregado = Object.fromEntries(LISTAS.map((n) => [n, new Map()]));
     r.registros.forEach((x) => { if (carregado[x.nome]) carregado[x.nome].set(x.id, { c: x.c, s: x.s }); });
     refazerEspelho(r, superado);
@@ -398,6 +401,23 @@ const MovixRegistro = (function () {
     }
     return "ok";
   }
+  /* Registros que sumiram: esta versão gravou o espelho com eles, uma versão antiga o regravou sem eles. Pode ter sido uma exclusão da pessoa
+     ou uma perda (duas abas antigas, lista corrompida): daqui não dá para saber. Os registros voltam, como sempre, e a pessoa decide um a um
+     (script.js). MARCA_LISTA = "resumo@seq": o texto da lista que esta versão gravou e até qual operação ele inclui. */
+  const marcarLista = (nome, texto) => { try { localStorage.setItem(MARCA_LISTA + nome, resumo(texto) + "@" + visto); } catch (e) { try { localStorage.removeItem(MARCA_LISTA + nome); } catch (x) { /* bloqueado */ } } };
+  function procurarSumidos(registros, esp) {
+    const marcas = new Set(esp.marcas.map((m) => m.nome + ":" + m.id)), por = {};
+    LISTAS.forEach((nome) => { const [h, q] = (ler(MARCA_LISTA + nome) || "").split("@"); if (h && esp.listas[nome] && h !== resumo(ler(chaveDaLista(nome)))) por[nome] = Number(q) || 0; });
+    return registros.filter((x) => x.nome in por && x.s.length && !esp.listas[x.nome].has(x.id) && !marcas.has(x.nome + ":" + x.id)
+      && Math.floor(x.pos) <= por[x.nome] && x.s.every((k) => !k.d || (k.q && k.q <= por[x.nome]))).map((x) => [x.nome, x.id, resumo(valorAtual(x).v)]);
+  }
+  const lerSumidos = () => { try { const l = JSON.parse(ler(SUMIDOS)); return Array.isArray(l) ? l.filter((x) => Array.isArray(x) && x.length === 3 && LISTAS.includes(x[0])) : []; } catch (e) { return []; } };
+  function guardarSumidos(novos) {               // sem lugar para anotar: não pergunta nada e mantém tudo
+    const l = lerSumidos().filter((x) => !novos.some((y) => y[0] === x[0] && y[1] === x[1])).concat(novos);
+    try { if (l.length) localStorage.setItem(SUMIDOS, JSON.stringify(l)); else localStorage.removeItem(SUMIDOS); } catch (e) { /* mantém tudo */ }
+  }
+  const esquecerSumidos = () => { try { localStorage.removeItem(SUMIDOS); } catch (e) { /* pergunta de novo */ } };
+
   /* A versão antiga sincronizou depois desta: ela não conhece as exclusões nem a ordem daqui, e o que ela anotou como "já enviado" pode não
      bater com o registro. A sincronização fica pausada até o usuário ativar de novo (com cópia de segurança e conferência completa). */
   let syncPausada = false;
@@ -409,8 +429,8 @@ const MovixRegistro = (function () {
     if (superado) try { localStorage.setItem(EPOCA, String(r.controle.epoca)); } catch (e) { /* tenta na próxima abertura */ }
     LISTAS.forEach((nome) => {
       const E = carregado[nome], g = estadosDoTexto(ler(chaveDaLista(nome)), valido), vivos = [...E].filter(([, e]) => e.s.length);
-      if (g ? g.size === vivos.length && vivos.every(([id, e]) => g.has(id) && mesmoEstado(e, g.get(id)) && !foraDeOrdem(e, g.get(id))) : !vivos.length) return;
-      try { localStorage.setItem(chaveDaLista(nome), "[" + vivos.map(([, e]) => textoDoEstado(e)).join(",") + "]"); } catch (e) { espelhoAtrasado.add(nome); if (superado) localStorage.removeItem(chaveDaLista(nome)); }      // sem lugar: melhor nada do que a lista de antes da restauração
+      if (g ? g.size === vivos.length && vivos.every(([id, e]) => g.has(id) && mesmoEstado(e, g.get(id)) && !foraDeOrdem(e, g.get(id))) : !vivos.length) { if (g) marcarLista(nome, ler(chaveDaLista(nome))); return; }
+      try { localStorage.setItem(chaveDaLista(nome), "[" + vivos.map(([, e]) => textoDoEstado(e)).join(",") + "]"); marcarLista(nome, ler(chaveDaLista(nome))); } catch (e) { espelhoAtrasado.add(nome); if (superado) localStorage.removeItem(chaveDaLista(nome)); }      // sem lugar: melhor nada do que a lista de antes da restauração
     });
     r.registros.forEach((x) => { if (!x.s.length) excluidos.push(x); });
     excluidos.forEach((x) => {
@@ -513,7 +533,7 @@ const MovixRegistro = (function () {
     FORMATO, LISTAS, PREFERENCIAS, entrar, abrir, anotar, confirmado, gravar, atualizar, substituir, copiaInicial, espelhoAtrasado,
     congelar: (sim) => { congelado = sim; if (!sim) agendar(); }, parada: () => desatualizada || congelado,
     estados: (nome) => (carregado && carregado[nome]) || new Map(),
-    marcar, pronto: () => Boolean(carregado),
+    marcarLista, lerSumidos, esquecerSumidos, resumo, marcar, pronto: () => Boolean(carregado),
     syncPausadaPorVersaoAntiga: () => syncPausada,
     definirReceptor: (f) => { aoReceber = f; }
   };

@@ -171,7 +171,8 @@ T("C1-C5 Inventário: ausentes/ilegíveis registrados, omissão silenciosa, chav
   eq(meta.inventario.estados[K(iso, "frete")], "ausente", "frete ausente registrado"); eq(meta.inventario.estados[K(iso, "movimentacoes")], "presente_legivel", "movimentações legíveis");
   ok(meta.inventario.foraDoCatalogo.indexOf(K(iso, "teste")) !== -1, "chave desconhecida listada"); ok(K(iso, "teste") in pl.dados, "e capturada");
   ok(Object.keys(pl.dados).every((k) => k.indexOf(iso + "-motograna:") === 0), "só chaves do prefixo"); ok(JSON.stringify(pl.dados).indexOf("SEGREDO") === -1, "nenhum token no payload");
-  eq(meta.completude.catalogadas, 13, "13 chaves catalogadas"); ok(meta.completude.ausentes >= 2, "ausentes contados");
+  eq(meta.completude.catalogadas, 22, "22 chaves catalogadas");
+  for (const k of ["estimativas", "servicos", "atendimentos", "clientes", "fontes", "turnoFontes", "pagamentosFonte", "perfil", "fidelidade"]) ok(K(iso, k) in meta.inventario.estados, k + " no catálogo"); ok(meta.completude.ausentes >= 2, "ausentes contados");
   localStorage.removeItem(K(iso, "turnos"));                                    // omissão silenciosa de uma lista que existia
   const b = await m.api.garantir({ origem: "manual" }), mb = (await m.api.listar()).find((x) => x.id === b.id);
   eq(mb.qualidade, "suspeito", "omissão => suspeito"); ok(mb.avisos.some((x) => x.indexOf("chave_ausente:") === 0), "aviso de chave ausente");
@@ -228,12 +229,12 @@ async function preparaRestauracao(iso, hook, mutar) {
   if (mutar) mutar();
   return { f, id: a.id, m: await novo(iso, hook) };
 }
-T("T8 Restaurar snapshot válido: dados recuperados, hashes iguais, chaves fora do plano e movix:sync intactas", async (iso) => {
-  localStorage.setItem(SYNC(iso), JSON.stringify({ ativo: false, usuario: null, x: 1 })); const { f, id, m } = await preparaRestauracao(iso, null, () => { localStorage.setItem(K(iso, "turnoAtual"), JSON.stringify({ inicio: 5, pausas: [] })); });
+T("T8 Restaurar snapshot válido: dados recuperados, hashes iguais, chaves fora do plano intactas e histórico da sincronização zerado", async (iso) => {
+  localStorage.setItem(SYNC(iso), JSON.stringify({ ativo: false, usuario: null, x: 1, snapshot: { movimentacoes: { m1: "h" } }, ultimoPull: { movimentacoes: "2026-01-01" }, enviando: { m1: 1 }, migracao: "p" })); const { f, id, m } = await preparaRestauracao(iso, null, () => { localStorage.setItem(K(iso, "turnoAtual"), JSON.stringify({ inicio: 5, pausas: [] })); });
   const r = await m.api.restaurar(id, {}); ok(r.ok, "restaurou: " + JSON.stringify(r)); const d = lsDados(iso);
   f.veiculos = JSON.stringify(JSON.parse(f.veiculos).map((v) => Object.assign(v, { kmAtual: 0 })));   // hodômetro ausente vira 0 na restauração (ver T8b)
   for (const k of Object.keys(f)) eq(await sha(d[K(iso, k)] || ""), await sha(f[k]), "hash de " + k);
-  eq(d[K(iso, "turnoAtual")], JSON.stringify({ inicio: 5, pausas: [] }), "turnoAtual atual NÃO foi tocado"); eq(localStorage.getItem(SYNC(iso)), JSON.stringify({ ativo: false, usuario: null, x: 1 }), "movix:sync intacto");
+  eq(d[K(iso, "turnoAtual")], JSON.stringify({ inicio: 5, pausas: [] }), "turnoAtual atual NÃO foi tocado"); eq(localStorage.getItem(SYNC(iso)), JSON.stringify({ ativo: false, usuario: null, x: 1, snapshot: {}, ultimoPull: {}, enviando: {}, migracao: null }), "movix:sync: histórico zerado (senão uma exclusão antiga desfaria a restauração), sem ativar e sem mexer no resto");
   eq(localStorage.getItem(RECUP(iso)), null, "marcador limpo"); const snaps = await m.api.listar(); ok(snaps.some((s) => s.origem === "pre_restauracao"), "snapshot de segurança existe"); ok(snaps.some((s) => s.id === id), "o snapshot de origem NÃO foi apagado pela retenção");
 });
 T("T8b Hodômetro na restauração: o km nunca diminui, veículo só do estado atual é mantido e o padrão nunca usado não volta", async (iso) => {

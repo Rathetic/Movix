@@ -116,7 +116,7 @@
     rotaAtual = rota;
     areaAtual = area;
     document.querySelectorAll("[data-pagina]").forEach((el) => el.classList.toggle("pagina-ativa", el.dataset.pagina === rota));
-    document.querySelectorAll("[data-rota]").forEach((el) => {
+    document.querySelectorAll("body [data-rota]").forEach((el) => {
       if (el.dataset.rota === rota) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current");
     });
     // áreas da página (ex.: Garagem): mostra só a escolhida e marca a aba dela

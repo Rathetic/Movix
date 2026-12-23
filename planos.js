@@ -198,12 +198,15 @@
     sem_conexao: "Sem conexão com a internet. Tente de novo quando estiver online."
   };
 
+  // O app vende "PRO"; o servidor ainda escreve "Premium" nas mensagens. O identificador interno "premium" não muda
+  const doServidor = (m) => (typeof m === "string" ? m.replace(/\bpremium\b/gi, "PRO") : "");
+
   async function executarAcao(funcao, corpo) {
     if (ocupado) return { ok: false, mensagem: "Aguarde a operação anterior terminar." };
     ocupado = true; renderizar();
     try {
       const r = await chamar("/functions/v1/" + funcao, corpo);
-      const mensagem = (r.json && typeof r.json.mensagem === "string" && r.json.mensagem) || MENSAGEM_FALHA[r.erro] || "Não foi possível concluir agora. Tente novamente.";
+      const mensagem = (r.json && doServidor(r.json.mensagem)) || MENSAGEM_FALHA[r.erro] || "Não foi possível concluir agora. Tente novamente.";
       const ok = r.status === 200;
       if (ok) await consultar();                    // o plano exibido vem sempre de uma nova consulta ao servidor
       return { ok, mensagem, resultado: r.json && r.json.resultado };
@@ -261,7 +264,12 @@
     try { const x = new URL(u); return x.protocol === "https:" && (x.hostname === "asaas.com" || x.hostname.endsWith(".asaas.com")); } catch (e) { return false; }
   }
 
+  // Trava única das vendas (config.js). Desligada: nada de assinar, testar grátis ou usar código, mesmo com o servidor respondendo
+  const vendasLigadas = () => typeof MOVIX_CONFIG !== "undefined" && Boolean(MOVIX_CONFIG) && MOVIX_CONFIG.vendas === true;
+  const VENDAS_DESLIGADAS = { ok: false, mensagem: "A contratação do PRO estará disponível em breve." };
+
   async function assinar(ciclo, dados) {
+    if (!vendasLigadas()) return VENDAS_DESLIGADAS;
     if (ocupado) return { ok: false, mensagem: "Aguarde a operação anterior terminar." };
     if (appNativo()) return { ok: false, mensagem: "No app Android, a assinatura pela Google Play chega em breve." };
     ocupado = true; renderizar();
@@ -272,9 +280,9 @@
       const j = r.json && typeof r.json === "object" ? r.json : {};
       if (r.status === 200 && j.resultado === "checkout" && urlAsaas(j.url)) {
         checkoutAberto = Date.now();
-        return { ok: true, url: j.url, mensagem: typeof j.mensagem === "string" ? j.mensagem : "Abrindo o pagamento." };
+        return { ok: true, url: j.url, mensagem: doServidor(j.mensagem) || "Abrindo o pagamento." };
       }
-      const mensagem = (r.status !== 200 && typeof j.mensagem === "string" && j.mensagem) || MENSAGEM_FALHA[r.erro]
+      const mensagem = (r.status !== 200 && doServidor(j.mensagem)) || MENSAGEM_FALHA[r.erro]
         || (r.status === 404 ? "A assinatura ainda não está disponível." : "Não foi possível abrir o pagamento agora. Tente novamente.");
       return { ok: false, resultado: j.resultado, mensagem };
     } finally { ocupado = false; renderizar(); }
@@ -297,7 +305,7 @@
     const r = await chamar("/functions/v1/verificar-compra-play", { purchaseToken: String(purchaseToken || "").slice(0, 4096) });
     const j = r.json && typeof r.json === "object" ? r.json : {};
     if (r.status === 200) await consultar();
-    return { ok: r.status === 200, mensagem: (typeof j.mensagem === "string" && j.mensagem) || MENSAGEM_FALHA[r.erro] || "Não foi possível confirmar a compra agora. Ela será conferida de novo ao abrir o app." };
+    return { ok: r.status === 200, mensagem: doServidor(j.mensagem) || MENSAGEM_FALHA[r.erro] || "Não foi possível confirmar a compra agora. Ela será conferida de novo ao abrir o app." };
   }
   const MENSAGEM_PLAY = {
     cancelado: "Compra cancelada.",
@@ -306,6 +314,7 @@
     indisponivel: "A Google Play não está disponível agora. Tente de novo."
   };
   async function comprarPlay(ciclo) {
+    if (!vendasLigadas()) return VENDAS_DESLIGADAS;
     const ponte = ponteBilling(), uid = uidAtual();
     if (!ponte || !uid) return { ok: false, mensagem: "A assinatura pela Google Play ainda não está disponível neste aparelho." };
     if (ocupado) return { ok: false, mensagem: "Aguarde a operação anterior terminar." };
@@ -345,10 +354,10 @@
     if (w) { try { w.opener = null; } catch (e) { /* ignora */ } } else location.assign(url);
   }
 
-  const iniciarTeste = () => executarAcao("iniciar-teste-premium");
+  const iniciarTeste = () => (!vendasLigadas() ? Promise.resolve(VENDAS_DESLIGADAS) : executarAcao("iniciar-teste-premium"));
   // Código de fundador: só no site (decisão de 04/12/2026, por causa da política de pagamentos da Google Play). No app
   // Android o campo não aparece e o resgate é recusado aqui; o Vitalício resgatado no site vale no Android pela conta.
-  const resgatarCodigo = (codigo) => appNativo()
+  const resgatarCodigo = (codigo) => !vendasLigadas() ? Promise.resolve(VENDAS_DESLIGADAS) : appNativo()
     ? Promise.resolve({ ok: false, mensagem: "O código de fundador não está disponível no app." })
     : executarAcao("resgatar-codigo-fundador", { codigo: String(codigo || "").slice(0, 64) });
 
@@ -407,9 +416,9 @@
     }
     const podeAgir = logado && cfgOk && estado.erro !== "indisponivel" && !ocupado;
     const blocoTeste = $("blocoTestePremium");
-    blocoTeste.hidden = !(logado && d.plano === "free" && d.teste_disponivel && estado.fonte === "servidor");
+    blocoTeste.hidden = !(vendasLigadas() && logado && d.plano === "free" && d.teste_disponivel && estado.fonte === "servidor");
     $("btnTestePremium").disabled = !podeAgir;
-    $("blocoFundador").hidden = !logado || d.origem === "vitalicio" || appNativo();   // no app Android: só no site
+    $("blocoFundador").hidden = !vendasLigadas() || !logado || d.origem === "vitalicio" || appNativo();   // no app Android: só no site
     $("btnResgatarCodigo").disabled = !podeAgir;
     $("btnTenhoCodigo").disabled = !logado;
     renderizarAssinatura(logado, cfgOk, d);
@@ -467,7 +476,7 @@
       const r = await chamar("/functions/v1/excluir-conta", { senha: String(senha || "").slice(0, 200), origem: "app" });
       // 404 = a função não está publicada: nada foi pedido. Passa a mostrar o pedido por e-mail.
       if (r.status === 404) servicoExclusao = false;
-      const mensagem = (r.json && typeof r.json.mensagem === "string" && r.json.mensagem) || MENSAGEM_FALHA[r.erro] ||
+      const mensagem = (r.json && doServidor(r.json.mensagem)) || MENSAGEM_FALHA[r.erro] ||
         (r.status === 404 ? "A exclusão automática ainda não está disponível no servidor. Nada foi alterado: peça a exclusão por e-mail." : "Não foi possível concluir agora. Tente novamente.");
       return { ok: r.status === 200, mensagem, resultado: r.json && r.json.resultado };
     } finally { ocupado = false; renderizar(); }
@@ -697,21 +706,21 @@
     if (!bloco) return;
     const nativo = appNativo(), pago = d.plano === "premium" && (d.origem === "assinatura" || d.origem === "tolerancia");
     const renova = pago && !d.cancelar_no_fim;
-    const mostrar = logado && cfgOk && !nativo && estado.fonte === "servidor" && d.origem !== "vitalicio" && !(renova && d.ciclo === "anual");
+    const mostrar = vendasLigadas() && logado && cfgOk && !nativo && estado.fonte === "servidor" && d.origem !== "vitalicio" && !(renova && d.ciclo === "anual");
     bloco.hidden = !mostrar;
     $("btnAssinarMensal").hidden = renova;                           // assinante mensal só pode ir para o anual
     $("btnAssinarAnual").textContent = renova && d.ciclo === "mensal" ? "Mudar para o anual: R$ 119,90" : "Assinar anual: R$ 119,90";
     $("btnAssinarMensal").disabled = $("btnAssinarAnual").disabled = $("btnContinuarPagamento").disabled = ocupado;
     const indisp = $("assinarIndisponivel");
     indisp.hidden = mostrar || d.origem === "vitalicio" || (renova && d.ciclo === "anual");
-    indisp.textContent = nativo ? "No app Android, a assinatura pela Google Play chega em breve."
+    indisp.textContent = !vendasLigadas() ? VENDAS_DESLIGADAS.mensagem : nativo ? "No app Android, a assinatura pela Google Play chega em breve."
       : !logado ? "Entre na sua conta para assinar o PRO." : "A contratação do PRO estará disponível em breve.";
     const cancelar = $("btnCancelarAssinatura");
     cancelar.hidden = !(logado && renova && estado.fonte === "servidor" && canal !== "google_play");
     cancelar.disabled = ocupado;
     // Google Play (app Android com a ponte instalada)
     const ponte = ponteBilling(), blocoPlay = $("blocoAssinarPlay");
-    const mostrarPlay = Boolean(ponte) && logado && cfgOk && estado.fonte === "servidor" && d.origem !== "vitalicio" && !(renova && d.ciclo === "anual");
+    const mostrarPlay = vendasLigadas() && Boolean(ponte) && logado && cfgOk && estado.fonte === "servidor" && d.origem !== "vitalicio" && !(renova && d.ciclo === "anual");
     blocoPlay.hidden = !mostrarPlay;
     $("btnPlayMensal").hidden = renova;
     $("btnPlayAnual").textContent = renova && d.ciclo === "mensal" ? "Mudar para o anual pela Google Play" : "Assinar anual pela Google Play";

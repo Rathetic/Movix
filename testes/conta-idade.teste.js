@@ -25,31 +25,46 @@ const caso = (nome, fn, op = {}) => test("conta e idade: " + nome, async () => {
   const $ = (id) => app.w.document.getElementById(id), clicar = (id) => $(id).click();
   const enviar = async () => { $("formAuth").dispatchEvent(new app.w.Event("submit", { cancelable: true })); await app.espera(40); };
   const preencher = (d = {}) => { $("authEmail").value = d.email || "A@b.com"; $("authSenha").value = d.senha || "senha1234"; $("authConfirmar").value = d.senha || "senha1234"; };
-  try { if (op.lobby) app.ev(ler("lobby.js")); await app.espera(20); await fn({ app, $, clicar, enviar, preencher, pedidos: servidor.pedidosConta, msg: () => $("mensagemAuth").textContent }); } finally { app.fechar(); }
+  const cadastro = (d = {}) => { preencher(); Object.entries({ authNome: "Ana", authSobrenome: "de  Souza", authNascimento: "1990-05-20", ...d }).forEach(([k, v]) => { $(k).value = v; }); };
+  try { if (op.lobby) app.ev(ler("lobby.js")); await app.espera(20); await fn({ app, $, clicar, enviar, preencher, cadastro, pedidos: servidor.pedidosConta, msg: () => $("mensagemAuth").textContent }); } finally { app.fechar(); }
 });
 
 /* ---------- cadastro ---------- */
-caso("criar conta exige a declaração, que começa desmarcada, e nada é enviado sem ela", async ({ app, $, enviar, preencher, pedidos, msg }) => {
-  assert.equal($("campoIdadeAuth").hidden, true, "não aparece em Entrar"); app.ev('definirModoAuth("criar")');
-  assert.equal($("campoIdadeAuth").hidden, false); assert.equal($("authIdade").checked, false);
-  preencher(); await enviar(); assert.equal(pedidos.length, 0); assert.match(msg(), /18 anos/); assert.equal(app.ls(CHAVE), null);
+caso("criar conta exige nome, sobrenome e 18 anos, e não pede CPF; nada é enviado sem isso", async ({ app, $, enviar, cadastro, pedidos, msg }) => {
+  assert.equal($("campoNomeAuth").hidden, true, "não aparece em Entrar"); app.ev('definirModoAuth("criar")'); assert.equal($("campoNomeAuth").hidden, false); assert.equal($("authCpf"), null); assert.doesNotMatch($("formAuth").textContent, /CPF/);
+  const hoje = new Date(), dia = (anos, mais) => { const d = new Date(hoje.getFullYear() - anos, hoje.getMonth(), hoje.getDate() + mais); return app.ev("dataParaTexto(new Date(" + d.getTime() + "))"); };
+  for (const [d, re] of [[{ authNome: " " }, /seu nome/], [{ authNome: "1" }, /seu nome/], [{ authSobrenome: "" }, /sobrenome/],
+    [{ authNascimento: "" }, /nascimento/], [{ authNascimento: "1800-01-01" }, /nascimento/], [{ authNascimento: dia(-1, 0) }, /nascimento/], [{ authNascimento: dia(18, 1) }, /18 anos/]]) {
+    cadastro(d); await enviar(); assert.match(msg(), re, JSON.stringify(d)); assert.equal(pedidos.length, 0); assert.equal(app.ls(CHAVE), null);
+  }
+  cadastro({ authNascimento: dia(18, 0) }); await enviar(); assert.equal(pedidos.length, 1, "18 anos hoje pode");
 }, { respostas: { "/signup": novaConta } });
-caso("com a declaração, a conta é criada, a resposta fica só no aparelho e a caixa volta desmarcada", async ({ app, $, enviar, preencher, pedidos }) => {
-  app.ev('definirModoAuth("criar")'); preencher(); $("authIdade").checked = true; await enviar();
-  assert.equal(pedidos.length, 1); assert.deepEqual(pedidos[0].corpo, { email: "a@b.com", password: "senha1234", data: {} }, "nenhum dado de idade vai ao servidor");
-  const r = app.lsJson(CHAVE); assert.equal(r.maior18, true); assert.deepEqual(Object.keys(r).sort(), ["em", "maior18"]); assert.ok(Math.abs(Date.parse(r.em) - Date.now()) < 60000);
-  assert.equal($("authIdade").checked, false); assert.equal(app.ev("modoAuth"), "entrar"); assert.equal($("btnAuth").textContent, "Entrar", "o botão acompanha a aba");
+caso("cadastro certo: só nome e e-mail vão ao servidor; a data de nascimento não é guardada nem enviada", async ({ app, $, enviar, cadastro, pedidos }) => {
+  app.ev('definirModoAuth("criar")'); cadastro(); await enviar();
+  assert.equal(pedidos.length, 1); assert.deepEqual(pedidos[0].corpo, { email: "a@b.com", password: "senha1234", data: { nome: "Ana de Souza" } });
+  const guardado = JSON.stringify(Object.entries(app.w.localStorage)); assert.ok(!guardado.includes("1990-05-20"));
+  ["authNascimento", "authNome", "authSobrenome"].forEach((id) => assert.equal($(id).value, "", id));
+  const r = app.lsJson(CHAVE); assert.equal(r.maior18, true); assert.deepEqual(Object.keys(r).sort(), ["em", "maior18"]);
+  assert.equal(app.ev("modoAuth"), "entrar"); assert.equal($("btnAuth").textContent, "Entrar", "o botão acompanha a aba");
 }, { respostas: { "/signup": novaConta } });
-caso("cadastro recusado não registra a declaração", async ({ app, $, enviar, preencher }) => {
-  app.ev('definirModoAuth("criar")'); preencher(); $("authIdade").checked = true; await enviar(); assert.equal(app.ls(CHAVE), null);
+caso("cadastro recusado não registra a idade e apaga a data do campo, sem apagar o nome", async ({ app, $, enviar, cadastro }) => {
+  app.ev('definirModoAuth("criar")'); cadastro(); await enviar(); assert.equal(app.ls(CHAVE), null);
+  assert.equal($("authNascimento").value, ""); assert.equal($("authNome").value, "Ana");
 }, { respostas: { "/signup": () => [429, { error_code: "over_email_send_rate_limit" }] } });
+caso("desistir do cadastro apaga a data: outra aba, outra página, voltar e fechar; erro de preenchimento a mantém", async ({ app, $, enviar, cadastro }) => {
+  const evento = (n) => app.w.dispatchEvent(new app.w.Event(n));
+  for (const sair of [() => app.ev('definirModoAuth("entrar")'), () => evento("hashchange"), () => evento("popstate"), () => evento("pagehide")]) {
+    app.ev('definirModoAuth("criar")'); cadastro(); sair(); assert.equal($("authNascimento").value, "", String(sair));
+  }
+  app.ev('definirModoAuth("criar")'); cadastro({ authNome: "" }); await enviar(); assert.equal($("authNascimento").value, "1990-05-20");
+});
 caso("entrar não pede a declaração", async ({ app, enviar, preencher, pedidos }) => {
   preencher(); await enviar(); assert.equal(pedidos.length, 1); assert.ok(app.ls("movix:sessao"));
 }, { respostas: { "/token": () => [200, { access_token: "a", refresh_token: "r", expires_in: 3600, user: { id: "u1", email: "a@b.com" } }] } });
 
 /* ---------- confirmação do e-mail ---------- */
-caso("depois do cadastro aparece o reenvio, com espera de 1 minuto", async ({ app, $, clicar, enviar, preencher, pedidos }) => {
-  assert.equal($("btnReenviar").hidden, true); app.ev('definirModoAuth("criar")'); preencher(); $("authIdade").checked = true; await enviar();
+caso("depois do cadastro aparece o reenvio, com espera de 1 minuto", async ({ app, $, clicar, enviar, cadastro, pedidos }) => {
+  assert.equal($("btnReenviar").hidden, true); app.ev('definirModoAuth("criar")'); cadastro(); await enviar();
   assert.equal($("btnReenviar").hidden, false); assert.equal($("btnReenviar").disabled, true); assert.match($("btnReenviar").textContent, /\d+ s/);
   clicar("btnReenviar"); app.ev("aoReenviar()"); await app.espera(20); assert.equal(pedidos.filter((p) => p.rota === "/resend").length, 0, "a espera vale mesmo sem o botão");
 }, { respostas: { "/signup": novaConta, "/resend": () => [200, {}] } });
