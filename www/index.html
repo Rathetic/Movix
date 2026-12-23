@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=18">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script src="capacitor.js"></script>
@@ -186,6 +186,17 @@
       <p id="textoVersiculo"></p>
       <small id="refVersiculo"></small>
       <button type="button" id="btnOutroVersiculo" class="btn-link">Outra frase 🔄</button>
+    </section>
+
+    <!-- DECLARAÇÃO DE IDADE (auth.js): aparece até a pessoa confirmar; não bloqueia o uso -->
+    <section data-pagina="inicio" id="blocoIdade" class="painel bloco-idade" aria-labelledby="tituloIdade" hidden>
+      <h2 id="tituloIdade">Confirme sua idade</h2>
+      <p id="textoIdade" class="dica" role="status">O Movix é destinado a pessoas com 18 anos ou mais. A resposta fica só neste aparelho.</p>
+      <div class="acoes-idade">
+        <button type="button" id="btnIdadeSim" class="btn-principal">Tenho 18 anos ou mais</button>
+        <button type="button" id="btnIdadeNao" class="btn-secundario">Tenho menos de 18</button>
+      </div>
+      <a id="linkIdadeBackup" href="#/backup" hidden>Exportar meus dados</a>
     </section>
 
     <!-- 1. DASHBOARD: totais gerais (histórico completo, sem filtro de período) -->
@@ -1020,10 +1031,14 @@
             <label for="authConfirmar">Confirmar senha</label>
             <input type="password" id="authConfirmar" autocomplete="new-password">
           </div>
+          <div id="campoIdadeAuth" hidden>
+            <label class="check"><input type="checkbox" id="authIdade"> Declaro que tenho 18 anos ou mais</label>
+          </div>
           <p id="authDocumentos" class="dica auth-documentos" data-documento-texto hidden>Ao criar a conta, você concorda com os <a href="termos.html" data-documento="termos">Termos de Uso</a> e declara que leu a <a href="privacidade.html" data-documento="privacidade">Política de Privacidade</a>.</p>
           <p id="mensagemAuth" class="aviso" role="alert"></p>
           <button type="submit" id="btnAuth" class="btn-principal">Entrar</button>
         </form>
+        <button type="button" id="btnReenviar" class="btn-secundario btn-largo espaco-topo" hidden>Reenviar e-mail de confirmação</button>
         <button type="button" id="btnEsqueci" class="btn-link">Esqueci minha senha</button>
       </div>
 
@@ -1566,6 +1581,16 @@
     <p class="dica">Sem autorizar, o km automático não funciona. O turno segue normal e você informa o km manualmente ao encerrar.</p>
     <button type="button" id="btnGpsContinuar" class="btn-principal">Continuar</button>
     <button type="button" id="btnGpsDepois" class="btn-secundario">Agora não, informo o km depois</button>
+  </dialog>
+
+  <!-- IDADE ANTES DE USAR SEM CONTA (lobby.js, usarSemConta) -->
+  <dialog id="dlgIdade" class="dlg-turno" aria-labelledby="tituloDlgIdade">
+    <h3 id="tituloDlgIdade">Você tem 18 anos ou mais?</h3>
+    <p class="dica">O Movix é destinado a adultos que trabalham por conta própria. A resposta fica só neste aparelho.</p>
+    <p id="avisoDlgIdade" class="aviso erro-msg" role="alert"></p>
+    <button type="button" id="btnDlgIdadeSim" class="btn-principal">Tenho 18 anos ou mais</button>
+    <button type="button" id="btnDlgIdadeNao" class="btn-secundario">Tenho menos de 18</button>
+    <button type="button" id="btnDlgIdadeVoltar" class="btn-link">Voltar</button>
   </dialog>
 
   <!-- BOTÃO VOLTAR DO ANDROID COM TURNO ABERTO (script.js, aoVoltarNoTurno) -->

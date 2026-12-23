@@ -47,8 +47,18 @@ function voltarParaLobby() {
 }
 
 function usarSemConta() {
+  const dlg = $("dlgIdade");
+  if (!maioridadeDeclarada()) {
+    if (typeof dlg.showModal !== "function") { if (!confirm("Você tem 18 anos ou mais?")) return; declararMaioridade(); }
+    else { $("avisoDlgIdade").textContent = ""; dlg.showModal(); return; }
+  }
   definirModoLocal(true);
   aplicarTela("app");
+}
+function aoConfirmarIdade() {
+  declararMaioridade();
+  $("dlgIdade").close();
+  usarSemConta();
 }
 
 function aoVoltarNoNavegador() {
@@ -72,6 +82,9 @@ function iniciarLobby() {
   $("lobbyEntrar").addEventListener("click", () => abrirAuth("entrar"));
   $("lobbyCriar").addEventListener("click", () => abrirAuth("criar"));
   $("lobbyLocal").addEventListener("click", usarSemConta);
+  $("btnDlgIdadeSim").addEventListener("click", aoConfirmarIdade);
+  $("btnDlgIdadeNao").addEventListener("click", () => { $("avisoDlgIdade").textContent = "O Movix é destinado a pessoas com 18 anos ou mais."; });
+  $("btnDlgIdadeVoltar").addEventListener("click", () => $("dlgIdade").close());
   $("authVoltar").addEventListener("click", voltarParaLobby);
   document.addEventListener("movix:auth", aoMudarSessao);
   window.addEventListener("popstate", aoVoltarNoNavegador);

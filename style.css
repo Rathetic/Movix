@@ -1470,3 +1470,9 @@ html[data-atividade="corrida"] .so-entrega { display: none; }
 #blocoBrinde { margin-top: var(--sp-2); }
 .item.cli-item .valor { color: var(--texto); }
 .cli-sumidos { margin: var(--sp-2) 0 0; padding-left: var(--sp-4); font-size: var(--fs-sm); color: var(--texto-suave); }
+
+/* Declaração de idade no Início */
+.acoes-idade { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+.acoes-idade button { flex: 1 1 180px; }
+.bloco-idade a { display: inline-flex; align-items: center; min-height: var(--alvo-toque); color: var(--violeta-claro, #A77AFF); }
+.bloco-idade [hidden] { display: none; }

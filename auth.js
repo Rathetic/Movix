@@ -5,7 +5,7 @@
    (usa $, el, toast e linhaInfo definidos lá).
    Os DADOS do app continuam no LocalStorage; a sincronização é a etapa 3.4.
    Organização: 1 Configuração • 2 Chamadas à API • 3 Sessão • 4 Ações
-                • 5 Links de e-mail • 6 Tela • 7 Inicialização
+                • 5 Links de e-mail • 6 Declaração de idade • 7 Tela • 8 Inicialização
    ===================================================== */
 
 const SESSAO_CHAVE = "movix:sessao";   // não é incluída nos backups
@@ -16,6 +16,8 @@ const TEMPO_LIMITE_MS = 15000;         // requisição de autenticação inteira
 const ESPERAS_RENOVACAO_MS = [2000, 5000, 15000, 30000, 60000];
 const RETRY_AFTER_MAX_MS = 3600000;    // um Retry-After exagerado não bloqueia a renovação por mais de 1 h
 const SENHA_MIN = 8;
+const REENVIO_ESPERA_MS = 60000;       // entre dois e-mails de confirmação (o servidor também limita)
+const IDADE_CHAVE = "movix:idade";     // { maior18: true, em }: só neste aparelho; não vai ao servidor nem aos backups
 
 let sessao = null;          // { access_token, refresh_token, expires_at, user: { id, email, nome } }
 let modoAuth = "entrar";    // "entrar" | "criar"
@@ -27,6 +29,7 @@ let falhasRenovacao = 0;       // falhas temporárias seguidas (posição em ESP
 let esperaRenovacao = "";      // "" = pode renovar; "rede" ou "servidor" = aguardando após uma falha
 let retomadaUsada = false;     // uma retomada já encurtou a espera; volta a valer com sucesso, reconexão ou outra sessão
 let conectado = true;
+let reenvioLiberadoEm = 0, timerReenvio = null;
 
 const agoraSeg = () => Math.floor(Date.now() / 1000);
 const emailValido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
@@ -161,8 +164,10 @@ function traduzirErro(e) {
   return "Não foi possível concluir (erro " + (e.status || "?") + "). Tente novamente.";
 }
 
-// Endereço para onde o link do e-mail volta (só funciona com o app hospedado em http/https)
+// Endereço para onde o link do e-mail volta (só funciona com o app hospedado em http/https).
+// No Android o endereço é interno do app e não abre no navegador: sem ele, o servidor usa o do site.
 function parametroRedirecionamento() {
+  if (appNativo()) return "";
   return location.protocol.startsWith("http") ? "?redirect_to=" + encodeURIComponent(location.origin + location.pathname) : "";
 }
 
@@ -328,14 +333,18 @@ function mostrarMensagemAuth(texto, erro) {
   m.classList.toggle("erro-msg", Boolean(erro));
 }
 
+const textoBotaoAuth = () => (modoAuth === "criar" ? "Criar conta" : "Entrar");
+
 function definirModoAuth(modo) {
   modoAuth = modo;
   document.querySelectorAll("#abasConta .aba").forEach((a) => a.classList.toggle("ativa", a.dataset.modo === modo));
   $("campoNomeAuth").hidden = modo !== "criar";
   $("campoConfirmarAuth").hidden = modo !== "criar";
   $("authDocumentos").hidden = modo !== "criar";   // links da Política de Privacidade e dos Termos antes de criar a conta
+  $("campoIdadeAuth").hidden = modo !== "criar";
   $("btnEsqueci").hidden = modo === "criar";
-  $("btnAuth").textContent = modo === "criar" ? "Criar conta" : "Entrar";
+  $("btnReenviar").hidden = true;
+  $("btnAuth").textContent = textoBotaoAuth();
   $("authSenha").autocomplete = modo === "criar" ? "new-password" : "current-password";
   mostrarMensagemAuth("", false);
 }
@@ -347,9 +356,10 @@ async function aoEnviarAuth(ev) {
   if (modoAuth === "criar") {
     if (senha.length < SENHA_MIN) return mostrarMensagemAuth("A senha precisa ter ao menos " + SENHA_MIN + " caracteres.", true);
     if (senha !== $("authConfirmar").value) return mostrarMensagemAuth("As senhas não são iguais.", true);
+    if (!$("authIdade").checked) return mostrarMensagemAuth("Para criar a conta, marque que você tem 18 anos ou mais.", true);
   } else if (senha === "") return mostrarMensagemAuth("Informe a senha.", true);
 
-  const botao = $("btnAuth"), textoBotao = botao.textContent;
+  const botao = $("btnAuth");
   botao.disabled = true;
   botao.textContent = "Aguarde...";
   mostrarMensagemAuth("", false);
@@ -361,22 +371,56 @@ async function aoEnviarAuth(ev) {
     } else {
       const nome = $("authNome").value.trim().slice(0, 80);
       const d = await authFetch("/signup" + parametroRedirecionamento(), { corpo: { email, password: senha, data: nome ? { nome } : {} } });
+      declararMaioridade();
+      $("authIdade").checked = false;
       if (d && d.access_token) {          // projeto sem confirmação de e-mail: já entra
         guardarSessao(d, d.user);
         toast("Conta criada! Você já está conectado.");
       } else {                            // mensagem neutra: não revela se o e-mail já existia
         definirModoAuth("entrar");
         mostrarMensagemAuth("Pronto! Se o e-mail for novo, enviamos um link de confirmação. Confirme e depois entre.", false);
+        oferecerReenvio(REENVIO_ESPERA_MS);
       }
     }
     $("authSenha").value = ""; $("authConfirmar").value = "";
   } catch (e) {
     mostrarMensagemAuth(traduzirErro(e), true);
+    if (emailNaoConfirmado(e)) oferecerReenvio();
   } finally {
     botao.disabled = false;
-    botao.textContent = textoBotao;
+    botao.textContent = textoBotaoAuth();   // depois do cadastro o formulário passa para "Entrar"
   }
   renderizarConta();
+}
+
+const emailNaoConfirmado = (e) => e.codigo === "email_not_confirmed" || /email not confirmed/i.test(e.message || "");
+
+// Mostra "Reenviar" e conta a espera no próprio botão. Sem argumento, mantém a espera que já corria.
+function oferecerReenvio(esperaMs = 0) {
+  if (esperaMs) reenvioLiberadoEm = Date.now() + esperaMs;
+  $("btnReenviar").hidden = false;
+  atualizarReenvio();
+}
+function atualizarReenvio() {
+  clearTimeout(timerReenvio);
+  const falta = Math.ceil((reenvioLiberadoEm - Date.now()) / 1000), botao = $("btnReenviar");
+  botao.disabled = falta > 0;
+  botao.textContent = falta > 0 ? "Reenviar em " + falta + " s" : "Reenviar e-mail de confirmação";
+  if (falta > 0) timerReenvio = setTimeout(atualizarReenvio, 1000);
+}
+async function aoReenviar() {
+  if (Date.now() < reenvioLiberadoEm) return;
+  const email = $("authEmail").value.trim().toLowerCase();
+  if (!emailValido(email)) return mostrarMensagemAuth("Digite seu e-mail no campo acima e toque de novo em \"Reenviar\".", true);
+  oferecerReenvio(REENVIO_ESPERA_MS);
+  try {
+    await authFetch("/resend" + parametroRedirecionamento(), { corpo: { type: "signup", email } });
+    mostrarMensagemAuth("Se esse e-mail ainda precisar de confirmação, enviamos um novo link. Veja também o spam.", false);
+  } catch (e) {
+    mostrarMensagemAuth(traduzirErro(e), true);
+    reenvioLiberadoEm = e.status === 429 ? Date.now() + Math.max(REENVIO_ESPERA_MS, e.retryAfterMs || 0) : 0;
+    atualizarReenvio();
+  }
 }
 
 async function aoEsqueciSenha() {
@@ -426,6 +470,7 @@ async function processarLinkDoEmail() {
   limparEndereco(); // tokens nunca ficam no endereço
   if (p.get("error_description")) {
     mostrarMensagemAuth("Link inválido ou expirado. Peça um novo.", true);
+    oferecerReenvio();
     return;
   }
   const tokens = { access_token: p.get("access_token"), refresh_token: p.get("refresh_token"), expires_at: p.get("expires_at"), expires_in: p.get("expires_in") };
@@ -439,7 +484,29 @@ async function processarLinkDoEmail() {
   if (secao) secao.scrollIntoView({ behavior: "smooth" });
 }
 
-/* ---------- 6. Tela ---------- */
+/* ---------- 6. Declaração de idade ----------
+   Só a resposta "18 anos ou mais" é guardada. Quem ainda não respondeu vê o pedido no Início, sem bloqueio:
+   os dados continuam acessíveis e podem ser exportados. */
+
+let maioridadeNaMemoria = false;   // vale para esta abertura se não houver espaço para gravar
+
+function maioridadeDeclarada() {
+  try { return maioridadeNaMemoria || JSON.parse(localStorage.getItem(IDADE_CHAVE)).maior18 === true; } catch (erro) { return false; }
+}
+function declararMaioridade() {
+  if (!maioridadeDeclarada()) {
+    maioridadeNaMemoria = true;
+    try { localStorage.setItem(IDADE_CHAVE, JSON.stringify({ maior18: true, em: new Date().toISOString() })); } catch (erro) { /* pergunta de novo na próxima abertura */ }
+  }
+  renderizarIdade();
+}
+function renderizarIdade() { $("blocoIdade").hidden = maioridadeDeclarada(); }
+function aoDeclararMenor() {
+  $("textoIdade").textContent = "O Movix é destinado a pessoas com 18 anos ou mais. Seus dados continuam neste aparelho e você pode exportar uma cópia.";
+  $("linkIdadeBackup").hidden = false;
+}
+
+/* ---------- 7. Tela ---------- */
 
 function renderizarConta() {
   const cfg = lerConfiguracao(), aviso = $("contaAviso");
@@ -464,13 +531,16 @@ function renderizarConta() {
   if (typeof renderizarSync === "function") renderizarSync();
 }
 
-/* ---------- 7. Inicialização ---------- */
+/* ---------- 8. Inicialização ---------- */
 
 async function iniciarAuth() {
   carregarSessao();
   $("abasConta").addEventListener("click", (ev) => { const a = ev.target.closest(".aba"); if (a) definirModoAuth(a.dataset.modo); });
   $("formAuth").addEventListener("submit", aoEnviarAuth);
   $("btnEsqueci").addEventListener("click", aoEsqueciSenha);
+  $("btnReenviar").addEventListener("click", aoReenviar);
+  $("btnIdadeSim").addEventListener("click", declararMaioridade);
+  $("btnIdadeNao").addEventListener("click", aoDeclararMenor);
   $("btnSair").addEventListener("click", aoSair);
   $("formNovaSenha").addEventListener("submit", aoDefinirNovaSenha);
   document.addEventListener("visibilitychange", aoRetomar);
@@ -478,6 +548,7 @@ async function iniciarAuth() {
 
   definirModoAuth("entrar");
   renderizarConta();
+  renderizarIdade();
   await processarLinkDoEmail();
   if (sessao) {
     if (sessao.expires_at - agoraSeg() < MARGEM_RENOVACAO) await renovarSessao();
