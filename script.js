@@ -89,25 +89,28 @@ function formatarData(texto) {
 
 // Campos de número. Com type="number" quem lê é o navegador, no idioma dele: em inglês ele descarta a vírgula e "25,00" virava 2500.
 // Por isso o app lê o texto. O resultado tem ponto ("1.234,56" -> "1234.56"); vazio continua ""; o que não é número vira "inválido",
-// que nenhuma conta aceita (não é "", para não passar por campo em branco). Um ponto só é decimal: "1.234" -> "1.234".
-function textoParaNumero(texto) {
+// que nenhuma conta aceita (não é "", para não passar por campo em branco). Um ponto só, seguido de três algarismos, é milhar: "1.234" -> "1234".
+// Exceção: nos campos com tresCasas (litros, km por litro, preço por litro e por km), "5.899" pode ser o preço da bomba e continua 5,899.
+function textoParaNumero(texto, tresCasas) {
   const t = String(texto).replace(/^\s*(R\$)?\s*|\s+$/g, "");
   if (t === "") return "";
   let n = t;
   if (/^-?\d{1,3}(\.\d{3})+,\d*$/.test(t) || /^-?\d{1,3}(\.\d{3}){2,}$/.test(t)) n = t.replace(/\./g, "").replace(",", ".");        // 1.234,56
   else if (/^-?\d{1,3}(,\d{3})+\.\d*$/.test(t) || /^-?\d{1,3}(,\d{3}){2,}$/.test(t)) n = t.replace(/,/g, "");                       // 1,234.56
+  else if (!tresCasas && /^-?[1-9]\d{0,2}\.\d{3}$/.test(t)) n = t.replace(".", "");                                                        // 1.234
   else n = t.replace(",", ".");
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(n)) return "inválido";
   return n.replace(/^(-?)\./, "$10.").replace(/\.$/, "");
 }
+const CAMPOS_TRES_CASAS = ["consumo", "precoLitro", "litrosCombDespesa", "fretePrecoKm", "editar-litros"];
 const valorNativo = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
 // O resto do app lê e escreve .value como antes (com ponto); só a tela mostra a vírgula.
-function campoNumero(campo) {
+function campoNumero(campo, tresCasas = CAMPOS_TRES_CASAS.includes(campo.id)) {
   campo.type = "text"; campo.autocomplete = "off"; campo.dataset.numero = "1";
   const inicial = valorNativo.get.call(campo);
   Object.defineProperty(campo, "value", {
     configurable: true, enumerable: true,
-    get() { return textoParaNumero(valorNativo.get.call(this)); },
+    get() { return textoParaNumero(valorNativo.get.call(this), tresCasas); },
     set(v) { const t = v === null || v === undefined ? "" : String(v); valorNativo.set.call(this, /^-?\d+\.\d+$/.test(t) ? t.replace(".", ",") : t); }
   });
   if (inicial) campo.value = inicial;
@@ -115,7 +118,7 @@ function campoNumero(campo) {
 }
 const numeroInvalido = (campo) => campo.dataset && campo.dataset.numero === "1" && campo.value === "inválido";
 const avisarNumeroInvalido = () => toast("Confira o número digitado. Exemplo: 1234,56", true);
-document.querySelectorAll('input[type="number"]').forEach(campoNumero);
+document.querySelectorAll('input[type="number"]').forEach((c) => campoNumero(c));
 document.addEventListener("beforeinput", (e) => {      // como no type="number": tecla que não é de número não entra
   if (e.target.dataset && e.target.dataset.numero === "1" && e.inputType === "insertText" && e.data && /[^\d.,-]/.test(e.data)) e.preventDefault();
 }, true);
@@ -125,6 +128,7 @@ document.addEventListener("submit", (e) => {           // campo opcional com nú
   if (!ruim) return;
   e.preventDefault(); e.stopImmediatePropagation();
   avisarNumeroInvalido(); ruim.focus();
+  ruim.setCustomValidity("Confira o número digitado."); ruim.reportValidity(); ruim.setCustomValidity("");      // numa janela (dialog), o aviso de baixo fica escondido
 }, true);
 
 // Gera um identificador único para cada registro

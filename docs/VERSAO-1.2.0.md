@@ -16,7 +16,8 @@ Situação em 22/12/2026: pronta para gerar um APK **de teste**. Nada aqui foi t
 
 Com o navegador em inglês, os campos `type="number"` descartavam a vírgula: `25,00` era gravado como 2500. Agora o app lê o texto digitado
 (`textoParaNumero` e `campoNumero`, em `script.js`), igual em qualquer idioma. Campo novo de número: no HTML, use `type="number"` com `inputmode`; criado por código,
-passe por `campoNumero(campo)`. Um ponto só continua decimal (`1.234` é 1,234). Registros já gravados não são alterados.
+passe por `campoNumero(campo)`. `1.234` é lido como 1234, menos em litros, km por litro, preço por litro
+e preço por km (`CAMPOS_TRES_CASAS`), em que três casas depois do ponto fazem sentido. Registros já gravados não são alterados.
 Digitação real: `node testes/virgula_chromium.js`.
 
 ## Limites dos planos (decisões de 22/12/2026)

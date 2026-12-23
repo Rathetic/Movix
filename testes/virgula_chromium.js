@@ -8,7 +8,7 @@ let falhas = 0;
 const igual = (n, a, b) => { const ok = JSON.stringify(a) === JSON.stringify(b); if (!ok) falhas++; console.log((ok ? "OK    " : "FALHA ") + n + (ok ? "" : " -> " + JSON.stringify(a) + " (esperado " + JSON.stringify(b) + ")")); };
 const SEED = { "movix:modo-local": "1", "movix:maior-idade": "1", "motograna:movimentacoes": "[]",
   "motograna:veiculos": JSON.stringify([{ id: "v1", tipo: "Motocicleta", marca: "", modelo: "", ano: "", placa: "", apelido: "Moto", kmAtual: 10 }]) };
-const VALORES = { "25,00": 25, "25.00": 25, "0,5": 0.5, "1234,56": 1234.56, "1.234,56": 1234.56, "2500": 2500, "a2b5,5c": 25.5 };
+const VALORES = { "25,00": 25, "25.00": 25, "0,5": 0.5, "1234,56": 1234.56, "1.234,56": 1234.56, "2500": 2500, "1.234": 1234, "a2b5,5c": 25.5 };
 
 async function rodar(idioma, base) {
   const loc = idioma.replace("-", "_") + ".UTF-8", b = await chromium.launch({ args: ["--lang=" + idioma], env: { ...process.env, LANGUAGE: idioma.replace("-", "_"), LANG: loc, LC_ALL: loc } });
@@ -44,6 +44,9 @@ async function rodar(idioma, base) {
       await p.waitForFunction((n) => movimentacoes.length > n, antes, { timeout: 3000 }).catch(() => {});
       igual(idioma + ": digitar " + texto, await p.evaluate((n) => movimentacoes.filter((m, i, l) => l.length > n).map((m) => m.valor).filter((v, i, l) => i === 0 || i === l.length - 1).pop(), antes), certo);
     }
+    // preço da bomba, com três casas, digitado com ponto
+    await p.evaluate(() => { const c = document.getElementById("precoLitro"); document.body.prepend(c); c.value = ""; c.focus(); }); await p.keyboard.type("5.899");
+    igual(idioma + ": preço por litro 5.899", await p.evaluate(() => document.getElementById("precoLitro").value), "5.899");
     // colar
     await p.evaluate(() => { const c = document.getElementById("valor"); c.value = ""; c.focus(); document.execCommand("insertText", false, "R$ 1.234,56"); });
     igual(idioma + ": colar R$ 1.234,56", await p.evaluate(() => document.getElementById("valor").value), "1234.56");

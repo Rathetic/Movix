@@ -22,14 +22,22 @@ test("leitura: vírgula, ponto, milhar e texto colado", com(async (a) => {
     "25,00": "25.00", "25.00": "25.00", "0,5": "0.5", ",5": "0.5", "12,": "12", "1234,5": "1234.5", "1234.5": "1234.5", "2500": "2500",
     "1.234,56": "1234.56", "1,234.56": "1234.56", "12.345.678,9": "12345678.9", "1.234.567": "1234567", " R$ 1.234,56 ": "1234.56", "R$\u00a025,00": "25.00",
     "-5": "-5", "-5,5": "-5.5", "": "", "   ": "",
-    // um ponto só continua sendo decimal, como já era
-    "1.234": "1.234"
+    // um ponto só com três algarismos depois é milhar
+    "1.234": "1234", "12.345": "12345", "-1.234": "-1234", "0.123": "0.123", "1.23": "1.23", "1.2345": "1.2345", "1234.567": "1234.567"
   };
   for (const [entra, sai] of Object.entries(casos)) assert.equal(a.json("textoParaNumero(" + JSON.stringify(entra) + ")"), sai, JSON.stringify(entra));
   for (const ruim of ["abc", "1,2,3", "10 a 20", "7e2", "1.23.4", "1,234,56", "-", ",", "1.2,3.4", "12.34,5", "--5"]) {
     const lido = a.json("textoParaNumero(" + JSON.stringify(ruim) + ")");
     assert.ok(lido !== "" && Number.isNaN(Number(lido)) && Number.isNaN(parseFloat(lido)), JSON.stringify(ruim) + " não pode virar número nem campo vazio: " + lido);
   }
+}));
+
+test("litros, km por litro, preço por litro e por km: 5.899 continua 5,899; dinheiro e km rodado: é milhar", com(async (a) => {
+  for (const [id, certo] of Object.entries({ precoLitro: "5.899", litrosCombDespesa: "5.899", consumo: "5.899", fretePrecoKm: "5.899", valor: "5899", campoMeta: "5899", kmHodometro: "5899", kmVeic: "5899", valorAbastecimento: "5899", freteDistManual: "5899" })) {
+    digitar(a, $(a, id), "5.899"); assert.equal($(a, id).value, certo, id);
+    $(a, id).value = 5.899; assert.equal($(a, id).value, "5.899", id + ": número posto pelo app nunca vira milhar");
+  }
+  digitar(a, $(a, "precoLitro"), "1.234,56"); assert.equal($(a, "precoLitro").value, "1234.56");
 }));
 
 test("nenhum campo de número fica na leitura do navegador, nem os criados pelo app", com(async (a) => {
@@ -79,3 +87,16 @@ test("texto que não é número não grava e não conta como campo vazio", com(a
   digitar(a, $(a, "campoMeta"), "8,0,0"); await a.ev("aoSalvarMeta()"); await a.quieto();
   assert.equal(a.json("metaSemanal"), 800);
 }));
+
+test("janela de edição: abre com vírgula, lê milhar e recusa número errado em campo opcional", com(async (a) => {
+  a.ev("HTMLDialogElement.prototype.showModal = function () { this.open = true; }; HTMLDialogElement.prototype.close = function () { this.open = false; }");
+  a.ev("editarRegistro('manutencoes', 'm1')");
+  const v = $(a, "editar-valor"), p = $(a, "editar-proxKm"), form = v.closest("form");
+  assert.equal(cru(a, v), "80,5"); assert.equal(v.type, "text");
+  digitar(a, v, "1.250"); digitar(a, p, "1,2,3");
+  form.dispatchEvent(new a.w.Event("submit", { cancelable: true, bubbles: true })); await a.quieto();
+  assert.equal(a.json("extras.manutencoes[0].valor"), 80.5, "não grava com o opcional errado");
+  digitar(a, p, "3.000");
+  form.dispatchEvent(new a.w.Event("submit", { cancelable: true, bubbles: true })); await a.quieto();
+  assert.equal(a.json("extras.manutencoes[0].valor"), 1250); assert.equal(a.json("extras.manutencoes[0].proxKm"), 3000);
+}, { "motograna:manutencoes": [{ id: "m1", tipo: "Outra", descricao: "Revisão", valor: 80.5, km: 1000, data: "2026-12-01", veiculoId: "v1", proxKm: 2000 }] }));
