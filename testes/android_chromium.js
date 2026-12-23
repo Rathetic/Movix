@@ -5,7 +5,7 @@ const http = require("node:http"), fs = require("node:fs"), path = require("node
 const PROJETO = path.resolve(process.argv[2] || path.join(__dirname, "..")), WWW = path.join(PROJETO, "www");
 const PONTE = path.join(__dirname, "../node_modules/@capacitor/android/capacitor/src/main/assets/native-bridge.js");
 const TIPOS = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
-const METODOS = { BackupFile: { save: "promise" }, BackgroundGeolocation: { start: "callback", stop: "promise", checkPermissions: "promise", getLocationLog: "promise", clearLocationLog: "promise" } };
+const METODOS = { BackupFile: { save: "promise" }, BackgroundGeolocation: { start: "callback", stop: "promise", checkPermissions: "promise", getLocationLog: "promise", clearLocationLog: "promise" }, VoltarNoTurno: { proteger: "promise", sair: "promise", addListener: "callback", removeListener: "promise" } };
 function ladoNativo(METODOS) {
   const c = window.Capacitor; c.Plugins = c.Plugins || {}; c.PluginHeaders = [];
   for (const p in METODOS) {
@@ -15,7 +15,7 @@ function ladoNativo(METODOS) {
 }
 const receptor = `window.chamadas = []; window.permissao = "granted";
   window.androidBridge = { postMessage(t) { const m = JSON.parse(t); if (!m.pluginId) return; chamadas.push(m);
-    if (m.methodName === "start") return;
+    if (["start", "addListener"].includes(m.methodName)) return;
     const data = { checkPermissions: { location: permissao }, getLocationLog: { entries: [] }, save: { saved: true } }[m.methodName] || {};
     setTimeout(() => Capacitor.fromNative({ callbackId: m.callbackId, pluginId: m.pluginId, methodName: m.methodName, success: true, save: false, data }), 5); } };`;
 let bons = 0, total = 0;
@@ -50,6 +50,19 @@ const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
     if (process.env.MOVIX_FOTOS) await p.screenshot({ path: path.join(process.env.MOVIX_FOTOS, "doc-" + nome + ".png") });
     await p.evaluate(() => fecharDocumento());
   }
+  // botão voltar com turno aberto (o turno iniciado acima continua)
+  const voltar = async () => { await p.evaluate(() => chamadas.filter((c) => c.pluginId === "VoltarNoTurno" && c.methodName === "addListener").forEach((m) => Capacitor.fromNative({ callbackId: m.callbackId, pluginId: m.pluginId, methodName: m.methodName, success: true, save: true, data: {} }))); await pausa(150); };
+  const visivel = (s) => p.locator(s).isVisible(), protecao = () => p.evaluate(() => chamadas.filter((c) => c.methodName === "proteger").map((c) => c.options.ativo));
+  igual("turno aberto: o Android recebeu um pedido de proteção e um ouvinte", [await protecao(), await chamou("VoltarNoTurno.addListener")], [[true], 1]);
+  const paradas = await chamou("BackgroundGeolocation.stop"); await voltar();
+  igual("voltar pergunta, com os dois botões à vista", [await visivel("#dlgSair"), await visivel("#btnSairFicar"), await visivel("#btnSairMesmo")], [true, true, true]);
+  igual("a pergunta cabe em 360 px", await p.locator("#dlgSair").evaluate((d) => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= innerWidth), true);
+  if (process.env.MOVIX_FOTOS) await p.screenshot({ path: path.join(process.env.MOVIX_FOTOS, "voltar.png") });
+  await p.click("#btnSairFicar"); igual("cancelar: turno e GPS seguem, sem sair", [await visivel("#dlgSair"), await p.evaluate(() => Boolean(turnoAtual) && gpsNativoAtivo), await chamou("BackgroundGeolocation.stop") - paradas, await chamou("VoltarNoTurno.sair")], [false, true, 0, 0]);
+  await p.evaluate(() => abrirDocumento("termos")); await voltar(); igual("documento aberto: voltar só fecha o documento", [await visivel("#dlgDocumento"), await visivel("#dlgSair")], [false, false]);
+  if (await visivel("#btnMais")) { await p.click("#btnMais"); await voltar(); igual("menu Mais aberto: voltar só fecha o menu", [await visivel("#menuMais"), await visivel("#dlgSair")], [false, false]); } else igual("botão Mais visível", false, true);
+  await voltar(); await p.click("#btnSairMesmo"); await pausa(300); igual("sair: pede ao Android uma vez; o turno continua gravado", [await chamou("VoltarNoTurno.sair"), await p.evaluate(() => Boolean(JSON.parse(localStorage["motograna:turnoAtual"]).inicio)), await p.evaluate(() => extras.turnos.length)], [1, true, 0]);
+  p.on("dialog", (d) => d.accept()); await p.evaluate(() => aoClicarTurnoPrincipal()); await pausa(400); igual("encerrar o turno desliga a proteção", await protecao(), [true, false]);
   igual("sem erros na página", erros, []);
   await nav.close(); srv.close(); console.log(`\n${bons}/${total} aprovados`); process.exit(bons === total ? 0 : 1);
 })();

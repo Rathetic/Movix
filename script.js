@@ -2946,6 +2946,7 @@ const horaLocal = (ms) => { const d = new Date(ms); return String(d.getHours()).
 const formatarCrono = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((n) => String(n).padStart(2, "0")).join(":"); };
 
 function renderizarTurnoAtual() {
+  protegerSaidaNoTurno();
   const agora = Date.now(), principal = $("btnTurnoPrincipal"), pausa = $("btnTurnoPausa");
   $("btnResumoTurno").hidden = Boolean(turnoAtual) || !turnoEncerrado;
   renderizarKmAoVivo();
@@ -3254,6 +3255,52 @@ function renderizarKmAoVivo() {
     : { ok: "GPS ativo", buscando: "buscando sinal do GPS…", semsinal: "sem sinal do GPS", negado: "localização negada: informe o km ao encerrar", recusado: "km automático desligado: informe o km ao encerrar", indisponivel: "GPS indisponível: informe o km ao encerrar", parado: "GPS parado" }[gpsEstado];
   box.textContent = "📍 " + formatarNumero(Math.round(km * 10) / 10) + " km • " + estado + (turnoAtual.gps && turnoAtual.gps.lacuna ? " • houve trecho sem sinal" : "");
   box.hidden = false;
+}
+
+/* --- Botão voltar do Android com turno aberto ---
+   Sair do app pode parar o GPS. Enquanto há turno aberto, o plugin VoltarNoTurno entrega o "voltar" à página, que pergunta antes.
+   Sem turno aberto (e no site), nada é interceptado. */
+const SAIR_ESPERA_GPS_MS = 1500;     // tempo máximo para ler os últimos pontos antes de sair
+let voltarPlugin = null, saidaProtegida = false, saindo = false;
+
+function obterPluginVoltar() {
+  if (voltarPlugin) return voltarPlugin;
+  try {
+    const c = window.Capacitor;
+    if (!c || !c.isNativePlatform() || !c.isPluginAvailable("VoltarNoTurno")) return null;
+    const p = c.registerPlugin("VoltarNoTurno");
+    p.addListener("voltar", aoVoltarNoTurno);
+    return (voltarPlugin = p);   // só vale com o ouvinte ligado
+  } catch (erro) { return null; }
+}
+// avisa o Android só quando muda; se ele recusar, tenta de novo na próxima atualização da tela
+function protegerSaidaNoTurno() {
+  const ativo = Boolean(turnoAtual);
+  if (ativo === saidaProtegida) return;
+  const p = obterPluginVoltar();
+  if (!p) return;
+  saidaProtegida = ativo;
+  Promise.resolve().then(() => p.proteger({ ativo })).catch(() => { if (saidaProtegida === ativo) saidaProtegida = !ativo; });
+}
+function aoVoltarNoTurno() {
+  // primeiro fecha o que estiver por cima: janela aberta (inclusive a própria pergunta) ou o menu "Mais", que já trata Esc
+  const janela = [...document.querySelectorAll("dialog[open]")].pop();
+  if (janela) { janela.close(); return; }
+  if (!document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))) return;
+  const dlg = $("dlgSair");
+  if (typeof dlg.showModal === "function") dlg.showModal();
+  else if (confirm("Sair com o turno aberto?\n\nIsso pode interromper o registro da jornada e o GPS, e os quilômetros podem ficar menores que os reais. O turno não será encerrado.")) sairComTurnoAberto();
+}
+async function sairComTurnoAberto() {
+  if (saindo) return;
+  saindo = true;
+  try {
+    if ($("dlgSair").open) $("dlgSair").close();
+    await Promise.race([lerLogGps(), new Promise((ok) => setTimeout(ok, SAIR_ESPERA_GPS_MS))]);
+    if (turnoAtual) salvarGps(true);   // grava os km contados até aqui; o turno continua aberto
+    await voltarPlugin.sair();
+  } catch (erro) { toast("Não foi possível sair agora. O turno continua aberto.", true); }
+  finally { saindo = false; }
 }
 
 /* --- Resumo de encerramento do turno --- */
@@ -4194,6 +4241,8 @@ function iniciarExtras() {
   carregarTurnoAtual();
   carregarTurnoEncerrado();
   $("btnAtivarGps").addEventListener("click", aoAtivarGps);
+  $("btnSairFicar").addEventListener("click", () => $("dlgSair").close());
+  $("btnSairMesmo").addEventListener("click", sairComTurnoAberto);
   if (turnoAtual && !emPausa()) iniciarGps();   // turno em andamento: retoma o km automático
   document.addEventListener("visibilitychange", () => { if (!document.hidden) lerLogGps(); });   // voltou ao app: recupera os pontos do segundo plano
   carregarMetaMensal();

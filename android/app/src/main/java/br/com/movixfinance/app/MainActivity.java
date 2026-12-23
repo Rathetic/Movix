@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(BackupFilePlugin.class);
+        registerPlugin(VoltarNoTurnoPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
