@@ -102,7 +102,7 @@ function textoParaNumero(texto, tresCasas) {
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(n)) return "inválido";
   return n.replace(/^(-?)\./, "$10.").replace(/\.$/, "");
 }
-const CAMPOS_TRES_CASAS = ["consumo", "precoLitro", "litrosCombDespesa", "fretePrecoKm"];
+const CAMPOS_TRES_CASAS = ["consumo", "precoLitro", "litrosCombDespesa", "fretePrecoKm", "editar-litros"];
 const valorNativo = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
 // O resto do app lê e escreve .value como antes (com ponto); só a tela mostra a vírgula.
 function campoNumero(campo, tresCasas = CAMPOS_TRES_CASAS.includes(campo.id)) {

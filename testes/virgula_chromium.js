@@ -54,7 +54,7 @@ async function rodar(idioma, base) {
     const meta = () => p.evaluate(() => metaSemanal);
     await p.evaluate(async () => { const c = document.getElementById("campoMeta"); document.body.prepend(c); c.value = ""; c.focus(); }); await p.keyboard.type("850,50"); await p.evaluate(() => aoSalvarMeta());
     igual(idioma + ": meta 850,50", await meta(), 850.5);
-    await p.reload(); await p.waitForFunction(() => window.MovixBackup && MovixBackup.estado().inicialConcluido && typeof metaSemanal !== "undefined");
+    await p.evaluate(() => typeof MovixRegistro !== "undefined" && MovixRegistro.confirmado()); await p.reload(); await p.waitForFunction(() => window.MovixBackup && MovixBackup.estado().inicialConcluido && typeof metaSemanal !== "undefined");
     await p.evaluate(() => aoSalvarMeta()); igual(idioma + ": meta reaberta e gravada de novo", await meta(), 850.5);
     igual(idioma + ": sem erros na página", erros, []);
   } finally { await b.close(); }
