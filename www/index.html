@@ -488,6 +488,10 @@
               <select id="atendCliente"></select>
               <div data-modulo="fidelidade" id="blocoBrinde" hidden>
                 <label class="check"><input type="checkbox" id="atendBrinde"> Usar brinde de fidelidade: <span id="textoBrinde"></span></label>
+                <div id="blocoBrindePrograma" hidden>
+                  <label for="atendBrindePrograma">Qual brinde usar</label>
+                  <select id="atendBrindePrograma"></select>
+                </div>
               </div>
             </div>
             <div class="linha-2">
@@ -584,6 +588,20 @@
             <p class="dica">Cada atendimento pago de um cliente vale um selo. Ao completar, o brinde aparece no registro do atendimento. O brinde não lança nada no Financeiro.</p>
             <p id="mensagemFidelidade" class="aviso" role="status"></p>
             <button type="submit" class="btn-principal">Salvar programa</button>
+          </form>
+          <h4 class="subtitulo">Outros programas <span class="selo-premium">PRO</span></h4>
+          <p class="dica">Crie outro brinde, para todos os serviços ou só para um. Cada programa conta os próprios selos: um atendimento pode valer selo em mais de um.</p>
+          <ul id="listaProgramasFidelidade" class="historico"></ul>
+          <form id="formProgramaExtra" novalidate>
+            <div class="linha-2">
+              <div><label for="fidExtraMeta">Brinde a cada (atendimentos)</label><input type="number" id="fidExtraMeta" min="2" max="50" step="1" inputmode="numeric"></div>
+              <div><label for="fidExtraRecompensa">Brinde</label><input type="text" id="fidExtraRecompensa" maxlength="60" placeholder="Ex.: 1 barba grátis"></div>
+            </div>
+            <label for="fidExtraServico">Vale para</label>
+            <select id="fidExtraServico"></select>
+            <p id="mensagemFidelidadeExtra" class="aviso" role="status"></p>
+            <button type="submit" id="btnSalvarProgramaExtra" class="btn-secundario">Adicionar programa</button>
+            <button type="button" id="btnCancelarProgramaExtra" class="btn-link" hidden>Cancelar edição</button>
           </form>
         </div>
 
@@ -1184,7 +1202,7 @@
 
       <p id="planoSemConfig" class="alerta" hidden>Contas não configuradas neste aparelho: o Movix funciona no plano Free, só aqui.</p>
       <div id="planoVisitante" class="conta-card" hidden>
-        <p class="dica">Entre na sua conta para ver seu plano, experimentar o PRO ou usar um código de fundador.</p>
+        <p id="textoPlanoVisitante" class="dica">Entre na sua conta para ver seu plano.</p>
         <a href="#/conta" class="btn-principal btn-largo">Entrar ou criar conta</a>
       </div>
       <div id="planoAtual" class="periodo" hidden></div>
@@ -1499,11 +1517,11 @@
           </details>
           <details class="ajuda-item">
             <summary>O que o PRO acrescenta?</summary>
-            <p>Tudo do Free, com veículos, serviços e clientes ilimitados e os indicadores avançados de rentabilidade no Início. O PRO continua com 1 programa de fidelidade: mais de um está em "Em breve", sem data definida. Preço: R$ 12,90 por mês ou R$ 119,90 por ano. A contratação só é possível quando o aplicativo mostrar o botão de assinatura. O teste grátis é de 7 dias (uma vez por conta, sem cartão e sem cobrança automática). Veja os detalhes em <a href="#/planos">Planos</a>.</p>
+            <p>Tudo do Free, com veículos, serviços e clientes ilimitados e os indicadores avançados de rentabilidade no Início. O PRO continua com 1 programa de fidelidade: mais de um está em "Em breve", sem data definida. Preço: R$ 12,90 por mês ou R$ 119,90 por ano. A contratação só é possível quando o aplicativo mostrar o botão de assinatura. Veja os detalhes em <a href="#/planos">Planos</a>.</p>
           </details>
-          <details class="ajuda-item">
+          <details class="ajuda-item" id="ajudaTeste" hidden>
             <summary>Existe teste grátis?</summary>
-            <p>Sim, 7 dias de PRO sem cartão e sem cobrança ao final. Depois do teste, a conta volta ao Free.</p>
+            <p>Sim, 7 dias de PRO, uma vez por conta, sem cartão e sem cobrança ao final. Depois do teste, a conta volta ao Free.</p>
           </details>
           <details class="ajuda-item">
             <summary>Como cancelo a assinatura?</summary>

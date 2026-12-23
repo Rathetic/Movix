@@ -1991,7 +1991,11 @@ function importarExtras(pacote) {
     $("campoMeta").value = meta;
   }
   const prog = normalizarPrograma(pacote.fidelidade);   // etapa 7: só preenche se este aparelho ainda não tem programa
-  if (!programaSalvo && prog) salvarPrograma(prog);
+  if (prog) {                                            // os programas adicionais que faltam aqui entram (nada é trocado nem apagado)
+    const aqui = programaSalvo ? programaGravado() : null, tenho = new Set(aqui ? extrasDoPrograma(aqui).map((p) => p.id) : []);
+    const novos = extrasDoPrograma(prog).filter((p) => !tenho.has(p.id));
+    if (!aqui) salvarPrograma(prog); else if (novos.length) salvarPrograma(comExtras(aqui, [...extrasDoPrograma(aqui), ...novos]));
+  }
   const mensal = parseFloat(pacote.metaMensal);
   if (metaMensal <= 0 && isFinite(mensal) && mensal > 0) {
     metaMensal = mensal;
@@ -2573,6 +2577,7 @@ async function alternarServico(id) {             // desativar tira da lista de e
   renderizarServicos();
 }
 async function excluirServico(id) {              // sai do catálogo; os atendimentos guardam nome e preço e ficam como avulsos
+  if (extrasDoPrograma(programaGravado()).some((p) => p.servicoId === id)) return toast("Este serviço tem um programa de fidelidade só dele. Para não apagar os selos dos clientes, desative o serviço ou exclua o programa antes.", true);
   const erro = await gravarOuDesfazer(() => {
     extras.servicos = extras.servicos.filter((s) => s.id !== id);
     salvarExtras("servicos");
@@ -2631,10 +2636,11 @@ async function registrarAtendimento() {      // devolve true só depois da confi
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return aviso("mensagemAtendimento", "Informe a data do atendimento.", true);
   const cliente = moduloAtivo("clientes") ? extras.clientes.find((c) => c.id === $("atendCliente").value) : null;
   const brinde = Boolean(cliente && fidelidadeAtiva() && $("atendBrinde").checked);   // etapa 7: brinde = valor zero, sem lançamento
-  if (brinde && saldoFidelidade(cliente.id).disponiveis < 1) return aviso("mensagemAtendimento", "Este cliente não tem brinde disponível.", true);
-  const antes = cliente && fidelidadeAtiva() ? saldoFidelidade(cliente.id).ganhos : 0;
+  const progBrinde = brinde ? programasFidelidade().find((p) => p.id === $("atendBrindePrograma").value) : null;
+  if (brinde && (!progBrinde || saldoFidelidade(cliente.id, progBrinde).disponiveis < 1)) return aviso("mensagemAtendimento", "Este cliente não tem brinde disponível.", true);
+  const ganhosDe = () => (cliente && fidelidadeAtiva() ? programasFidelidade().map((p) => saldoFidelidade(cliente.id, p).ganhos) : []), antes = ganhosDe();
   const at = { id: gerarId(), servicoId: doCatalogo ? doCatalogo.id : null, ...(cliente ? { clienteId: cliente.id } : {}), nome: nome.slice(0, 60), data,
-    precoTabela: arred(precoTabela), desconto: brinde ? 0 : arred(desconto), valor: brinde ? 0 : arred(valor), ...(brinde ? { brinde: true } : {}),
+    precoTabela: arred(precoTabela), desconto: brinde ? 0 : arred(desconto), valor: brinde ? 0 : arred(valor), ...(brinde ? { brinde: true, ...(progBrinde.id ? { programaId: progBrinde.id } : {}) } : {}),
     ...(!brinde && valor > 0 && $("atendRecebido") && !$("atendRecebido").checked ? { recebido: false } : {}),   // etapa 3b: a receber
     ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) };
   let r = "";
@@ -2647,10 +2653,10 @@ async function registrarAtendimento() {      // devolve true só depois da confi
   $("atendObs").value = ""; $("atendNome").value = "";
   if ($("atendRecebido")) $("atendRecebido").checked = true;
   aoEscolherServicoAtendimento();
-  const ganhou = cliente && !brinde && fidelidadeAtiva() && saldoFidelidade(cliente.id).ganhos > antes;
+  const depois = brinde ? [] : ganhosDe(), ganhou = programasFidelidade().filter((p, i) => depois[i] > antes[i]).map((p) => p.recompensa);
   aviso("mensagemAtendimento", (brinde ? "Brinde de fidelidade registrado (nada lançado no Financeiro)."
     : r === "criado" ? "Atendimento registrado! " + formatarMoeda(at.valor) + " lançados no Financeiro" + (at.recebido === false ? " (a receber: acompanhe em Recebimentos)." : ".") : "Atendimento registrado (sem valor, nada lançado no Financeiro).")
-    + (ganhou ? " 🎁 " + cliente.nome + " completou os selos e ganhou: " + programaFidelidade.recompensa + "." : ""), false);
+    + (ganhou.length ? " 🎁 " + cliente.nome + " completou os selos e ganhou: " + ganhou.join(" e ") + "." : ""), false);
   atualizarTela();
   return true;
 }
@@ -2867,18 +2873,48 @@ function iniciarClientes() {
 /* --- Fidelidade (MOVIX 2.0, etapa 7): "a cada N atendimentos pagos, um brinde", por cliente ---
    SEM efeito financeiro: o brinde é um atendimento com valor zero e brinde: true (não lança ganho, despesa nem desconto).
    Os selos são calculados dos atendimentos (nada de saldo guardado à parte). A regra fica em "motograna:fidelidade"
-   (aparelho e backup). Depende do módulo Clientes. */
+   (aparelho e backup). Depende do módulo Clientes.
+   Programas adicionais (PRO): ficam em "extras" dentro da mesma chave, então versões antigas do app e backups antigos seguem
+   lendo o programa principal. Cada programa conta os próprios selos (todos os atendimentos ou só os de um serviço); o brinde
+   usado guarda programaId (sem programaId = principal). No Free vale o limite do planos.js, só para CRIAR: os programas que já
+   existem continuam contando selos e podem ser editados e excluídos. */
 const CHAVE_FIDELIDADE = "motograna:fidelidade";
 const PROGRAMA_PADRAO = Object.freeze({ meta: 10, recompensa: "1 atendimento grátis" });
 let programaFidelidade = { ...PROGRAMA_PADRAO };
 let programaSalvo = false;   // o usuário (ou o backup) já definiu um programa neste aparelho
+let programaEmEdicao = "";   // id do programa adicional aberto no formulário ("" = novo)
 const fidelidadeAtiva = () => moduloAtivo("fidelidade") && moduloAtivo("clientes");
 
-function normalizarPrograma(p) {
+function normalizarRegra(p) {
   if (!p || typeof p !== "object") return null;
   const meta = Number(p.meta), recompensa = typeof p.recompensa === "string" ? p.recompensa.trim() : "";
   if (!Number.isInteger(meta) || meta < 2 || meta > 50 || !recompensa) return null;
   return { meta, recompensa: recompensa.slice(0, 60) };
+}
+function normalizarPrograma(p) {
+  const regra = normalizarRegra(p);
+  if (!regra) return null;
+  const vistos = new Set(), extrasOk = [];
+  (Array.isArray(p.extras) ? p.extras : []).forEach((x) => {
+    const r = normalizarRegra(x);
+    if (!r || typeof x.id !== "string" || !x.id || vistos.has(x.id)) return;
+    vistos.add(x.id);
+    extrasOk.push({ id: x.id, ...r, ...(typeof x.servicoId === "string" && x.servicoId ? { servicoId: x.servicoId } : {}) });
+  });
+  return comExtras(regra, extrasOk);
+}
+const extrasDoPrograma = (p) => (Array.isArray(p.extras) ? p.extras : []);
+const comExtras = (p, lista) => ({ meta: p.meta, recompensa: p.recompensa, ...(lista.length ? { extras: lista } : {}) });
+// O que está gravado agora (outra aba pode ter mudado): toda alteração parte daqui, para uma aba não desfazer a outra
+function programaGravado() {
+  try { return normalizarPrograma(JSON.parse(localStorage.getItem(CHAVE_FIDELIDADE))) || programaFidelidade; } catch (erro) { return programaFidelidade; }
+}
+// todos os programas, o principal primeiro (id "")
+const programasFidelidade = () => [{ id: "", meta: programaFidelidade.meta, recompensa: programaFidelidade.recompensa }, ...extrasDoPrograma(programaFidelidade)];
+function nomeDoServicoDoPrograma(p) {
+  if (!p.servicoId) return "Todos os serviços";
+  const s = extras.servicos.find((x) => x.id === p.servicoId);
+  return s ? "Só " + s.nome : "Serviço que saiu do catálogo";
 }
 function salvarPrograma(p) {
   if (!gravarPreferencia(CHAVE_FIDELIDADE, JSON.stringify(p))) return false;
@@ -2886,47 +2922,110 @@ function salvarPrograma(p) {
   return true;
 }
 // pagos: atendimentos com valor ligados ao cliente; ganhos: brindes conquistados; disponiveis: ainda não usados
-function saldoFidelidade(clienteId) {
+function saldoFidelidade(clienteId, programa = programasFidelidade()[0]) {
   let pagos = 0, usados = 0;
   extras.atendimentos.forEach((a) => {
     if (a.clienteId !== clienteId) return;
-    if (a.brinde) usados++; else if (a.valor > 0) pagos++;
+    if (a.brinde) { if ((a.programaId || "") === programa.id) usados++; }
+    else if (a.valor > 0 && (!programa.servicoId || a.servicoId === programa.servicoId)) pagos++;
   });
-  const meta = programaFidelidade.meta, ganhos = Math.floor(pagos / meta);
+  const meta = programa.meta, ganhos = Math.floor(pagos / meta);
   return { pagos, usados, ganhos, disponiveis: Math.max(0, ganhos - usados), selos: pagos % meta, meta };
 }
 function textoFidelidade(clienteId) {
   if (!fidelidadeAtiva()) return "";
-  const s = saldoFidelidade(clienteId);
-  return s.disponiveis ? "🎁 " + s.disponiveis + (s.disponiveis === 1 ? " brinde disponível" : " brindes disponíveis") : "selos " + s.selos + "/" + s.meta;
+  const todos = programasFidelidade();
+  return todos.map((p) => {
+    const s = saldoFidelidade(clienteId, p);
+    return (todos.length > 1 ? p.recompensa + ": " : "") + (s.disponiveis ? "🎁 " + s.disponiveis + (s.disponiveis === 1 ? " brinde disponível" : " brindes disponíveis") : "selos " + s.selos + "/" + s.meta);
+  }).join(" • ");
 }
 // No atendimento: a opção de brinde só aparece para cliente com brinde disponível
 function atualizarBrinde() {
   const bloco = $("blocoBrinde");
   if (!bloco) return;
-  const id = $("atendCliente").value, s = id && fidelidadeAtiva() ? saldoFidelidade(id) : null;
-  bloco.hidden = !(s && s.disponiveis > 0);
-  $("textoBrinde").textContent = programaFidelidade.recompensa;
+  const id = $("atendCliente").value, sel = $("atendBrindePrograma"), antes = sel.value;
+  const comBrinde = id && fidelidadeAtiva() ? programasFidelidade().filter((p) => saldoFidelidade(id, p).disponiveis > 0) : [];
+  bloco.hidden = !comBrinde.length;
+  sel.innerHTML = "";
+  comBrinde.forEach((p) => { const o = el("option", "", p.recompensa); o.value = p.id; sel.append(o); });
+  if (comBrinde.some((p) => p.id === antes)) sel.value = antes;
+  $("blocoBrindePrograma").hidden = comBrinde.length < 2;
+  $("textoBrinde").textContent = comBrinde.length === 1 ? comBrinde[0].recompensa : "escolha qual";
   if (bloco.hidden && $("atendBrinde").checked) { $("atendBrinde").checked = false; aoMarcarBrinde(); }
 }
 function aoMarcarBrinde() {   // brinde: valor cobrado zero; desmarcado: volta ao preço menos desconto
   if ($("atendBrinde").checked) $("atendValor").value = 0;
   else recalcularValorAtendimento();
 }
-async function aoSalvarFidelidade(ev) {
-  ev.preventDefault();
-  const p = normalizarPrograma({ meta: Number($("fidMeta").value), recompensa: $("fidRecompensa").value });
-  if (!p) return aviso("mensagemFidelidade", "Informe de 2 a 50 atendimentos e descreva o brinde.", true);
-  if (!salvarPrograma(p)) return aviso("mensagemFidelidade", mensagemDaFalha(falhaPreferencia), true);
-  if (!await gravacaoConfirmada()) return aviso("mensagemFidelidade", ERRO_PENDENTE, true);
-  aviso("mensagemFidelidade", "Programa salvo! Os selos de cada cliente foram recalculados.", false);
+// Grava e só confirma na tela depois da gravação. Devolve true se deu certo.
+async function gravarFidelidade(p, idMensagem, texto) {
+  const antes = programaFidelidade, antesSalvo = programaSalvo;
+  if (!salvarPrograma(p)) { aviso(idMensagem, mensagemDaFalha(falhaPreferencia), true); return false; }
+  if (!await gravacaoConfirmada()) { programaFidelidade = antes; programaSalvo = antesSalvo; aviso(idMensagem, ERRO_PENDENTE, true); return false; }
+  aviso(idMensagem, texto, false);
+  renderizarFidelidade();
   renderizarClientes();
   renderizarServicos();
+  return true;
+}
+async function aoSalvarFidelidade(ev) {
+  ev.preventDefault();
+  const p = normalizarRegra({ meta: Number($("fidMeta").value), recompensa: $("fidRecompensa").value });
+  if (!p) return aviso("mensagemFidelidade", "Informe de 2 a 50 atendimentos e descreva o brinde.", true);
+  await gravarFidelidade(comExtras(p, extrasDoPrograma(programaGravado())), "mensagemFidelidade", "Programa salvo! Os selos de cada cliente foram recalculados.");
+}
+async function aoSalvarProgramaExtra(ev) {
+  ev.preventDefault();
+  const atual = programaGravado(), lista = extrasDoPrograma(atual), editando = programaEmEdicao;
+  const regra = normalizarRegra({ meta: Number($("fidExtraMeta").value), recompensa: $("fidExtraRecompensa").value });
+  if (!regra) return aviso("mensagemFidelidadeExtra", "Informe de 2 a 50 atendimentos e descreva o brinde.", true);
+  if (editando && !lista.some((x) => x.id === editando)) { limparProgramaExtra(); return aviso("mensagemFidelidadeExtra", "Esse programa foi excluído em outra aba.", true); }
+  if (!editando) {
+    const lim = limiteDoPlano("fidelidade", 1 + lista.length);          // o principal sempre existe e conta como 1
+    if (!lim.ok) return avisoLimite("mensagemFidelidadeExtra", lim);
+  }
+  const servicoId = $("fidExtraServico").value, novo = { id: editando || gerarId(), ...regra, ...(servicoId ? { servicoId } : {}) };
+  const nova = editando ? lista.map((x) => (x.id === editando ? novo : x)) : [...lista, novo];
+  if (await gravarFidelidade(comExtras(atual, nova), "mensagemFidelidadeExtra", editando ? "Programa alterado! Os selos foram recalculados." : "Programa adicionado! Os atendimentos já registrados também contam.")) limparProgramaExtra();
+}
+async function excluirProgramaExtra(id) {
+  const atual = programaGravado();
+  if (await gravarFidelidade(comExtras(atual, extrasDoPrograma(atual).filter((x) => x.id !== id)), "mensagemFidelidadeExtra", "Programa excluído. Os atendimentos e brindes já registrados continuam.") && programaEmEdicao === id) limparProgramaExtra();
+}
+function limparProgramaExtra() {
+  programaEmEdicao = "";
+  $("fidExtraMeta").value = ""; $("fidExtraRecompensa").value = "";
+  preencherServicosDoPrograma("");
+  $("btnSalvarProgramaExtra").textContent = "Adicionar programa";
+  $("btnCancelarProgramaExtra").hidden = true;
+}
+function editarProgramaExtra(p) {
+  programaEmEdicao = p.id;
+  $("fidExtraMeta").value = p.meta; $("fidExtraRecompensa").value = p.recompensa;
+  preencherServicosDoPrograma(p.servicoId || "");
+  $("btnSalvarProgramaExtra").textContent = "Salvar alterações";
+  $("btnCancelarProgramaExtra").hidden = false;
+  aviso("mensagemFidelidadeExtra", "", false);
+  $("fidExtraMeta").focus();
+}
+function preencherServicosDoPrograma(escolhido) {
+  const sel = $("fidExtraServico"), opcao = (v, t) => { const o = el("option", "", t); o.value = v; sel.append(o); };
+  sel.innerHTML = "";
+  opcao("", "Todos os serviços");
+  extras.servicos.filter((s) => s.ativo !== false || s.id === escolhido).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).forEach((s) => opcao(s.id, "Só " + s.nome));
+  if (escolhido && !extras.servicos.some((s) => s.id === escolhido)) opcao(escolhido, "Serviço que saiu do catálogo");
+  sel.value = escolhido;
 }
 function renderizarFidelidade() {
   if (!$("formFidelidade")) return;
   if (document.activeElement !== $("fidMeta")) $("fidMeta").value = programaFidelidade.meta;
   if (document.activeElement !== $("fidRecompensa")) $("fidRecompensa").value = programaFidelidade.recompensa;
+  const ul = $("listaProgramasFidelidade");
+  ul.innerHTML = "";
+  extrasDoPrograma(programaFidelidade).forEach((p) => ul.append(criarItem("com-acoes", p.recompensa, "A cada " + p.meta + " atendimentos • " + nomeDoServicoDoPrograma(p), "", () => excluirProgramaExtra(p.id),
+    "Excluir este programa de fidelidade? Os selos dele deixam de contar. Os atendimentos continuam.", () => editarProgramaExtra(p))));
+  if (document.activeElement !== $("fidExtraServico")) preencherServicosDoPrograma($("fidExtraServico").value);
 }
 function iniciarFidelidade() {
   try {
@@ -2935,6 +3034,8 @@ function iniciarFidelidade() {
   } catch (erro) { /* programa padrão */ }
   if (!$("formFidelidade")) return;
   $("formFidelidade").addEventListener("submit", aoSalvarFidelidade);
+  $("formProgramaExtra").addEventListener("submit", aoSalvarProgramaExtra);
+  $("btnCancelarProgramaExtra").addEventListener("click", () => { limparProgramaExtra(); aviso("mensagemFidelidadeExtra", "", false); });
   renderizarFidelidade();
   renderizarClientes();
   renderizarServicos();
@@ -2945,13 +3046,7 @@ function iniciarFidelidade() {
    indicadores são novos e usam só dados do aparelho: o plano vem do planos.js e serve só para exibir (não há nada a proteger
    no servidor). Sem conta, ou com o plano não confirmado, a pessoa vê o que o recurso mostra, sem números. Cada indicador
    aparece só com o módulo dele ligado. Período: do dia 1º do mês até hoje. */
-function planoPremiumAtivo() {
-  try {
-    const p = window.MovixPlanos && typeof window.MovixPlanos.atual === "function" ? window.MovixPlanos.atual() : null;
-    if (!p || p.plano !== "premium") return false;
-    return p.origem === "vitalicio" || (typeof p.valido_ate === "string" && Date.parse(p.valido_ate) > Date.now());
-  } catch (erro) { return false; }
-}
+const recursoLiberado = (nome) => Boolean(window.MovixPlanos && typeof window.MovixPlanos.liberado === "function" && window.MovixPlanos.liberado(nome));
 function indicadoresDoMes(hoje = new Date()) {
   const ini = dataParaTexto(new Date(hoje.getFullYear(), hoje.getMonth(), 1)), fim = dataParaTexto(hoje), noMes = (d) => d >= ini && d <= fim;
   const t = calcularTotais(ini, fim);
@@ -2987,7 +3082,7 @@ function renderizarIndicadores() {
   if (!box) return;
   box.innerHTML = "";
   const nomes = indicadoresDisponiveis();
-  if (!planoPremiumAtivo()) {
+  if (!recursoLiberado("indicadores")) {
     box.append(el("p", "dica", "Recurso PRO: veja quanto o seu trabalho rende de verdade neste mês."));
     const ul = el("ul", "ind-lista");
     nomes.forEach((n) => ul.append(el("li", "", n)));

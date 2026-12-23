@@ -1,5 +1,6 @@
 /* Código, tela Planos, Ajuda e Termos têm de dizer o mesmo sobre os planos (decisões de 22/12/2026).
-   Free: 5 serviços, 10 clientes, 1 programa de fidelidade. Mais de um programa ainda não existe no app, nem no PRO: é "Em breve".
+   Free: 5 serviços, 10 clientes, 1 programa de fidelidade. O app já sabe criar mais de um programa no PRO,
+   mas a venda está desligada e os textos legais aguardam revisão: até lá, tela Planos, Ajuda e Termos seguem com "Em breve" (prometem menos, nunca mais).
    Se um teste daqui falhar porque o APP mudou, atualize os textos: docs/legal/*.md + node tools/gerar-documentos-legais.js. */
 "use strict";
 const test = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path");
@@ -15,11 +16,12 @@ function item(d, numero) {
   return limpo(t);
 }
 
-test("código: limites do Free, e o app ainda guarda só um programa de fidelidade", () => {
+test("código: limites do Free aplicados nos quatro cadastros", () => {
   const m = ler("planos.js").match(/LIMITES_FREE = Object\.freeze\(\{ veiculos: (\d+), servicos: (\d+), clientes: (\d+), fidelidade: (\d+) \}\)/);
   assert.deepEqual(m.slice(1).map(Number), [1, 5, 10, 1]);
   assert.match(ler("script.js"), /limiteDoPlano\("servicos"/); assert.match(ler("script.js"), /limiteDoPlano\("clientes"/);
-  assert.doesNotMatch(ler("script.js"), /limiteDoPlano\("fidelidade"/, "o app passou a criar vários programas: revise os textos de Em breve");
+  assert.match(ler("script.js"), /limiteDoPlano\("fidelidade"/); assert.match(ler("script.js"), /limiteDoPlano\("veiculos"/);
+  assert.match(ler("config.js"), /vendas: false/, "ao ligar as vendas, revise antes os textos de fidelidade (Planos, Ajuda e Termos)");
 });
 
 for (const pasta of ["", "www/"]) {
@@ -55,7 +57,7 @@ for (const pasta of ["", "www/"]) {
     for (const parte of [/Em breve/, /mais de um programa de fidelidade/, /não estão disponíveis/, /não fazem parte do que é contratado/, /sem data/]) assert.match(f, parte);
   });
   test(onde + ": enquanto o app disser que a assinatura chega em breve, os Termos não a dão como disponível", () => {
-    const emBreve = /assinatura pela Google Play chega em breve/.test(ler(pasta + "planos.js")) && /estará disponível em breve/.test(app.getElementById("assinarIndisponivel").textContent);
+    const emBreve = /vendas: false/.test(ler(pasta + "config.js")) && /estará disponível em breve/.test(app.getElementById("assinarIndisponivel").textContent);
     assert.equal(/só é possível quando o aplicativo mostrar o botão de assinatura/.test(item(termos, "8.")), emBreve);
   });
   test(onde + ": Premium é ligado a PRO na primeira vez que aparece e no título do item 7.2", () => {

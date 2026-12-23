@@ -266,12 +266,14 @@
 
   // Trava única das vendas (config.js). Desligada: nada de assinar, testar grátis ou usar código, mesmo com o servidor respondendo
   const vendasLigadas = () => typeof MOVIX_CONFIG !== "undefined" && Boolean(MOVIX_CONFIG) && MOVIX_CONFIG.vendas === true;
+  // Google Play: dentro do app não pode haver botão, link nem convite para pagar fora dela; usar aqui o PRO contratado em outro lugar pode
+  const VENDA_NO_APP = "O PRO não é vendido neste aplicativo. Se a sua conta já é PRO, entre com ela: os recursos são liberados aqui também.";
   const VENDAS_DESLIGADAS = { ok: false, mensagem: "A contratação do PRO estará disponível em breve." };
 
   async function assinar(ciclo, dados) {
     if (!vendasLigadas()) return VENDAS_DESLIGADAS;
     if (ocupado) return { ok: false, mensagem: "Aguarde a operação anterior terminar." };
-    if (appNativo()) return { ok: false, mensagem: "No app Android, a assinatura pela Google Play chega em breve." };
+    if (appNativo()) return { ok: false, mensagem: VENDA_NO_APP };
     ocupado = true; renderizar();
     try {
       const corpo = { ciclo: ciclo === "anual" ? "anual" : "mensal" };
@@ -406,6 +408,10 @@
     const box = $("planoAtual");
     if (!box) return;
     $("planoVisitante").hidden = logado || !cfgOk;
+    // convites para testar ou resgatar só com as vendas ligadas (no app Android não há código de fundador)
+    $("textoPlanoVisitante").textContent = !vendasLigadas() ? "Entre na sua conta para ver seu plano."
+      : "Entre na sua conta para ver seu plano" + (appNativo() ? " ou experimentar o PRO." : ", experimentar o PRO ou usar um código de fundador.");
+    if ($("ajudaTeste")) $("ajudaTeste").hidden = !vendasLigadas();
     $("planoSemConfig").hidden = cfgOk;
     box.hidden = !logado;
     box.innerHTML = "";
@@ -713,7 +719,7 @@
     $("btnAssinarMensal").disabled = $("btnAssinarAnual").disabled = $("btnContinuarPagamento").disabled = ocupado;
     const indisp = $("assinarIndisponivel");
     indisp.hidden = mostrar || d.origem === "vitalicio" || (renova && d.ciclo === "anual");
-    indisp.textContent = !vendasLigadas() ? VENDAS_DESLIGADAS.mensagem : nativo ? "No app Android, a assinatura pela Google Play chega em breve."
+    indisp.textContent = nativo ? VENDA_NO_APP : !vendasLigadas() ? VENDAS_DESLIGADAS.mensagem
       : !logado ? "Entre na sua conta para assinar o PRO." : "A contratação do PRO estará disponível em breve.";
     const cancelar = $("btnCancelarAssinatura");
     cancelar.hidden = !(logado && renova && estado.fonte === "servidor" && canal !== "google_play");
@@ -859,6 +865,10 @@
      O limite só barra CRIAR. Nada é apagado: o que já existe (inclusive acima do limite, depois de um downgrade, de um backup
      ou da sincronização) continua para consultar, editar, exportar e excluir. Para o que vai ao servidor, quem garante é o
      banco (migration 014); aqui é a mesma regra, para avisar antes. */
+  // Tabela única de função por plano: "premium" = só com PRO vigente. O que não está aqui nem em LIMITES_FREE é do Free, sem limite.
+  // São cálculos feitos com dados do próprio aparelho: a trava é de tela. O que passa pelo servidor é barrado lá (migrações 005, 014 e 018).
+  const RECURSOS = Object.freeze({ indicadores: "premium" });
+  const liberado = (nome) => Object.prototype.hasOwnProperty.call(RECURSOS, nome) && (RECURSOS[nome] === "free" || premiumVigente());
   const LIMITES_FREE = Object.freeze({ veiculos: 1, servicos: 5, clientes: 10, fidelidade: 1 });
   const NOMES_LIMITE = Object.freeze({
     veiculos: ["veículo", "veículos"], servicos: ["serviço", "serviços"], clientes: ["cliente", "clientes"], fidelidade: ["programa de fidelidade", "programas de fidelidade"] });
@@ -887,7 +897,7 @@
   // API para os próximos passos (anúncios, limite de veículos). SÓ para exibir: nunca é autorização.
   // regraVeiculos: só orienta a tela (o banco é quem barra). escolherVeiculo: grava a escolha pelo servidor.
   // assinar/cancelarAssinatura: só pedem ao servidor; o plano exibido vem sempre de nova consulta (meu_plano).
-  window.MovixPlanos = Object.freeze({ atual, limite, podeCriar, limitesFree: () => ({ ...LIMITES_FREE }), premium: premiumVigente, atualizar: consultar, iniciarTeste, resgatarCodigo, regraVeiculos, escolherVeiculo, assinar, cancelarAssinatura, comprarPlay, canal: () => canal,
+  window.MovixPlanos = Object.freeze({ atual, liberado, limite, podeCriar, limitesFree: () => ({ ...LIMITES_FREE }), premium: premiumVigente, atualizar: consultar, iniciarTeste, resgatarCodigo, regraVeiculos, escolherVeiculo, assinar, cancelarAssinatura, comprarPlay, canal: () => canal,
     excluirConta, cancelarExclusao, exclusao: () => exclusao, servicoExclusao: () => servicoExclusao,
     anuncios: () => ({ mostrar: !semAnuncios(), adsense: Boolean(document.querySelector("[data-anuncio] ins.adsbygoogle")), admob: admob.visivel }) });
 
