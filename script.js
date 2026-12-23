@@ -480,18 +480,20 @@ function renderizarMeta() {
 
 /* ---------- 6.05 Palavra de incentivo ---------- */
 
-// Textos baseados na tradução Almeida (domínio público)
+// Bíblia Livre, © 2018 Diego Santos, Mario Sérgio e Marco Teles, licença CC BY 3.0 BR (https://ebible.org/porbr2018/copr.htm). A licença exige o
+// crédito: "Bíblia Livre" junto de cada versículo e os autores na tela Sobre. Texto igual ao da fonte, menos em Provérbios 10:4 (só a segunda
+// parte) e Salmos 37:5 (ponto final no lugar da vírgula). Ao trocar um versículo, copie da mesma fonte.
 const VERSICULOS = [
   { texto: "Posso todas as coisas em Cristo que me fortalece.", ref: "Filipenses 4:13" },
-  { texto: "O Senhor guardará a tua saída e a tua entrada, desde agora e para sempre.", ref: "Salmos 121:8" },
-  { texto: "Entrega ao Senhor as tuas obras, e teus pensamentos serão estabelecidos.", ref: "Provérbios 16:3" },
-  { texto: "Esforça-te, e tem bom ânimo; o Senhor teu Deus é contigo, por onde quer que andares.", ref: "Josué 1:9" },
-  { texto: "Tudo quanto fizerdes, fazei-o de coração, como ao Senhor, e não aos homens.", ref: "Colossenses 3:23" },
-  { texto: "A mão dos diligentes enriquece.", ref: "Provérbios 10:4" },
-  { texto: "Não nos cansemos de fazer o bem, porque a seu tempo ceifaremos, se não desfalecermos.", ref: "Gálatas 6:9" },
-  { texto: "Não temas, porque eu sou contigo; eu te fortaleço, e te ajudo.", ref: "Isaías 41:10" },
-  { texto: "Aos seus anjos dará ordem a teu respeito, para te guardarem em todos os teus caminhos.", ref: "Salmos 91:11" },
-  { texto: "Entrega o teu caminho ao Senhor; confia nele, e ele o fará.", ref: "Salmos 37:5" }
+  { texto: "O SENHOR guardará tua saída e tua entrada, desde agora e para sempre.", ref: "Salmos 121:8" },
+  { texto: "Confia tuas obras ao SENHOR, e teus pensamentos serão firmados.", ref: "Provérbios 16:3" },
+  { texto: "Olha que te mando que te esforces e sejas valente: não temas nem desmaies, porque o SENHOR teu Deus será contigo onde quer que fores.", ref: "Josué 1:9" },
+  { texto: "E tudo quanto fizerdes, fazei de coração, como para o Senhor, e não para as pessoas.", ref: "Colossenses 3:23" },
+  { texto: "A mão de quem trabalha com empenho enriquece.", ref: "Provérbios 10:4" },
+  { texto: "Porém não cansemos de fazer o bem, pois no tempo devido colheremos, se não desistirmos.", ref: "Gálatas 6:9" },
+  { texto: "Não temas, porque eu estou contigo; não te assombres, porque eu sou teu Deus. Eu te fortaleço, te ajudo, e te sustento com a minha mão direita de justiça.", ref: "Isaías 41:10" },
+  { texto: "Porque ele ordenará seus anjos quanto a ti, para que guardem todos os teus caminhos.", ref: "Salmos 91:11" },
+  { texto: "Entrega teu caminho ao SENHOR; confia nele, e ele agirá.", ref: "Salmos 37:5" }
 ];
 
 let indiceVersiculo = 0;
@@ -506,7 +508,7 @@ function indiceDoDia() {
 function renderizarVersiculo() {
   const v = VERSICULOS[indiceVersiculo];
   document.getElementById("textoVersiculo").textContent = "“" + v.texto + "”";
-  document.getElementById("refVersiculo").textContent = v.ref;
+  document.getElementById("refVersiculo").textContent = v.ref + " • Bíblia Livre";
 }
 
 function proximoVersiculo() {
