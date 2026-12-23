@@ -298,21 +298,29 @@ function aplicarConfirmados(registros) {
 /* Operação do usuário: ou o registro confirma TUDO o que ela grava (todas as listas, numa transação), ou nada muda.
    Uso: const erro = await gravarOuDesfazer(() => { ...altera as listas e chama salvarDados/salvarExtras... }); if (erro) mostra o erro.
    Devolve "" só depois da confirmação. Enquanto espera, nem a memória, nem o espelho, nem as outras abas veem a mudança. */
-const ERRO_GRAVACAO = "Não foi possível salvar: o armazenamento deste aparelho está cheio ou bloqueado. Nada foi alterado.";
-const ERRO_PENDENTE = "A mudança ainda não foi confirmada: o armazenamento deste aparelho está cheio ou bloqueado. Libere espaço; o app continua tentando.";
+const ERRO_GRAVACAO = "Não foi possível salvar neste aparelho. Nada foi alterado. Tente de novo.";
+const ERRO_ESPACO = "Não foi possível salvar: o armazenamento deste aparelho está cheio. Nada foi alterado. Libere espaço e tente de novo.";
+const ERRO_DEMORA = "Não foi possível salvar: o aparelho demorou demais para responder. Nada foi alterado. Tente de novo.";
+const ERRO_INDISPONIVEL = "Não foi possível salvar: o armazenamento do app não está disponível. Nada foi alterado. Feche o app, abra de novo e repita.";
+const ERRO_PENDENTE = "A mudança ainda não foi confirmada neste aparelho. O app continua tentando: espere um instante antes de fechar.";
 const ERRO_OCUPADO = "A gravação anterior ainda está terminando. Espere um instante e confira a lista antes de repetir.";
 const ERRO_RESTAURANDO = "Não foi possível salvar: um backup está sendo restaurado nesta janela. Nada foi alterado.";
 const ERRO_VERSAO = "Não foi possível salvar: esta janela está desatualizada. Atualize a página. Nada foi alterado.";
+// Causa da falha: código do registro.js ou, sem ele, nome do erro do navegador. Causa desconhecida não vira palpite.
+const MENSAGENS_FALHA = { versao_antiga: ERRO_VERSAO, restaurando: ERRO_RESTAURANDO, tempo_esgotado: ERRO_DEMORA, banco_nao_respondeu: ERRO_DEMORA,
+  sem_espaco: ERRO_ESPACO, QuotaExceededError: ERRO_ESPACO, NS_ERROR_DOM_QUOTA_REACHED: ERRO_ESPACO,
+  sem_indexeddb: ERRO_INDISPONIVEL, SecurityError: ERRO_INDISPONIVEL, InvalidStateError: ERRO_INDISPONIVEL };
+const mensagemDaFalha = (erro) => (erro && (MENSAGENS_FALHA[erro.codigo] || MENSAGENS_FALHA[erro.name])) || ERRO_GRAVACAO;
 let operacaoEmCurso = null, gravacaoEsperando = false;
 async function gravarOuDesfazer(acao) {
   if (operacaoEmCurso) { acao(); return ""; }         // dentro de outra operação: quem decide é a de fora
   if (gravacaoEsperando) return ERRO_OCUPADO;         // toque duplo: não registra duas vezes
   const antes = NOMES_LISTAS().map((nome) => ({ nome, memoria: JSON.stringify(listaDaMemoria(nome)) }));
   const op = operacaoEmCurso = { listas: new Map(), prefs: new Map() }, itens = [];
-  let cresce = false, coube = true;
+  let cresce = false, coube = true, motivo = null;
   try {
     acao();
-    try { localStorage.getItem(CHAVE_STORAGE); } catch (erro) { return ERRO_GRAVACAO; }     // bloqueado até para leitura
+    try { localStorage.getItem(CHAVE_STORAGE); } catch (erro) { return mensagemDaFalha(erro); }     // bloqueado até para leitura
     op.listas.forEach((daNuvem, nome) => {
       const E = new Map(estados[nome]), { mudados } = registrarMudancas(nome, E, lerAparelho(nome), daNuvem ? 1 : 0);
       itens.push(...itensPara(nome, E, mudados, daNuvem));
@@ -320,12 +328,12 @@ async function gravarOuDesfazer(acao) {
     const tamanho = (nome) => JSON.stringify(listaDaMemoria(nome)).length, falta = antes.reduce((s, a) => s + (op.listas.has(a.nome) ? tamanho(a.nome) - a.memoria.length : 0), 0);
     cresce = falta > 0;
     // o espelho aceita gravação? (regrava o mesmo texto, não muda nada). O espaço para crescer é reservado pela caixa de saída.
-    try { op.listas.forEach((x, nome) => { const texto = localStorage.getItem(chaveDaLista(nome)); localStorage.setItem(chaveDaLista(nome), texto === null ? "[]" : texto); if (texto === null) localStorage.removeItem(chaveDaLista(nome)); }); } catch (erro) { coube = false; }
+    try { op.listas.forEach((x, nome) => { const texto = localStorage.getItem(chaveDaLista(nome)); localStorage.setItem(chaveDaLista(nome), texto === null ? "[]" : texto); if (texto === null) localStorage.removeItem(chaveDaLista(nome)); }); } catch (erro) { coube = false; motivo = erro; }
   } finally {
     operacaoEmCurso = null;
     antes.forEach((a) => { if (JSON.stringify(listaDaMemoria(a.nome)) !== a.memoria) definirLista(a.nome, JSON.parse(a.memoria)); });
   }
-  if (!coube) return ERRO_GRAVACAO;
+  if (!coube) return mensagemDaFalha(motivo);
   if (!itens.length && !op.prefs.size) return "";
   gravacaoEsperando = true;
   try {
@@ -333,26 +341,30 @@ async function gravarOuDesfazer(acao) {
     op.prefs.forEach((texto, chave) => { try { if (texto === null) localStorage.removeItem(chave); else localStorage.setItem(chave, texto); MovixRegistro.marcar(chave, texto); } catch (erro) { MovixRegistro.espelhoAtrasado.add(chave); } });
     aplicarConfirmados(r.registros);
     return "";
-  } catch (erro) { return erro.codigo === "versao_antiga" ? ERRO_VERSAO : erro.codigo === "restaurando" ? ERRO_RESTAURANDO : ERRO_GRAVACAO; } finally { gravacaoEsperando = false; }
+  } catch (erro) { return mensagemDaFalha(erro); } finally { gravacaoEsperando = false; }
 }
 /* Configuração de uma chave só (metas, remuneração, programa, turno em andamento): texto null = remover. Devolve false se não gravou.
-   Entra no registro em seguida (ou junto com a operação em curso). Para dizer "salvo" ao usuário: salvarPreferencia. */
+   Entra no registro em seguida (ou junto com a operação em curso). Para dizer "salvo" ao usuário: salvarPreferencia.
+   falhaPreferencia: o erro da última recusa, para explicar a causa (ler logo depois do false). */
+let falhaPreferencia = null;
 function gravarPreferencia(chave, texto) {
+  falhaPreferencia = null;
   const por = (t) => { if (t === null) localStorage.removeItem(chave); else localStorage.setItem(chave, t); };
   try {
     const antes = localStorage.getItem(chave);
     por(texto);
     if (localStorage.getItem(chave) !== texto) return false;
     if (operacaoEmCurso) { por(antes); operacaoEmCurso.prefs.set(chave, texto); return true; }      // cabe; só aparece depois de confirmada
-  } catch (erro) { return false; }
+  } catch (erro) { falhaPreferencia = erro; return false; }
   MovixRegistro.anotar([], [[chave, texto]]);
   return true;
 }
 const gravacaoConfirmada = () => MovixRegistro.confirmado().then(() => true, () => false);
+// Como gravarOuDesfazer: devolve "" só depois da confirmação; senão, a mensagem da causa, com o valor anterior de volta
 async function salvarPreferencia(chave, texto) {
   const antes = lerChave(chave);
-  if (gravarPreferencia(chave, texto)) try { await MovixRegistro.confirmado(); return true; } catch (erro) { gravarPreferencia(chave, antes); }
-  return false;
+  if (!gravarPreferencia(chave, texto)) return mensagemDaFalha(falhaPreferencia);
+  try { await MovixRegistro.confirmado(); return ""; } catch (erro) { gravarPreferencia(chave, antes); return mensagemDaFalha(erro); }
 }
 const atualizarTudoDeOutrasAbas = () => NOMES_LISTAS().map((nome) => atualizarDeOutrasAbas(nome)).some(Boolean);
 
@@ -686,10 +698,11 @@ async function aoSalvarMeta() {
   }
 
   const nova = Math.round(valor * 100) / 100;
-  if (!await salvarPreferencia(CHAVE_META, nova > 0 ? String(nova) : null)) {
-    aviso.textContent = ERRO_GRAVACAO;
+  const falha = await salvarPreferencia(CHAVE_META, nova > 0 ? String(nova) : null);
+  if (falha) {
+    aviso.textContent = falha;
     aviso.classList.add("erro-msg");
-    toast(ERRO_GRAVACAO, true);
+    toast(falha, true);
     return;
   }
   metaSemanal = nova;
@@ -1096,7 +1109,8 @@ async function aoSalvarRemuneracao() {
   const fixo = ler("ganhoFixoTurno"), porEntrega = ler("valorEntregaTurno");
   if (!isFinite(fixo) || fixo < 0 || !isFinite(porEntrega) || porEntrega < 0) return aviso("mensagemRemuneracao", "Informe valores válidos (zero ou maiores).", true);
   const nova = { fixo: arred(fixo), porEntrega: arred(porEntrega) };
-  if (!await salvarPreferencia(CHAVE_REMUNERACAO, nova.fixo > 0 || nova.porEntrega > 0 ? JSON.stringify(nova) : null)) return aviso("mensagemRemuneracao", ERRO_GRAVACAO, true);
+  const falha = await salvarPreferencia(CHAVE_REMUNERACAO, nova.fixo > 0 || nova.porEntrega > 0 ? JSON.stringify(nova) : null);
+  if (falha) return aviso("mensagemRemuneracao", falha, true);
   remuneracao = nova;
   aviso("mensagemRemuneracao", remuneracaoAtiva() ? "Remuneração salva! Vale para os próximos turnos." : "Remuneração removida. Os ganhos voltam a ser digitados à mão.", false);
 }
@@ -2812,7 +2826,7 @@ async function aoSalvarFidelidade(ev) {
   ev.preventDefault();
   const p = normalizarPrograma({ meta: Number($("fidMeta").value), recompensa: $("fidRecompensa").value });
   if (!p) return aviso("mensagemFidelidade", "Informe de 2 a 50 atendimentos e descreva o brinde.", true);
-  if (!salvarPrograma(p)) return aviso("mensagemFidelidade", ERRO_GRAVACAO, true);
+  if (!salvarPrograma(p)) return aviso("mensagemFidelidade", mensagemDaFalha(falhaPreferencia), true);
   if (!await gravacaoConfirmada()) return aviso("mensagemFidelidade", ERRO_PENDENTE, true);
   aviso("mensagemFidelidade", "Programa salvo! Os selos de cada cliente foram recalculados.", false);
   renderizarClientes();
@@ -2981,7 +2995,7 @@ function aoClicarTurnoPrincipalAgora() {
   if (!turnoAtual) {
     if (turnoEncerrado) { toast("Registre o turno encerrado antes de iniciar outro."); abrirResumoTurno(); return; }
     turnoAtual = { inicio: Date.now(), pausas: [], veiculoId: veiculoIdValido(veiculoAtivo), gps: normalizarGps(null), fonteId: fonteEscolhidaAoVivo(), atividade: atividadeJornada() };   // etapa 3b: fonte escolhida no início
-    if (!salvarTurnoAtual()) { turnoAtual = null; return toast(ERRO_GRAVACAO, true); }   // sem gravar, o turno sumiria ao fechar o app
+    if (!salvarTurnoAtual()) { turnoAtual = null; return toast(mensagemDaFalha(falhaPreferencia), true); }   // sem gravar, o turno sumiria ao fechar o app
     fonteAoVivoEscolhida = undefined;
     iniciarGps();                                    // km automático: começa a contar junto com o turno
     gravacaoConfirmada().then((ok) => toast(ok ? "Turno iniciado!" : ERRO_PENDENTE, !ok));
@@ -2995,8 +3009,9 @@ function aoClicarTurnoPrincipalAgora() {
       ...(g.m > 0 ? { kmAuto: Math.round(g.m / 100) / 10 } : {}), ...(g.lacuna ? { kmLacuna: true } : {}),
       ...(typeof turnoAtual.fonteId === "string" ? { fonteId: turnoAtual.fonteId } : {}), ...(atividadeValida(turnoAtual.atividade) ? { atividade: turnoAtual.atividade } : {}) };
     if (!salvarTurnoEncerrado()) {                   // guardado antes de qualquer coisa: nada se perde. Sem espaço, o turno em andamento continua
+      const falha = mensagemDaFalha(falhaPreferencia);
       turnoEncerrado = null; turnoAtual.pausas.forEach((p) => { if (p.ate === agora) p.ate = null; }); if (!emPausa()) iniciarGps();
-      return toast(ERRO_GRAVACAO, true);
+      return toast(falha, true);
     }
     turnoAtual = null;
     salvarTurnoAtual();
@@ -3354,7 +3369,8 @@ async function aoSalvarMetaMensal() {
   const texto = $("campoMetaMensal").value.trim(), v = texto === "" ? 0 : parseFloat(texto);
   if (!isFinite(v) || v < 0) return aviso("mensagemMetaMensal", "Informe um valor válido.", true);
   const nova = arred(v);
-  if (!await salvarPreferencia(CHAVE_META_MENSAL, nova > 0 ? String(nova) : null)) return aviso("mensagemMetaMensal", ERRO_GRAVACAO, true);
+  const falha = await salvarPreferencia(CHAVE_META_MENSAL, nova > 0 ? String(nova) : null);
+  if (falha) return aviso("mensagemMetaMensal", falha, true);
   metaMensal = nova;
   aviso("mensagemMetaMensal", metaMensal > 0 ? "Meta mensal salva!" : "Meta mensal removida.", false);
   renderizarMetaMensal();
