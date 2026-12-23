@@ -12,6 +12,13 @@ Situação em 22/12/2026: pronta para gerar um APK **de teste**. Nada aqui foi t
 3. **Exportar backup grande podia fechar o app.** O conteúdo agora espera num arquivo temporário privado, apagado ao terminar, e não passa pelo
    estado salvo da tela, limitado a cerca de 1 MB. Também é gravado se o Android encerrar o app com o seletor aberto.
 
+## Valores com vírgula (23/12/2026)
+
+Com o navegador em inglês, os campos `type="number"` descartavam a vírgula: `25,00` era gravado como 2500. Agora o app lê o texto digitado
+(`textoParaNumero` e `campoNumero`, em `script.js`), igual em qualquer idioma. Campo novo de número: no HTML, use `type="number"` com `inputmode`; criado por código,
+passe por `campoNumero(campo)`. Um ponto só continua decimal (`1.234` é 1,234). Registros já gravados não são alterados.
+Digitação real: `node testes/virgula_chromium.js`.
+
 ## Limites dos planos (decisões de 22/12/2026)
 
 | Recurso | Free | PRO hoje |
