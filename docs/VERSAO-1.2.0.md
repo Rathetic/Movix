@@ -63,8 +63,9 @@ Técnicas:
 Permissões: localização aproximada e precisa, serviço em primeiro plano (e do tipo localização), notificações e internet. O plugin acrescenta
 `WAKE_LOCK` e `RECEIVE_BOOT_COMPLETED`. Não há `ACCESS_BACKGROUND_LOCATION`. Confirme no manifesto final do pacote.
 
-O app declara o GPS como opcional, mas o plugin o declara obrigatório, e na junção dos manifestos "obrigatório" costuma prevalecer. Se prevalecer, a
-Play esconde o app de aparelhos sem GPS.
+O plugin declara o GPS como obrigatório, e na junção dos manifestos "obrigatório" prevalece. O manifesto do app troca essa exigência com
+`tools:replace="android:required"`. Confirme no pacote final: `aapt2 dump badging app.apk` deve mostrar `uses-feature-not-required` para
+`android.hardware.location.gps`. Sem GPS não há km automático: o km é informado à mão.
 
 ### Comportamento esperado da localização (lido no código do plugin)
 - O app consulta a permissão e explica o uso antes de pedir. "Agora não" vale para o turno todo.

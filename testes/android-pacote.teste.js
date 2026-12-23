@@ -35,3 +35,15 @@ test("backup no Android: o conteúdo sai dos dados da chamada antes de abrir o s
   assert.ok(tira > 0 && tira < abre, "o Capacitor guarda os dados da chamada no estado da tela, que o Android limita a cerca de 1 MB");
   assert.ok(!j.slice(abre).includes('getString("content")'), "depois do seletor, o conteúdo vem do arquivo temporário");
 });
+test("GPS opcional: se um plugin exige o GPS, o app precisa trocar essa exigência na junção dos manifestos", () => {
+  // Na junção, "obrigatório" de qualquer biblioteca vence; só tools:replace no manifesto do app muda isso.
+  const xml = (t) => new JSDOM(t, { contentType: "text/xml" }).window.document, GPS = "android.hardware.location.gps";
+  const gps = (t) => [...xml(t).getElementsByTagName("uses-feature")].filter((e) => e.getAttribute("android:name") === GPS);
+  const app = ler(RAIZ, "android/app/src/main/AndroidManifest.xml"), [item, ...outros] = gps(app);
+  assert.equal(outros.length, 0); assert.equal(item.getAttribute("android:required"), "false");
+  const plugin = gps(ler(RAIZ, "node_modules/@capgo/background-geolocation/android/src/main/AndroidManifest.xml"));
+  assert.ok(plugin.some((e) => e.getAttribute("android:required") !== "false"), "o plugin deixou de exigir: a troca pode ser revista");
+  assert.equal(item.getAttributeNS("http://schemas.android.com/tools", "replace"), "android:required");
+  const permissoes = [...xml(app).getElementsByTagName("uses-permission")].map((e) => e.getAttribute("android:name").replace("android.permission.", "")).sort();
+  assert.deepEqual(permissoes, ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_LOCATION", "INTERNET", "POST_NOTIFICATIONS"], "as permissões da jornada continuam");
+});
