@@ -449,6 +449,9 @@ async function protegerAntes(origem, descricao) {
 
 /* ---------- 4. Cálculos ---------- */
 
+// O que entra na conta do lucro: as movimentações e, com comissões (negocio.js), a comissão de cada atendimento no lugar do pagamento dela.
+const doLucro = () => (typeof movimentosDoLucro === "function" ? movimentosDoLucro() : movimentacoes);
+
 // Soma ganhos, despesas e lucro das movimentações entre duas datas (inclusive).
 // Sem datas, soma tudo. Comparar textos AAAA-MM-DD funciona em ordem cronológica.
 // despesas = só as PROFISSIONAIS (trabalho e veículo), para "lucro" manter o significado de sempre;
@@ -458,7 +461,7 @@ function calcularTotais(inicio, fim) {
   let despesas = 0;
   let pessoais = 0;
 
-  movimentacoes.forEach(function (m) {
+  doLucro().forEach(function (m) {
     if (inicio && m.data < inicio) return;
     if (fim && m.data > fim) return;
     if (m.tipo === "ganho") ganhos += m.valor;
@@ -590,7 +593,8 @@ function renderizarDashboard() {
   $("totalRecebido").textContent = formatarMoeda(r.recebido);
   $("totalPendente").textContent = formatarMoeda(r.aReceber);
   $("notaRecebido").textContent = "Recebido e a receber são partes dos ganhos: o lucro produzido conta os dois, mesmo antes de o dinheiro entrar."
-    + (r.desativadas > 0 ? " Há ainda " + formatarMoeda(r.desativadas) + " de saldo em fonte desativada, fora dos dois valores." : "");
+    + (r.desativadas > 0 ? " Há ainda " + formatarMoeda(r.desativadas) + " de saldo em fonte desativada, fora dos dois valores." : "")
+    + (typeof textoComissoesNoLucro === "function" ? textoComissoesNoLucro() : "");
   const pessoal = document.getElementById("resumoPessoal");          // só aparece quando há despesas pessoais
   if (pessoal) {
     pessoal.hidden = !(total.pessoais > 0);
@@ -666,7 +670,7 @@ function renderizarHistorico() {
     const titulo = document.createElement("strong");
     titulo.textContent = m.descricao;
     const detalhe = document.createElement("small");
-    detalhe.textContent = m.categoria + " • " + formatarData(m.data);
+    detalhe.textContent = m.categoria + " • " + formatarData(m.data) + (m.origem && m.origem.tipo === "comissao" ? " • conta no lucro no dia do atendimento" : "");
     info.append(titulo, detalhe);
 
     const valor = document.createElement("span");
@@ -1579,7 +1583,7 @@ function rotuloGrupo(chave, agrup) {
 // Soma ganhos e despesas por grupo, respeitando o filtro de período
 function agruparMovimentacoes(agrup, intervalo) {
   const grupos = {};
-  movimentacoes.forEach((m) => {
+  doLucro().forEach((m) => {
     if (intervalo && foraDoIntervalo(m.data, intervalo)) return;
     const k = chaveGrupo(m.data, agrup);
     if (ehDespesaPessoal(m)) return;                    // gráficos de lucro, recordes e desempenho: só o dinheiro do trabalho
@@ -1686,7 +1690,7 @@ function renderizarCategorias() {
   const box = $("graficoCategorias"), intervalo = intervaloFiltro(), totais = {};
   let soma = 0;
   box.innerHTML = "";
-  movimentacoes.forEach((m) => {
+  doLucro().forEach((m) => {
     if (m.tipo !== "despesa" || foraDoIntervalo(m.data, intervalo)) return;
     const nome = ehDespesaPessoal(m) ? m.categoria + " (pessoal)" : m.categoria;
     totais[nome] = (totais[nome] || 0) + m.valor;
@@ -2626,6 +2630,7 @@ async function registrarAtendimento() {      // devolve true só depois da confi
   const depois = brinde ? [] : ganhosDe(), ganhou = programasFidelidade().filter((p, i) => depois[i] > antes[i]).map((p) => p.recompensa);
   aviso("mensagemAtendimento", (brinde ? "Brinde de fidelidade registrado (nada lançado no Financeiro)."
     : r === "criado" ? "Atendimento registrado! " + formatarMoeda(at.valor) + " lançados no Financeiro" + (at.recebido === false ? " (a receber: acompanhe em Recebimentos)." : ".") : "Atendimento registrado (sem valor, nada lançado no Financeiro).")
+    + (typeof valorDaComissao === "function" && valorDaComissao(at) > 0 ? " Comissão de " + formatarMoeda(valorDaComissao(at)) + " já descontada do lucro." : "")
     + (ganhou.length ? " 🎁 " + cliente.nome + " completou os selos e ganhou: " + ganhou.join(" e ") + "." : ""), false);
   atualizarTela();
   return true;
@@ -3413,9 +3418,10 @@ function renderizarKmAoVivo() {
   box.hidden = false;
 }
 
-/* --- Botão voltar do Android com turno aberto ---
-   Sair do app pode parar o GPS. Enquanto há turno aberto, o plugin VoltarNoTurno entrega o "voltar" à página, que pergunta antes.
-   Sem turno aberto (e no site), nada é interceptado. */
+/* --- Botão voltar do Android ---
+   Voltar fecha o que estiver por cima, depois leva à tela inicial, e só dela sai do app. Com turno aberto, sair pode parar o GPS: a página
+   pergunta antes. O plugin VoltarNoTurno só entrega o "voltar" à página quando ela tem o que fazer; na tela inicial, sem turno e sem nada
+   aberto (e no site), o Android segue o próprio caminho. */
 const SAIR_ESPERA_GPS_MS = 1500;     // tempo máximo para ler os últimos pontos antes de sair
 let voltarPlugin = null, saidaProtegida = false, saindo = false;
 
@@ -3429,9 +3435,11 @@ function obterPluginVoltar() {
     return (voltarPlugin = p);   // só vale com o ouvinte ligado
   } catch (erro) { return null; }
 }
+const naEntrada = () => document.documentElement.classList.contains("lobby-ativo");   // Lobby ou formulário de login (lobby.js)
+const foraDaTelaInicial = () => { const r = document.documentElement; return naEntrada() ? r.classList.contains("tela-auth") : Boolean(r.dataset.rota) && r.dataset.rota !== "inicio"; };
 // avisa o Android só quando muda; se ele recusar, tenta de novo na próxima atualização da tela
 function protegerSaidaNoTurno() {
-  const ativo = Boolean(turnoAtual);
+  const ativo = Boolean(turnoAtual) || foraDaTelaInicial() || Boolean(document.querySelector("dialog[open]")) || Boolean($("menuMais") && !$("menuMais").hidden);
   if (ativo === saidaProtegida) return;
   const p = obterPluginVoltar();
   if (!p) return;
@@ -3441,11 +3449,25 @@ function protegerSaidaNoTurno() {
 function aoVoltarNoTurno() {
   // primeiro fecha o que estiver por cima: janela aberta (inclusive a própria pergunta) ou o menu "Mais", que já trata Esc
   const janela = [...document.querySelectorAll("dialog[open]")].pop();
-  if (janela) { janela.close(); return; }
+  if (janela) {
+    if (janela.dataset.digitado && !confirm("Fechar sem salvar o que você digitou?")) return;
+    janela.close(); return;
+  }
   if (!document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))) return;
+  // as páginas ficam montadas: ir para a tela inicial não apaga o que foi digitado num formulário
+  if (foraDaTelaInicial()) { if (naEntrada()) voltarParaLobby(); else location.hash = "#/inicio"; return; }
+  if (!turnoAtual) { voltarPlugin.sair().catch(() => {}); return; }
   const dlg = $("dlgSair");
   if (typeof dlg.showModal === "function") dlg.showModal();
   else if (confirm("Sair com o turno aberto?\n\nIsso pode interromper o registro da jornada e o GPS, e os quilômetros podem ficar menores que os reais. O turno não será encerrado.")) sairComTurnoAberto();
+}
+// Mudou de página, abriu ou fechou uma janela ou o "Mais": revê se o voltar interessa à página. E marca as janelas em que a pessoa digitou.
+function vigiarVoltar() {
+  const vigia = new MutationObserver(protegerSaidaNoTurno), janelas = [...document.querySelectorAll("dialog")];
+  vigia.observe(document.documentElement, { attributes: true, attributeFilter: ["data-rota", "class"] });
+  janelas.forEach((d) => { vigia.observe(d, { attributes: true, attributeFilter: ["open"] }); d.addEventListener("input", () => { d.dataset.digitado = "1"; }); d.addEventListener("close", () => { delete d.dataset.digitado; }); });
+  if ($("menuMais")) vigia.observe($("menuMais"), { attributes: true, attributeFilter: ["hidden"] });
+  protegerSaidaNoTurno();
 }
 async function sairComTurnoAberto() {
   if (saindo) return;
@@ -3610,21 +3632,22 @@ function renderizarMetaMensal() {
 /* --- Resumo do dia e lucro real --- */
 function renderizarResumoDia() {
   const hoje = dataParaTexto(new Date()), box = $("resumoDia");
-  let ganhos = 0, comb = 0, manut = 0, outras = 0, pessoais = 0;
+  let ganhos = 0, comb = 0, manut = 0, outras = 0, comissoes = 0, pessoais = 0;
   box.innerHTML = "";
-  movimentacoes.forEach((m) => {
+  doLucro().forEach((m) => {
     if (m.data !== hoje) return;
     if (m.tipo === "ganho") ganhos += m.valor;
     else if (ehDespesaPessoal(m)) pessoais += m.valor;
     else if (m.categoria === "Combustível") comb += m.valor;
     else if (m.categoria.startsWith("Manutenção")) manut += m.valor;
+    else if (m.categoria === "Comissão") comissoes += m.valor;
     else outras += m.valor;
   });
   const turnos = extras.turnos.filter((t) => t.data === hoje);
   const soma = (campo) => turnos.reduce((s, t) => s + (t[campo] || 0), 0);
   const kmAbast = extras.combustivel.filter((c) => c.data === hoje).reduce((s, c) => s + (numInformado(c.distancia) || 0), 0);   // sem distancia: não soma
   const km = soma("km") > 0 ? soma("km") : kmAbast;
-  const lucro = arred(ganhos - comb - manut - outras);
+  const lucro = arred(ganhos - comb - manut - outras - comissoes);
   // Etapa 5: linhas de um módulo desligado só aparecem se houver valor no dia (nada some com dinheiro dentro)
   const veiculo = moduloAtivo("garagem") || comb > 0 || manut > 0;
   const jornada = moduloAtivo("jornada") || turnos.length > 0;
@@ -3633,6 +3656,7 @@ function renderizarResumoDia() {
     linhaInfo("Ganhos brutos", moeda(ganhos), "g"),
     ...(veiculo ? [linhaInfo("Combustível", moeda(comb), "d"), linhaInfo("Manutenção", moeda(manut), "d")] : []),
     linhaInfo(veiculo ? "Outras despesas" : "Despesas do trabalho", moeda(outras), "d"),
+    ...(comissoes > 0 ? [linhaInfo("Comissões", moeda(comissoes), "d")] : []),
     linhaInfo("Lucro líquido", moeda(lucro), lucro < 0 ? "l d" : "l g"),
     ...(pessoais > 0 ? [linhaInfo("Despesas pessoais (fora do lucro)", moeda(pessoais), "d")] : []),
     ...(moduloAtivo("servicos") || atendimentos.length ? [linhaInfo("Atendimentos", String(atendimentos.length))] : []),
@@ -3710,6 +3734,7 @@ function iniciarNovos() {
   $("btnResumoSemLancar").addEventListener("click", () => registrarTurnoEncerrado(false));
   $("btnResumoGanhosDia").addEventListener("click", aoUsarGanhosNoResumo);
   $("btnResumoFormulario").addEventListener("click", aoPreencherFormularioDoResumo);
+  vigiarVoltar();
   $("btnResumoDepois").addEventListener("click", () => { $("dlgTurno").close(); atualizarExtras(); });
   $("btnSalvarMetaMensal").addEventListener("click", aoSalvarMetaMensal);
   if (metaMensal > 0) $("campoMetaMensal").value = metaMensal;

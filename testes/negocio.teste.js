@@ -150,12 +150,39 @@ test("relatório: confere com calcularTotais e soma cada quadro certo", async ()
     "motograna:atendimentos": [atend("t1", 50, { ...com, clienteId: "c1", materiais: [{ produtoId: "p1", nome: "Pomada", qtd: 2, custo: 10 }] }), atend("t2", 30, com), atend("t3", 70, { data: "2026-08-01" })],
     "motograna:movimentosProduto": [ajuste("j1", "p1", 10), { id: "v1", produtoId: "p1", nome: "Pomada", tipo: "venda", qtd: 2, valor: 50, custo: 10, data: HOJE }] } });
   const r = a.json('montarRelatorio(intervaloPro("3", new Date(2026, 11, 24)))');
-  assert.deepEqual(r.totais, a.json('calcularTotais("2026-10-01", "2026-12-24")')); assert.deepEqual([r.totais.ganhos, r.totais.despesas, r.totais.lucro, r.totais.pessoais, r.antes.ganhos, r.margem], [400, 50, 350, 80, 0, 88]);
-  assert.deepEqual(r.meses.map((x) => [x.nome, x.ganhos, x.lucro]), [["10/2026", 0, 0], ["11/2026", 100, 100], ["12/2026", 300, 250]]);
+  assert.deepEqual(r.totais, a.json('calcularTotais("2026-10-01", "2026-12-24")')); assert.deepEqual([r.totais.ganhos, r.totais.despesas, r.totais.lucro, r.totais.pessoais, r.antes.ganhos, r.margem], [400, 58, 342, 80, 0, 86]);
+  assert.deepEqual(r.meses.map((x) => [x.nome, x.ganhos, x.lucro]), [["10/2026", 0, 0], ["11/2026", 100, 100], ["12/2026", 300, 242]]); assert.deepEqual(r.despesas.map((x) => [x.nome, x.total]), [["Outros", 50], ["Comissão", 8]]);
   assert.deepEqual(r.ganhos.map((x) => [x.nome, x.total]), [["99", 300], ["Uber", 100]]); assert.deepEqual(r.pessoais.map((x) => x.total), [80]);
   assert.deepEqual(r.servicos, [{ nome: "Corte", qtd: 2, total: 80, materiais: 20, comissoes: 8 }]); assert.deepEqual(r.clientes, [{ nome: "Zeca", qtd: 1, total: 50 }]);
   assert.deepEqual(r.produtos, [{ nome: "Pomada", qtd: 2, total: 50, custo: 20 }]); assert.deepEqual(r.materiais, [{ nome: "Pomada", qtd: 2, total: 20 }]); assert.deepEqual(r.comissoes.map((c) => [c.gerado, c.pago]), [[8, 0]]);
   a.por({ relPeriodo: "datas", relInicio: "2025-11-15", relFim: "2026-02-10" }); a.mudar("relPeriodo"); assert.match($(a, "relatorioAvancado").textContent, /11\/2025.*12\/2025.*01\/2026.*02\/2026/); assert.doesNotMatch($(a, "relatorioAvancado").textContent, /03\/2026/);
+});
+
+test("comissão sai do lucro no dia do atendimento, e pagar em outro mês não desconta de novo", async () => {
+  const com = { comissao: { profissionalId: "f1", nome: "João", percentual: 40 } }, mov = (id, valor, data, origem) => ({ id, descricao: "Corte", tipo: "ganho", categoria: "Serviço prestado", valor, data, origem });
+  const a = await abrir({ seed: { ...SEED, "motograna:atendimentos": [atend("a1", 50, com), atend("a2", 30)], "motograna:movimentacoes": [mov("m1", 50, HOJE, { tipo: "servico", id: "a1" }), mov("m2", 30, HOJE, { tipo: "servico", id: "a2" })] } });
+  const t = (i = "", f = "") => { const x = a.json(`calcularTotais("${i}", "${f}")`); return [x.ganhos, x.despesas, x.lucro]; }, dez = ["2026-12-01", "2026-12-31"], jan = ["2027-01-01", "2027-01-31"];
+  const planilha = () => a.json('montarPlanilha("movimentacoes", "tudo").csv').trimEnd().split("\r\n").slice(1).map((l) => l.split(";")).reduce((s, [, tipo, grupo, , , v]) => s + (grupo === "Receita" ? 1 : grupo === "Trabalho" ? -1 : 0) * Number(v.replace(",", ".")), 0);
+  assert.deepEqual(t(), [80, 20, 60], "pendente já desconta"); assert.equal(planilha(), 60); assert.match($(a, "totalLucro").textContent, /60,00/); assert.match($(a, "notaRecebido").textContent, /20,00 ainda a pagar/);
+  assert.deepEqual(a.json('agruparMovimentacoes("dia")'), { [HOJE]: { g: 80, d: 20 } });
+  // paga em janeiro: dezembro fica igual e janeiro não perde nada
+  a.por({ pagComValor: "20", pagComData: "2027-01-05" }); await a.enviar("formPagComissao"); assert.equal(a.json("movimentacoes.length"), 3);
+  assert.deepEqual([t(...dez), t(...jan), t()], [[80, 20, 60], [0, 0, 0], [80, 20, 60]]); assert.equal(planilha(), 60); assert.match(a.json('montarPlanilha("movimentacoes", "tudo").csv'), /05\/01\/2027;Despesa;Já descontado;Outros;Pagamento de comissão;20/);
+  assert.deepEqual(a.json('agruparMovimentacoes("mes")'), { "2026-12": { g: 80, d: 20 } }); assert.match($(a, "listaHistorico").textContent, /conta no lucro no dia do atendimento/);
+  // pagou a mais: só a diferença é despesa, na data do pagamento; novo atendimento cobre o adiantamento
+  a.ev("editarRegistro('pagamentosComissao', extras.pagamentosComissao[0].id)"); a.por({ "editar-valor": "32" }); await a.enviar("formEditar"); assert.deepEqual([t(...dez), t(...jan)], [[80, 20, 60], [0, 12, -12]]); assert.equal(planilha(), 48);
+  a.ev("editarRegistro('atendimentos', 'a1')"); a.por({ "editar-valor": "100" }); await a.enviar("formEditar"); assert.deepEqual([t(...dez), t(...jan)], [[130, 40, 90], [0, 0, 0]]);
+  // desfaz o pagamento: volta a ficar pendente, e o lucro não muda
+  await a.ev("removerExtra('pagamentosComissao', extras.pagamentosComissao[0].id)"); await a.quieto(); assert.deepEqual(t(), [130, 40, 90]); assert.equal(a.json("calcularComissoes()[0].pendente"), 40); assert.equal(a.json("movimentacoes.length"), 2);
+  // paga e exclui o atendimento: o dinheiro que saiu não some da conta
+  a.por({ pagComValor: "40", pagComData: "2027-01-06" }); await a.enviar("formPagComissao"); await a.ev("excluirAtendimento('a1')"); await a.quieto(); assert.deepEqual([t(...dez), t(...jan)], [[30, 0, 30], [0, 40, -40]]);
+});
+
+test("quem não usa comissão não vê mudança; o resumo do dia mostra a comissão em linha própria", async () => {
+  const hoje = "2026-12-10", a = await abrir({ plano: FREE, seed: { "motograna:movimentacoes": [{ id: "m1", descricao: "x", tipo: "despesa", categoria: "Outros", valor: 7, data: hoje }] } });
+  assert.equal(a.ev("movimentosDoLucro() === movimentacoes"), true); assert.doesNotMatch(a.w.document.body.textContent.replace($(a, "cardComissoes").textContent, ""), /fora do lucro; |Comissões R\$/); assert.doesNotMatch($(a, "resumoDia").textContent + $(a, "notaRecebido").textContent, /omiss/);
+  const b = await abrir({ seed: SEED }); b.por({ atendServico: "s1" }); b.mudar("atendServico"); b.por({ atendProfissional: "f1" }); await b.enviar("formAtendimento");
+  assert.match($(b, "mensagemAtendimento").textContent, /Comissão de R\$.20,00 já descontada do lucro/); assert.match($(b, "resumoDia").textContent, /Comissões.*20,00.*Lucro líquido.*30,00/);
 });
 
 test("planilha: formato brasileiro, aspas, e nada que começa como fórmula é executado", async () => {

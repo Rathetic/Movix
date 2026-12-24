@@ -43,6 +43,7 @@ const srv = http.createServer((q, r) => { const u = decodeURIComponent(new URL(q
   // fecha tudo e abre de novo: os dados vêm do registro
   await p.close(); p = await abrir("#/graficos");
   igual("reabrir mantém tudo", await p.evaluate(() => [extras.produtos.length, extras.movimentosProduto.length, extras.profissionais.length, extras.pagamentosComissao.length, extras.atendimentos[0].materiais.length]), [1, 2, 1, 1, 1]);
+  igual("ao abrir, o lucro já desconta a comissão", await p.evaluate(() => [document.getElementById("totalLucro").textContent, formatarMoeda(calcularTotais().lucro), calcularTotais().lucro === calcularTotais().ganhos - 20]).then(([a, b, c]) => [a === b, c]), [true, true]);
   await p.selectOption("#relPeriodo", "3"); await p.waitForSelector("#relatorioAvancado table"); await foto(p, "#cardRelatorios", "5-relatorio"); igual("Gráficos sem rolagem lateral", await larga(p), true);
   let [d] = await Promise.all([p.waitForEvent("download"), p.tap("#btnRelatorioPlanilha")]); igual("relatório em CSV com marca UTF-8", [/^movix-relatorio-.*\.csv$/.test(d.suggestedFilename()), fs.readFileSync(await d.path()).subarray(0, 3).toString("hex")], [true, "efbbbf"]);
   await p.evaluate(() => { location.hash = "#/backup"; }); await p.selectOption("#planilhaDados", "atendimentos"); await p.selectOption("#planilhaPeriodo", "tudo");

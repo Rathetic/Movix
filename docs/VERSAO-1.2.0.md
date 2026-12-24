@@ -71,6 +71,8 @@ O plugin declara o GPS como obrigatório, e na junção dos manifestos "obrigat�
 - O app consulta a permissão e explica o uso antes de pedir. "Agora não" vale para o turno todo.
 - **Só localização aproximada é tratada como negada**: o plugin exige a precisa. O km fica manual.
 - **Localização do aparelho desligada** mostra a mesma mensagem de permissão negada.
+- **Botão Voltar**: fecha a janela, o documento ou o "Mais" aberto (com algo digitado numa janela, pergunta antes); em outra página, leva à tela
+  inicial; na tela inicial, minimiza. Com turno aberto, pergunta antes de sair, porque sair pode parar o GPS.
 - **Tela apagada ou outro app aberto**: o serviço segue e guarda os pontos; o app os soma ao voltar.
 - **App retirado da lista de recentes ou celular reiniciado**: o serviço para e não volta sozinho. Ao reabrir com turno em andamento, a contagem
   recomeça, e o trecho perdido entra como linha reta, menor que o percurso real.

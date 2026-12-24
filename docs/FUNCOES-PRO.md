@@ -16,11 +16,18 @@ produtos ou comissões continua vendo, editando e excluindo o que gravou, sem ca
 | Estoque | É calculado (entradas, vendas, ajustes e materiais usados), nunca digitado por cima. Pode ficar negativo, com aviso |
 | Material usado no atendimento | Baixa o estoque e guarda o custo do dia. Não gera cobrança nem despesa |
 | Comissão | Porcentagem sobre o valor cobrado. A porcentagem fica fixada no atendimento; mudar o cadastro não altera o passado |
-| Pagamento de comissão | Lança despesa "Outros" com o texto "Pagamento de comissão", sem o nome da pessoa, porque o Financeiro pode ser sincronizado |
+| Comissão e lucro | A comissão sai do lucro no dia do atendimento, paga ou não, em todas as telas, no relatório e na planilha (decisão de 24/12/2026) |
+| Pagamento de comissão | Aparece no Financeiro como saída de dinheiro ("Outros", sem o nome da pessoa, porque pode ser sincronizado), mas não desconta do lucro de novo |
+| Pago além do gerado | Só a diferença conta como despesa, na data do pagamento, até novas comissões a cobrirem |
 | Profissional com comissão pendente | Não pode ser excluído; pode ser desativado |
 | Exclusão | Excluir a venda, a compra ou o pagamento exclui o lançamento ligado, e vice-versa |
 | Relatórios | Comparam com o período anterior de mesmo tamanho. Não mostram "lucro por serviço", que não está decidido |
 | Planilha | CSV com ponto e vírgula, vírgula decimal e UTF-8. Texto que parece fórmula recebe um apóstrofo |
+
+O lucro com comissão é sempre calculado (`movimentosDoLucro`), nunca gravado: dados antigos se corrigem sozinhos. Na planilha de movimentações, Receita menos
+Trabalho dá o lucro das telas; o pagamento da comissão sai como "Já descontado".
+
+Limite: em outro aparelho da mesma conta, que não recebe os atendimentos, a comissão só entra na conta quando o pagamento é lançado.
 
 As quatro listas novas ficam no aparelho, no backup e nas cópias automáticas. Não são sincronizadas: isso exige tabelas novas no servidor.
 

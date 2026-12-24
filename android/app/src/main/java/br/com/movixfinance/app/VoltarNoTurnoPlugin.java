@@ -1,5 +1,7 @@
 package br.com.movixfinance.app;
 
+import android.os.Build;
+
 import androidx.activity.OnBackPressedCallback;
 
 import com.getcapacitor.JSObject;
@@ -9,19 +11,21 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 /*
- * Botão (ou gesto) voltar com turno aberto. Sair do app pode parar o serviço de GPS, então a página pergunta antes.
- * A interceptação só fica ligada enquanto a página avisa que há turno aberto; sem turno, o Android segue o próprio caminho.
+ * Botão (ou gesto) voltar. A página recebe o aviso quando tem o que fazer com ele: fechar uma janela, ir para a tela inicial ou, com
+ * turno aberto, perguntar antes de sair (sair pode parar o serviço de GPS). Sem nada disso, o Android segue o próprio caminho.
+ * Até o Android 11 esse caminho fecharia a tela e apagaria o que está digitado; ali o app vai para segundo plano, como do 12 em diante.
  */
 @CapacitorPlugin(name = "VoltarNoTurno")
 public class VoltarNoTurnoPlugin extends Plugin {
 
-    private boolean turnoAberto = false;
+    private static final boolean ANDROID_ANTIGO = Build.VERSION.SDK_INT < Build.VERSION_CODES.S;
+    private boolean pedidoPelaPagina = false;
 
     private final OnBackPressedCallback aoVoltar = new OnBackPressedCallback(false) {
         @Override
         public void handleOnBackPressed() {
             // página sem ouvinte (recarregando, por exemplo): não prende o usuário no app
-            if (hasListeners("voltar")) {
+            if (pedidoPelaPagina && hasListeners("voltar")) {
                 notifyListeners("voltar", new JSObject());
             } else {
                 seguirCaminhoDoAndroid();
@@ -32,6 +36,7 @@ public class VoltarNoTurnoPlugin extends Plugin {
     @Override
     public void load() {
         getActivity().getOnBackPressedDispatcher().addCallback(getActivity(), aoVoltar);
+        aoVoltar.setEnabled(ANDROID_ANTIGO);
     }
 
     @PluginMethod
@@ -39,8 +44,8 @@ public class VoltarNoTurnoPlugin extends Plugin {
         boolean ativo = Boolean.TRUE.equals(call.getBoolean("ativo", false));
 
         getActivity().runOnUiThread(() -> {
-            turnoAberto = ativo;
-            aoVoltar.setEnabled(ativo);
+            pedidoPelaPagina = ativo;
+            aoVoltar.setEnabled(ativo || ANDROID_ANTIGO);
             call.resolve();
         });
     }
@@ -53,10 +58,13 @@ public class VoltarNoTurnoPlugin extends Plugin {
         });
     }
 
-    // O mesmo que aconteceria sem o plugin: até o Android 11 a tela é fechada; do 12 em diante o app costuma ir para segundo plano
     private void seguirCaminhoDoAndroid() {
+        if (ANDROID_ANTIGO) {
+            getActivity().moveTaskToBack(true);
+            return;
+        }
         aoVoltar.setEnabled(false);
         getActivity().getOnBackPressedDispatcher().onBackPressed();
-        aoVoltar.setEnabled(turnoAberto);
+        aoVoltar.setEnabled(pedidoPelaPagina);
     }
 }
