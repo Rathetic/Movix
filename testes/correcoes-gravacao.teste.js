@@ -50,7 +50,7 @@ const ACOES = {
   "cálculo de trajeto": (a) => { val(a, trajeto); a.w.document.getElementById("lancarCombustivel").checked = true; enviar(a, "formCombustivel"); },
   "abastecimento": (a) => abastecer(a),
   "despesa do veículo": (a) => { val(a, { despVeicValor: 12, despVeicData: D }); enviar(a, "formDespesaVeiculo"); },
-  "manutenção": (a) => { val(a, { tipoManut: "Pneus", valorManut: 80, kmManut: 1100, dataManut: D }); enviar(a, "formManutencao"); },
+  "manutenção": (a) => { val(a, { tipoManut: "Pneus", descManut: "Traseiro", valorManut: 80, kmManut: 1100, dataManut: D }); enviar(a, "formManutencao"); },
   "excluir manutenção": (a) => a.ev("removerExtra('manutencoes', 'k9')"),
   "excluir pelo Financeiro": (a) => a.w.document.querySelector("#listaHistorico .btn-excluir[data-id=d1]").click(),
   "turno manual": (a) => { val(a, { dataTurno: D, inicioTurno: "08:00", fimTurno: "10:00", ganhosTurno: 50, entregasTurno: 2 }); enviar(a, "formTurno"); },
