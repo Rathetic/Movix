@@ -1563,7 +1563,7 @@
        "Usar aqui" pede a vez, espera o lock e recarrega, para ler os dados atuais. A vez NUNCA é tomada à força: uma aba
        travada poderia voltar e gravar dados velhos. Em caso de erro, o app não abre (falha fechada). */
     window.MovixAba = (function () {
-      var NOME = "movix-aba", CEDEU = "movix:aba-cedeu", canal = null, dona = false;
+      var NOME = "movix-aba", CEDEU = "movix:aba-cedeu", canal = null, dona = false, soltar = null;
       function tela(titulo, texto, botao, aoTocar) {
         var d = document.getElementById("movixOutraAba");
         if (d) d.remove();
@@ -1585,7 +1585,7 @@
         return new Promise(function (obtida, falhou) {
           navigator.locks.request(NOME, { signal: c.signal }, function () {
             clearTimeout(timer); dona = true; obtida();
-            return new Promise(function () { /* segura */ });
+            return new Promise(function (fim) { soltar = fim; });      // segura
           }).catch(falhou);
         });
       }
@@ -1598,6 +1598,7 @@
           window.addEventListener(tipo, function (ev) { ev.preventDefault(); ev.stopImmediatePropagation(); }, true);
         });
         tela("Movix aberto em outra aba", "Passando para a outra aba...");
+        window.fetch = function () { return Promise.reject(new TypeError("aba em espera")); };   // nenhum envio novo a partir daqui
         try { cancelarCiclo("outra_aba"); } catch (e) { /* sync.js ainda não carregou */ }
         var limite = Date.now() + 1000;             // só o tempo de a sincronização interrompida guardar até onde foi
         (function sair() {
@@ -1623,6 +1624,8 @@
       // Só resolve na aba que pode executar o app
       function aguardar() {
         try { canal = new BroadcastChannel(NOME); canal.onmessage = function (ev) { if (ev.data === "ceder") ceder(); }; } catch (e) { canal = null; }
+        // Safari antigo (WebKit 283528) mantinha o lock de uma página guardada no histórico: solta ao sair dela
+        window.addEventListener("pagehide", function () { dona = false; if (soltar) soltar(); });
         window.addEventListener("pageshow", function (ev) { if (ev.persisted) location.reload(); });   // volta do histórico: relê os dados
         var cedeu = false;
         try { cedeu = sessionStorage.getItem(CEDEU) === "1"; sessionStorage.removeItem(CEDEU); } catch (e) { /* ignora */ }
