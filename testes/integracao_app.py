@@ -149,7 +149,7 @@ with sync_playwright() as p:
     ctx.browser.close()
 
     ctx, reqs = novo_contexto(p); a = pagina(ctx); b = pagina(ctx)
-    a.goto(BASE); pronto(a); b.goto(BASE); pronto(b)
+    a.goto(BASE); pronto(a); b.goto(BASE); b.wait_for_selector("#movixOutraAba button")   # a 2ª aba só espera (uma aba por vez)
     sid = a.evaluate("MovixBackup.listar().then(l=>l[0].id)")
     r = a.evaluate("MovixBackup.restaurar('%s', {})" % sid)
     check("C1 duas abas reais: restauração recusada (outra_aba)", (not r["ok"]) and r["motivo"] == "outra_aba", r)
@@ -173,7 +173,8 @@ with sync_playwright() as p:
     check("A-1c nenhuma gravação do app em motograna:*/movix:* enquanto aguarda", B.evaluate("window.__escritas.length") == 0, B.evaluate("window.__escritas"))
     A.wait_for_function("window.__r!==null", timeout=15000); rA = A.evaluate("window.__r"); t_fim_A = A.evaluate("MovixBackup.estado().marcos.exclusivoAteEm")
     check("A-1d a restauração na aba A concluiu", rA["ok"], rA)
-    B.wait_for_function("typeof iniciar==='function' && MovixBackup.estado().inicialConcluido", timeout=30000)
+    with B.expect_navigation(timeout=15000): B.click("#movixOutraAba button")      # uma aba por vez: B só abre ao assumir
+    B.wait_for_function("typeof iniciar==='function' && window.MovixBackup && MovixBackup.estado().inicialConcluido", timeout=30000)
     mB = estado(B)["marcos"]; writesB = B.evaluate("window.__escritas")
     check("A-1e B só obteve o lock DEPOIS de A liberar o exclusivo", mB["participacaoEm"] >= t_fim_A, (mB["participacaoEm"], t_fim_A))
     check("A-1f B iniciou o app depois do lock (appLiberado <= appCarregado) e inicializou normalmente", mB["participacaoEm"] <= mB["appLiberadoEm"] <= mB["appCarregadoEm"] and B.locator("#movixEspera").count() == 0, mB)
