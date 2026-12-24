@@ -11,7 +11,9 @@ Estes Termos de Uso regem o uso do aplicativo MOVIX para Android e da versão do
 
 O MOVIX é desenvolvido e mantido por **Rennan Da Silva Moreira Afonso**, pessoa física (o "responsável").
 
-**CPF:** 217.494.047-70 **Endereço:** Rua Santa Candida N 84 Vassouras Rj Cep:27700-000
+**CPF:** 217.494.047-70
+
+**Endereço:** Rua Santa Candida, nº 84, Vassouras/RJ, CEP 27700-000
 
 **Contato:** [movix.privacidade@gmail.com](mailto:movix.privacidade@gmail.com)
 
