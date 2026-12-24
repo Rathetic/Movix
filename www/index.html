@@ -595,7 +595,8 @@
                   <div id="blocoMovProdValor"><label for="movProdValor">Valor total (R$)</label><input type="number" id="movProdValor" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
                   <div><label for="movProdData">Data</label><input type="date" id="movProdData"></div>
                 </div>
-                <label class="check" id="blocoMovProdLancar" hidden><input type="checkbox" id="movProdLancar" checked> Lançar a compra no Financeiro como despesa</label>
+                <label class="check" id="blocoMovProdLancar" hidden><input type="checkbox" id="movProdLancar" checked> Lançar a compra no Financeiro como saída de dinheiro</label>
+                <p class="dica">O lucro desconta o custo no dia em que você vende ou usa, não na compra. Não lance a mesma compra de novo à mão.</p>
                 <p id="mensagemMovProduto" class="aviso" role="status"></p>
                 <button type="submit" id="btnMovProduto" class="btn-principal">Registrar</button>
               </form>

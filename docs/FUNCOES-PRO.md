@@ -12,9 +12,11 @@ produtos ou comissões continua vendo, editando e excluindo o que gravou, sem ca
 | Assunto | Regra |
 |---|---|
 | Venda de produto | Lança ganho "Venda de produto" no Financeiro |
-| Compra de produto | Atualiza o custo do produto. Lançar a despesa ("Outros") é opcional |
+| Compra de produto | Atualiza o custo do produto. Lançar no Financeiro ("Outros") é opcional |
+| Custo e lucro | O custo do produto vendido e do material usado sai do lucro no dia da venda ou do uso, com o valor guardado no registro. A compra lançada continua no Financeiro como saída de dinheiro, fora das despesas e do lucro (decisão de 24/12/2026) |
+| Registro sem custo salvo | Não desconta nada e nenhum valor é inventado. O cartão de produtos avisa quantos são; editar a venda permite informar o custo |
 | Estoque | É calculado (entradas, vendas, ajustes e materiais usados), nunca digitado por cima. Pode ficar negativo, com aviso |
-| Material usado no atendimento | Baixa o estoque e guarda o custo do dia. Não gera cobrança nem despesa |
+| Material usado no atendimento | Baixa o estoque e guarda o custo do dia. Não gera cobrança nem lançamento no Financeiro |
 | Comissão | Porcentagem sobre o valor cobrado. A porcentagem fica fixada no atendimento; mudar o cadastro não altera o passado |
 | Comissão e lucro | A comissão sai do lucro no dia do atendimento, paga ou não, em todas as telas, no relatório e na planilha (decisão de 24/12/2026) |
 | Pagamento de comissão | Aparece no Financeiro como saída de dinheiro ("Outros", sem o nome da pessoa, porque pode ser sincronizado), mas não desconta do lucro de novo |
@@ -24,10 +26,13 @@ produtos ou comissões continua vendo, editando e excluindo o que gravou, sem ca
 | Relatórios | Comparam com o período anterior de mesmo tamanho. Não mostram "lucro por serviço", que não está decidido |
 | Planilha | CSV com ponto e vírgula, vírgula decimal e UTF-8. Texto que parece fórmula recebe um apóstrofo |
 
-O lucro com comissão é sempre calculado (`movimentosDoLucro`), nunca gravado: dados antigos se corrigem sozinhos. Na planilha de movimentações, Receita menos
-Trabalho dá o lucro das telas; o pagamento da comissão sai como "Já descontado".
+O lucro com comissão e custo é sempre calculado (`movimentosDoLucro`), nunca gravado: dados antigos se corrigem sozinhos. Na planilha de movimentações, Receita menos
+Trabalho dá o lucro das telas; o pagamento da comissão sai como "Já descontado", e a compra como "Compra de estoque".
 
-Limite: em outro aparelho da mesma conta, que não recebe os atendimentos, a comissão só entra na conta quando o pagamento é lançado.
+Limites:
+- Outro aparelho da mesma conta não recebe atendimentos nem estoque: lá, a comissão só conta quando o pagamento é lançado, e o custo, quando a compra é lançada.
+- "Corrigir o estoque" (perda, quebra, vencimento) não mexe no lucro.
+- Uma compra digitada à mão no Financeiro continua sendo despesa comum.
 
 As quatro listas novas ficam no aparelho, no backup e nas cópias automáticas. Não são sincronizadas: isso exige tabelas novas no servidor.
 

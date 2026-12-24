@@ -449,8 +449,12 @@ async function protegerAntes(origem, descricao) {
 
 /* ---------- 4. Cálculos ---------- */
 
-// O que entra na conta do lucro: as movimentações e, com comissões (negocio.js), a comissão de cada atendimento no lugar do pagamento dela.
+// O que entra na conta do lucro: as movimentações e, com o PRO (negocio.js), a comissão, o custo do que foi vendido e o material usado no lugar do pagamento e da compra.
 const doLucro = () => (typeof movimentosDoLucro === "function" ? movimentosDoLucro() : movimentacoes);
+
+// Compras de estoque: saíram do caixa, mas não são despesa do lucro. Linha à parte onde a tela mostra o total de despesas de um período.
+const comprasForaDoLucro = (inicio, fim) => (typeof totalComprasEstoque === "function" ? totalComprasEstoque(inicio, fim) : 0);
+const ROTULO_COMPRAS = "Compras de estoque (fora do lucro)";
 
 // Soma ganhos, despesas e lucro das movimentações entre duas datas (inclusive).
 // Sem datas, soma tudo. Comparar textos AAAA-MM-DD funciona em ordem cronológica.
@@ -594,7 +598,7 @@ function renderizarDashboard() {
   $("totalPendente").textContent = formatarMoeda(r.aReceber);
   $("notaRecebido").textContent = "Recebido e a receber são partes dos ganhos: o lucro produzido conta os dois, mesmo antes de o dinheiro entrar."
     + (r.desativadas > 0 ? " Há ainda " + formatarMoeda(r.desativadas) + " de saldo em fonte desativada, fora dos dois valores." : "")
-    + (typeof textoComissoesNoLucro === "function" ? textoComissoesNoLucro() : "");
+    + (typeof textoDoLucro === "function" ? textoDoLucro() : "");
   const pessoal = document.getElementById("resumoPessoal");          // só aparece quando há despesas pessoais
   if (pessoal) {
     pessoal.hidden = !(total.pessoais > 0);
@@ -630,6 +634,8 @@ function renderizarRelatorio() {
       criarLinhaRelatorio("l", "Lucro produzido", totais.lucro)
     );
     if (totais.pessoais > 0) bloco.append(criarLinhaRelatorio("d", "Despesas pessoais", totais.pessoais), criarLinhaRelatorio("l", "Sobra", totais.saldo));
+    const compras = comprasForaDoLucro(periodo.inicio, periodo.fim);
+    if (compras > 0) bloco.append(criarLinhaRelatorio("d", ROTULO_COMPRAS, compras));
     areaRelatorio.appendChild(bloco);
   });
 }
@@ -670,7 +676,7 @@ function renderizarHistorico() {
     const titulo = document.createElement("strong");
     titulo.textContent = m.descricao;
     const detalhe = document.createElement("small");
-    detalhe.textContent = m.categoria + " • " + formatarData(m.data) + (m.origem && m.origem.tipo === "comissao" ? " • conta no lucro no dia do atendimento" : "");
+    detalhe.textContent = m.categoria + " • " + formatarData(m.data) + (m.origem && m.origem.tipo === "comissao" ? " • conta no lucro no dia do atendimento" : m.tipo === "despesa" && m.origem && m.origem.tipo === "produto" && registroLigado(m) ? " • fora do lucro: o custo conta na venda ou no uso" : "");
     info.append(titulo, detalhe);
 
     const valor = document.createElement("span");
@@ -1697,6 +1703,8 @@ function renderizarCategorias() {
     soma += m.valor;
   });
   const ordem = Object.keys(totais).sort((a, b) => totais[b] - totais[a]);
+  const compras = typeof comprasLancadas === "function" ? arred(comprasLancadas().filter((m) => !foraDoIntervalo(m.data, intervalo)).reduce((s, m) => s + m.valor, 0)) : 0;
+  if (compras > 0) box.append(el("p", "dica", ROTULO_COMPRAS + ": " + formatarMoeda(compras) + "."));
   if (!ordem.length) { box.append(el("p", "dica", "Sem despesas neste período.")); return; }
   ordem.forEach((cat) => {
     const pct = (totais[cat] / soma) * 100;
@@ -2630,7 +2638,7 @@ async function registrarAtendimento() {      // devolve true só depois da confi
   const depois = brinde ? [] : ganhosDe(), ganhou = programasFidelidade().filter((p, i) => depois[i] > antes[i]).map((p) => p.recompensa);
   aviso("mensagemAtendimento", (brinde ? "Brinde de fidelidade registrado (nada lançado no Financeiro)."
     : r === "criado" ? "Atendimento registrado! " + formatarMoeda(at.valor) + " lançados no Financeiro" + (at.recebido === false ? " (a receber: acompanhe em Recebimentos)." : ".") : "Atendimento registrado (sem valor, nada lançado no Financeiro).")
-    + (typeof valorDaComissao === "function" && valorDaComissao(at) > 0 ? " Comissão de " + formatarMoeda(valorDaComissao(at)) + " já descontada do lucro." : "")
+    + (typeof textoDescontosDoAtendimento === "function" ? textoDescontosDoAtendimento(at) : "")
     + (ganhou.length ? " 🎁 " + cliente.nome + " completou os selos e ganhou: " + ganhou.join(" e ") + "." : ""), false);
   atualizarTela();
   return true;
@@ -3609,12 +3617,13 @@ function renderizarMetaMensal() {
   const hoje = new Date(), p = obterPeriodos()[2], t = calcularTotais(p.inicio, p.fim);
   const diasMes = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate();
   const decorridos = hoje.getDate(), restantes = diasMes - decorridos + 1;
-  const falta = arred(metaMensal - t.lucro);
+  const falta = arred(metaMensal - t.lucro), compras = comprasForaDoLucro(p.inicio, p.fim);
   const linhas = [
     linhaInfo("Faturamento bruto", moeda(t.ganhos), "g"),
     linhaInfo("Despesas", moeda(t.despesas), "d"),
     linhaInfo("Lucro líquido", moeda(t.lucro), t.lucro < 0 ? "d" : "g"),
-    linhaInfo("Margem (lucro ÷ bruto)", t.ganhos > 0 ? Math.round((t.lucro / t.ganhos) * 100) + "%" : "—")
+    linhaInfo("Margem (lucro ÷ bruto)", t.ganhos > 0 ? Math.round((t.lucro / t.ganhos) * 100) + "%" : "—"),
+    ...(compras > 0 ? [linhaInfo(ROTULO_COMPRAS, moeda(compras), "d")] : [])
   ];
   if (falta > 0) {
     linhas.push(linhaInfo("Falta para a meta", moeda(falta), "l"),
@@ -3632,7 +3641,7 @@ function renderizarMetaMensal() {
 /* --- Resumo do dia e lucro real --- */
 function renderizarResumoDia() {
   const hoje = dataParaTexto(new Date()), box = $("resumoDia");
-  let ganhos = 0, comb = 0, manut = 0, outras = 0, comissoes = 0, pessoais = 0;
+  let ganhos = 0, comb = 0, manut = 0, outras = 0, comissoes = 0, custos = 0, pessoais = 0;
   box.innerHTML = "";
   doLucro().forEach((m) => {
     if (m.data !== hoje) return;
@@ -3641,24 +3650,27 @@ function renderizarResumoDia() {
     else if (m.categoria === "Combustível") comb += m.valor;
     else if (m.categoria.startsWith("Manutenção")) manut += m.valor;
     else if (m.categoria === "Comissão") comissoes += m.valor;
+    else if (m.categoria === "Custo de produto vendido" || m.categoria === "Material usado") custos += m.valor;
     else outras += m.valor;
   });
   const turnos = extras.turnos.filter((t) => t.data === hoje);
   const soma = (campo) => turnos.reduce((s, t) => s + (t[campo] || 0), 0);
   const kmAbast = extras.combustivel.filter((c) => c.data === hoje).reduce((s, c) => s + (numInformado(c.distancia) || 0), 0);   // sem distancia: não soma
   const km = soma("km") > 0 ? soma("km") : kmAbast;
-  const lucro = arred(ganhos - comb - manut - outras - comissoes);
+  const lucro = arred(ganhos - comb - manut - outras - comissoes - custos);
   // Etapa 5: linhas de um módulo desligado só aparecem se houver valor no dia (nada some com dinheiro dentro)
   const veiculo = moduloAtivo("garagem") || comb > 0 || manut > 0;
   const jornada = moduloAtivo("jornada") || turnos.length > 0;
-  const atendimentos = extras.atendimentos.filter((a) => a.data === hoje);
+  const atendimentos = extras.atendimentos.filter((a) => a.data === hoje), compras = comprasForaDoLucro(hoje, hoje);
   box.append(
     linhaInfo("Ganhos brutos", moeda(ganhos), "g"),
     ...(veiculo ? [linhaInfo("Combustível", moeda(comb), "d"), linhaInfo("Manutenção", moeda(manut), "d")] : []),
     linhaInfo(veiculo ? "Outras despesas" : "Despesas do trabalho", moeda(outras), "d"),
     ...(comissoes > 0 ? [linhaInfo("Comissões", moeda(comissoes), "d")] : []),
+    ...(custos > 0 ? [linhaInfo("Custo de produtos e materiais", moeda(custos), "d")] : []),
     linhaInfo("Lucro líquido", moeda(lucro), lucro < 0 ? "l d" : "l g"),
     ...(pessoais > 0 ? [linhaInfo("Despesas pessoais (fora do lucro)", moeda(pessoais), "d")] : []),
+    ...(compras > 0 ? [linhaInfo(ROTULO_COMPRAS, moeda(compras), "d")] : []),
     ...(moduloAtivo("servicos") || atendimentos.length ? [linhaInfo("Atendimentos", String(atendimentos.length))] : []),
     ...(jornada ? [linhaInfo("Entregas", String(soma("entregas")))] : []),
     ...(jornada || km > 0 ? [linhaInfo("Km rodados", km > 0 ? formatarNumero(km) + " km" : "—")] : []),

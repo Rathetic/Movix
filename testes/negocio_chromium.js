@@ -43,7 +43,11 @@ const srv = http.createServer((q, r) => { const u = decodeURIComponent(new URL(q
   // fecha tudo e abre de novo: os dados vêm do registro
   await p.close(); p = await abrir("#/graficos");
   igual("reabrir mantém tudo", await p.evaluate(() => [extras.produtos.length, extras.movimentosProduto.length, extras.profissionais.length, extras.pagamentosComissao.length, extras.atendimentos[0].materiais.length]), [1, 2, 1, 1, 1]);
-  igual("ao abrir, o lucro já desconta a comissão", await p.evaluate(() => [document.getElementById("totalLucro").textContent, formatarMoeda(calcularTotais().lucro), calcularTotais().lucro === calcularTotais().ganhos - 20]).then(([a, b, c]) => [a === b, c]), [true, true]);
+  igual("ao abrir, o lucro já desconta comissão (20), custo da venda (36) e material (18)", await p.evaluate(() => [document.getElementById("totalLucro").textContent.replace(/\s/g, " "), calcularTotais().ganhos, calcularTotais().despesas]), ["R$ 66,00", 140, 74]);
+  // compra lançada: aparece como saída, e o lucro da tela não muda
+  await p.evaluate(() => { location.hash = "#/servicos"; }); await p.locator("#blocoMovProduto").evaluate((d) => { d.open = true; }); await p.selectOption("#movProdTipo", "entrada"); await p.fill("#movProdQtd", "2"); await p.fill("#movProdValor", "50"); await foto(p, "#formMovProduto", "3b-compra"); await p.tap("#btnMovProduto"); await msg(p, "mensagemMovProduto", /saída de dinheiro/);
+  igual("a compra não muda o lucro e aparece à parte", await p.evaluate(() => [document.getElementById("totalLucro").textContent.replace(/\s/g, " "), /compras de estoque/.test(document.getElementById("notaRecebido").textContent), /Compras de estoque \(fora do lucro\)/.test(document.getElementById("relatorio").textContent)]), ["R$ 66,00", true, true]);
+  igual("Serviços sem rolagem lateral com a compra", await larga(p), true); await p.evaluate(() => { location.hash = "#/"; }); await foto(p, "#notaRecebido", "4b-nota"); await p.evaluate(() => { location.hash = "#/graficos"; });
   await p.selectOption("#relPeriodo", "3"); await p.waitForSelector("#relatorioAvancado table"); await foto(p, "#cardRelatorios", "5-relatorio"); igual("Gráficos sem rolagem lateral", await larga(p), true);
   let [d] = await Promise.all([p.waitForEvent("download"), p.tap("#btnRelatorioPlanilha")]); igual("relatório em CSV com marca UTF-8", [/^movix-relatorio-.*\.csv$/.test(d.suggestedFilename()), fs.readFileSync(await d.path()).subarray(0, 3).toString("hex")], [true, "efbbbf"]);
   await p.evaluate(() => { location.hash = "#/backup"; }); await p.selectOption("#planilhaDados", "atendimentos"); await p.selectOption("#planilhaPeriodo", "tudo");
@@ -55,10 +59,10 @@ const srv = http.createServer((q, r) => { const u = decodeURIComponent(new URL(q
   await p.evaluate(async () => { await gravarOuDesfazer(() => removerExtraDasListas("movimentosProduto", extras.movimentosProduto.find((m) => m.tipo === "venda").id)); });
   await p.tap("#detalhesCopias summary"); await p.locator("#listaCopias .btn-alternar").last().waitFor(); await p.evaluate(() => mostrarCopias());
   const id = await p.evaluate(async () => (await MovixBackup.listar()).filter((c) => !c.parcial).map((c) => c.id)); let boa = null;
-  for (const c of id) { const pl = await p.evaluate((x) => MovixBackup.planejarRestauracao(x).then((r) => r.ok && r.comparativo["motograna:movimentosProduto"]), c); if (pl && pl.snapshot === 2 && pl.atual === 1) boa = c; }
+  for (const c of id) { const pl = await p.evaluate((x) => MovixBackup.planejarRestauracao(x).then((r) => r.ok && r.comparativo["motograna:movimentosProduto"]), c); if (pl && pl.snapshot === 3 && pl.atual === 2) boa = c; }
   igual("a cópia conhece as listas novas", Boolean(boa), true);
   await Promise.all([p.waitForNavigation({ timeout: 20000 }), p.evaluate((c) => { MovixBackup.restaurar(c); }, boa)]); await p.waitForFunction(() => typeof renderizarNegocio === "function");
-  igual("restaurou a venda e o ganho dela", await p.evaluate(() => [extras.movimentosProduto.length, movimentacoes.filter((m) => m.origem && m.origem.tipo === "produto").length]), [2, 1]);
+  igual("restaurou a venda, o ganho e o lucro", await p.evaluate(() => [extras.movimentosProduto.length, movimentacoes.filter((m) => m.origem && m.origem.tipo === "produto").length, calcularTotais().lucro]), [3, 2, 66]);
 
   // duas abas: uma vê o que a outra gravou
   const q = await abrir("#/servicos"); await q.evaluate(async () => { await gravarOuDesfazer(() => { extras.produtos.push({ id: "p2", nome: "Gel", custo: 1, preco: 2, ativo: true }); salvarExtras("produtos"); }); });

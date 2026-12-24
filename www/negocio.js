@@ -7,8 +7,8 @@
      • Quem deixa de ser PRO não perde nada: consulta, edita e exclui o que já tem. Só não cadastra mais (planos.js, RECURSOS).
      • Estoque e comissão pendente são sempre CALCULADOS a partir dos registros, nunca guardados como saldo: excluir ou editar um
        atendimento, uma venda ou um pagamento acerta tudo sozinho.
-     • Dinheiro no Financeiro: venda = ganho; compra (se a pessoa quiser) e comissão PAGA = despesa do trabalho. Material usado num
-       atendimento não vira despesa de novo: já foi lançado na compra.
+     • Dinheiro no Financeiro: venda = ganho; compra (se a pessoa quiser) e comissão PAGA = saída de dinheiro. O lucro é outra conta: desconta
+       a comissão e o custo do que foi vendido ou usado, no dia, e não a compra nem o pagamento (movimentosDoLucro).
      • Os lançamentos do Financeiro podem ser sincronizados, os registros daqui não. Por isso o lançamento de comissão não leva o nome
        da pessoa.
      • Atendimento ganha dois campos opcionais: materiais [{ produtoId, nome, qtd, custo }] e comissao { profissionalId, nome, percentual }.
@@ -16,6 +16,8 @@
 
 /* ---------- 1. Contas ---------- */
 const arredQtd = (n) => Math.round(n * 1000) / 1000;
+const arredCusto = (n) => Math.round(n * 10000) / 10000;   // custo por unidade: 4 casas, para 1.000 ml por R$ 3 não virar custo zero
+const custoTexto = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 4 });
 const qtdTexto = (n) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const ehNumero = (n) => typeof n === "number" && isFinite(n);
 const somar = (lista, f) => arred(lista.reduce((s, x) => s + f(x), 0));
@@ -27,7 +29,8 @@ const noPeriodo = (lista, ini, fim) => lista.filter((x) => x.data >= ini && x.da
 const materiaisDe = (a) => (Array.isArray(a.materiais) ? a.materiais : []).filter((m) => m && typeof m.produtoId === "string" && typeof m.nome === "string" && ehNumero(m.qtd) && m.qtd > 0 && ehNumero(m.custo) && m.custo >= 0);
 const comissaoDe = (a) => { const c = a.comissao; return c && typeof c.profissionalId === "string" && typeof c.nome === "string" && ehNumero(c.percentual) && c.percentual >= 0 && c.percentual <= 100 ? c : null; };
 const valorDaComissao = (a) => { const c = comissaoDe(a); return c ? arred(a.valor * c.percentual / 100) : 0; };
-const custoDosMateriais = (a) => somar(materiaisDe(a), (m) => m.qtd * m.custo);
+const custoDoMaterial = (m) => arred(m.qtd * m.custo);
+const custoDosMateriais = (a) => somar(materiaisDe(a), custoDoMaterial);
 
 function calcularEstoques() {                      // Map(produtoId -> quantidade)
   const e = new Map(), mais = (id, q) => e.set(id, arredQtd((e.get(id) || 0) + q));
@@ -44,30 +47,53 @@ function calcularComissoes(ini = "", fim = "9999-12-31") {
   return [...por.values()].map((p) => ({ ...p, pendente: arred(p.gerado - p.pago) })).sort(porNome);
 }
 
-/* Comissão no lucro: conta no dia do ATENDIMENTO, paga ou não, porque a parte do profissional nunca foi lucro. O pagamento é só a saída do
-   dinheiro: continua no Financeiro, mas não desconta de novo, seja no dia ou no mês que for. O que foi pago além do gerado (adiantamento,
-   ou atendimento excluído depois de pago) conta como despesa na data do pagamento, e deixa de contar quando novas comissões o cobrem.
-   É tudo calculado, nada gravado: editar, excluir ou restaurar dados acerta a conta sozinho. Sem comissões, devolve a própria lista. */
-const linhaDoLucro = (id, descricao, valor, data) => ({ id, descricao, tipo: "despesa", categoria: "Comissão", valor, data });
+/* O LUCRO com comissões, produtos e materiais. Nada aqui é gravado: editar, excluir ou restaurar dados acerta a conta sozinho.
+     • Comissão: conta no dia do ATENDIMENTO, paga ou não, porque a parte do profissional nunca foi lucro. O pagamento é só a saída do
+       dinheiro e não desconta de novo. O que foi pago além do gerado conta como despesa na data do pagamento, até novas comissões o cobrirem.
+     • Produto vendido e material usado: o custo guardado no próprio registro conta no dia da venda ou do uso. A compra lançada é a troca de
+       dinheiro por estoque: continua no Financeiro, mas não desconta do lucro.
+     • Registro sem custo salvo não desconta nada (nenhum valor é inventado): registrosSemCusto() conta quantos são, e a tela avisa.
+   Sem nada disso, devolve a própria lista de movimentações. */
+const linhaDoLucro = (id, descricao, categoria, valor, data) => ({ id, descricao, tipo: "despesa", categoria, valor, data });
+const custoDaVenda = (m) => (m.tipo === "venda" && ehNumero(m.custo) && m.custo > 0 ? arred(m.qtd * m.custo) : 0);
+const vendasDe = (lista) => lista.filter((m) => m.tipo === "venda");
+function comprasLancadas(ini = "", fim = "9999-12-31") {   // as movimentações do Financeiro que são compra de estoque
+  const ids = new Set(extras.movimentosProduto.filter((m) => m.tipo === "entrada").map((m) => m.id));
+  return ids.size ? noPeriodo(movimentacoes, ini, fim).filter((m) => m.tipo === "despesa" && m.origem && m.origem.tipo === "produto" && ids.has(m.origem.id)) : [];
+}
+function totalComprasEstoque(ini, fim) { return somar(comprasLancadas(ini, fim), (m) => m.valor); }   // "function": o script.js, que carrega antes, a procura com typeof
 function movimentosDoLucro() {
-  const geradas = extras.atendimentos.filter((a) => valorDaComissao(a) > 0), pagos = extras.pagamentosComissao;
-  if (!geradas.length && !pagos.length) return movimentacoes;
-  const ids = new Set(pagos.map((x) => x.id)), cobertura = new Map(), linhas = movimentacoes.filter((m) => !(m.origem && m.origem.tipo === "comissao" && ids.has(m.origem.id)));
-  geradas.forEach((a) => {
-    const v = valorDaComissao(a), id = comissaoDe(a).profissionalId;
-    cobertura.set(id, arred((cobertura.get(id) || 0) + v));
-    linhas.push(linhaDoLucro("comissao:" + a.id, "Comissão: " + a.nome, v, a.data));
+  const pagos = extras.pagamentosComissao, idsPagos = new Set(pagos.map((x) => x.id)), fora = new Set(comprasLancadas()), linhas = [], cobertura = new Map();
+  if (idsPagos.size) movimentacoes.forEach((m) => { if (m.origem && m.origem.tipo === "comissao" && idsPagos.has(m.origem.id)) fora.add(m); });
+  extras.atendimentos.forEach((a) => {
+    const v = valorDaComissao(a);
+    if (v > 0) {
+      const id = comissaoDe(a).profissionalId;
+      cobertura.set(id, arred((cobertura.get(id) || 0) + v));
+      linhas.push(linhaDoLucro("comissao:" + a.id, "Comissão: " + a.nome, "Comissão", v, a.data));
+    }
+    materiaisDe(a).forEach((m, n) => { if (custoDoMaterial(m) > 0) linhas.push(linhaDoLucro("material:" + a.id + ":" + n, "Material: " + qtdTexto(m.qtd) + " " + m.nome, "Material usado", custoDoMaterial(m), a.data)); });
   });
+  vendasDe(extras.movimentosProduto).forEach((m) => { if (custoDaVenda(m) > 0) linhas.push(linhaDoLucro("custo:" + m.id, "Custo: " + qtdTexto(m.qtd) + " " + m.nome, "Custo de produto vendido", custoDaVenda(m), m.data)); });
   [...pagos].sort((a, b) => a.data.localeCompare(b.data)).forEach((x) => {
     const resta = cobertura.get(x.profissionalId) || 0, alem = arred(Math.max(0, x.valor - resta));
     cobertura.set(x.profissionalId, arred(Math.max(0, resta - x.valor)));
-    if (alem > 0) linhas.push(linhaDoLucro("adiantamento:" + x.id, "Adiantamento de comissão", alem, x.data));
+    if (alem > 0) linhas.push(linhaDoLucro("adiantamento:" + x.id, "Adiantamento de comissão", "Comissão", alem, x.data));
   });
-  return linhas;
+  return linhas.length || fora.size ? [...movimentacoes.filter((m) => !fora.has(m)), ...linhas] : movimentacoes;
 }
-function textoComissoesNoLucro() {
-  const total = somar(extras.atendimentos, valorDaComissao), pendente = somar(calcularComissoes(), (c) => Math.max(0, c.pendente));
-  return total > 0 ? " As comissões dos atendimentos (" + formatarMoeda(total) + ") já estão nas despesas e fora do lucro" + (pendente > 0 ? "; " + formatarMoeda(pendente) + " ainda a pagar." : ".") : "";
+const registrosSemCusto = () => ({ vendas: vendasDe(extras.movimentosProduto).filter((m) => !(ehNumero(m.custo) && m.custo > 0)).length, materiais: extras.atendimentos.filter((a) => materiaisDe(a).some((m) => !(m.custo > 0))).length });
+function textoDoLucro() {                          // completa a nota dos totais; vazio para quem não usa estas funções
+  const comissoes = somar(extras.atendimentos, valorDaComissao), pendente = somar(calcularComissoes(), (c) => Math.max(0, c.pendente));
+  const custos = arred(somar(extras.movimentosProduto, custoDaVenda) + somar(extras.atendimentos, custoDosMateriais)), compras = totalComprasEstoque();
+  return (comissoes > 0 ? " As comissões dos atendimentos (" + formatarMoeda(comissoes) + ") já estão nas despesas e fora do lucro" + (pendente > 0 ? "; " + formatarMoeda(pendente) + " ainda a pagar." : ".") : "")
+    + (custos > 0 ? " O custo dos produtos vendidos e dos materiais usados (" + formatarMoeda(custos) + ") também." : "")
+    + (compras > 0 ? " As compras de estoque (" + formatarMoeda(compras) + ") saíram do seu caixa, mas não entram nas despesas nem no lucro: o custo desconta quando você vende ou usa." : "");
+}
+// Frase para a mensagem de quem acabou de registrar um atendimento
+function textoDescontosDoAtendimento(a) {
+  const c = valorDaComissao(a), m = custoDosMateriais(a), partes = [c > 0 ? "comissão de " + formatarMoeda(c) : "", m > 0 ? "material de " + formatarMoeda(m) : ""].filter(Boolean);
+  return (partes.length ? " Já fora do lucro: " + partes.join(" e ") + "." : "") + (materiaisDe(a).some((x) => !(x.custo > 0)) ? " Há material sem custo cadastrado: ele não desconta do lucro." : "");
 }
 
 /* ---------- 2. Atendimento: materiais usados e comissão ---------- */
@@ -103,7 +129,7 @@ function aoAdicionarMaterial() {
 // Chamada pelo registrarAtendimento (script.js): o que acrescentar ao atendimento. Guarda nome, custo e porcentagem DESTE momento.
 function dadosProDoAtendimento() {
   const p = podeComissionar() ? extras.profissionais.find((x) => x.id === $("atendProfissional").value) : null;
-  const materiais = podeUsarMateriais() ? materiaisEscolhidos.map((m) => ({ ...m })) : [];
+  const materiais = podeUsarMateriais() ? materiaisEscolhidos.map((m) => { const x = extras.produtos.find((i) => i.id === m.produtoId); return { ...m, custo: x ? x.custo : m.custo }; }) : [];
   return { ...(materiais.length ? { materiais } : {}), ...(p ? { comissao: { profissionalId: p.id, nome: p.nome, percentual: p.percentual } } : {}) };
 }
 function textoProDoAtendimento(a) {
@@ -119,7 +145,7 @@ async function aoCadastrarProduto(ev) {
   if (!nome) return aviso("mensagemProduto", "Dê um nome ao produto.", true);
   if (![custo, preco, inicial, minimo].every(valorValido)) return aviso("mensagemProduto", "Informe valores válidos (zero ou maiores).", true);
   if (extras.produtos.some((p) => p.ativo !== false && mesmoNome(p.nome, nome))) return aviso("mensagemProduto", "Esse produto já está na lista.", true);
-  const p = { id: gerarId(), nome, custo: arred(custo), preco: arred(preco), ativo: true, ...(arredQtd(minimo) > 0 ? { minimo: arredQtd(minimo) } : {}) };
+  const p = { id: gerarId(), nome, custo: arredCusto(custo), preco: arred(preco), ativo: true, ...(arredQtd(minimo) > 0 ? { minimo: arredQtd(minimo) } : {}) };
   const erro = await gravarOuDesfazer(() => {
     extras.produtos.push(p); salvarExtras("produtos");
     if (arredQtd(inicial) > 0) { extras.movimentosProduto.push({ id: gerarId(), produtoId: p.id, nome, tipo: "ajuste", qtd: arredQtd(inicial), valor: 0, data: dataParaTexto(new Date()), observacao: "Estoque inicial" }); salvarExtras("movimentosProduto"); }
@@ -170,14 +196,15 @@ async function registrarMovProduto() {
   const m = { id: gerarId(), produtoId: p.id, nome: p.nome, tipo, qtd, valor: arred(valor), data, ...(tipo === "venda" ? { custo: p.custo } : {}) };
   const erro = await gravarOuDesfazer(() => {
     extras.movimentosProduto.push(m); salvarExtras("movimentosProduto");
-    if (tipo === "entrada" && m.valor > 0) { p.custo = arred(m.valor / qtd); salvarExtras("produtos"); }
+    if (tipo === "entrada" && m.valor > 0) { p.custo = arredCusto(m.valor / qtd); salvarExtras("produtos"); }
     if (lancar) registrarMovimentacaoDeOrigem({ tipo: "produto", id: m.id }, lancamentoDoProduto(m));
   });
   if (erro) return aviso(id, erro, true);
   $("movProdQtd").value = ""; $("movProdValor").value = "";
   atualizarTela();
   ajustarFormMovProduto(true);
-  aviso(id, tipo === "ajuste" ? "Estoque corrigido." : (tipo === "venda" ? "Venda registrada!" : "Compra registrada!") + (lancar && m.valor > 0 ? " " + formatarMoeda(m.valor) + " no Financeiro como " + (tipo === "venda" ? "ganho." : "despesa.") : " Nada foi lançado no Financeiro."), false);
+  aviso(id, tipo === "ajuste" ? "Estoque corrigido." : (tipo === "venda" ? "Venda registrada!" : "Compra registrada!") + (lancar && m.valor > 0 ? " " + formatarMoeda(m.valor) + " no Financeiro como " + (tipo === "venda" ? "ganho." : "saída de dinheiro.") : " Nada foi lançado no Financeiro.")
+    + (tipo === "entrada" ? " O lucro só desconta o custo quando você vender ou usar." : custoDaVenda(m) > 0 ? " Custo de " + formatarMoeda(custoDaVenda(m)) + " já fora do lucro." : " Este produto está sem custo: o lucro conta o valor inteiro."), false);
 }
 const lancamentoDoProduto = (m) => ({ descricao: (m.tipo === "venda" ? "Venda: " : "Compra: ") + qtdTexto(m.qtd) + " " + m.nome, tipo: m.tipo === "venda" ? "ganho" : "despesa", categoria: m.tipo === "venda" ? "Venda de produto" : "Outros", valor: m.valor, data: m.data });
 
@@ -211,13 +238,16 @@ function renderizarProdutos() {
   box.append(linhaInfo("Vendido no mês", formatarMoeda(somar(vendas, (m) => m.valor)), "g"), linhaInfo("Estoque a preço de custo", formatarMoeda(somar(extras.produtos, (p) => Math.max(0, estoques.get(p.id) || 0) * p.custo))));
   if (baixos.length) box.append(el("p", "dica", "Estoque baixo: " + baixos.map((p) => p.nome).join(", ") + "."));
 
+  const sem = registrosSemCusto(), conta = (n, um, varios) => (n ? [n + " " + (n === 1 ? um : varios)] : []), faltam = [...conta(sem.vendas, "venda", "vendas"), ...conta(sem.materiais, "atendimento com material", "atendimentos com material")];
+  if (faltam.length) box.append(el("p", "dica", "Sem custo salvo: " + faltam.join(" e ") + ". Ali o lucro não desconta o custo." + (sem.vendas ? " Para corrigir uma venda, toque em Editar e informe o custo." : "")));
+
   const ul = $("listaProdutos");
   ul.innerHTML = "";
   if (!extras.produtos.length) listaVazia(ul, "Nenhum produto cadastrado ainda.");
   [...extras.produtos].sort(porNome).forEach((p) => {
     const q = estoques.get(p.id) || 0, inativo = p.ativo === false;
     ul.append(botaoAlternar(criarItem("pro-item com-acoes" + (inativo ? " serv-inativo" : baixos.includes(p) ? " pro-baixo" : ""), p.nome,
-      [inativo ? "desativado" : "", p.preco > 0 ? "vende a " + formatarMoeda(p.preco) : "só para uso", "custo " + formatarMoeda(p.custo), q < 0 ? "estoque negativo: confira" : ""].filter(Boolean).join(" • "), qtdTexto(q) + " em estoque",
+      [inativo ? "desativado" : "", p.preco > 0 ? "vende a " + formatarMoeda(p.preco) : "só para uso", "custo " + custoTexto(p.custo), q < 0 ? "estoque negativo: confira" : ""].filter(Boolean).join(" • "), qtdTexto(q) + " em estoque",
       () => removerExtra("produtos", p.id), "Excluir este produto? As vendas, as compras e os atendimentos já registrados continuam.", () => editarRegistro("produtos", p.id)), "produtos", p));
   });
 
@@ -308,19 +338,23 @@ function renderizarComissoes() {
 Object.assign(EDITORES, {
   produtos: {
     titulo: "Editar produto",
-    campos: (p) => [entradaTexto("nome", "Nome", p.nome), entradaNumero("custo", "Custo por unidade (R$)", p.custo), entradaNumero("preco", "Preço de venda (R$)", p.preco), entradaNumero("minimo", "Avisar quando chegar a (opcional)", p.minimo, "0.001")],
+    campos: (p) => [entradaTexto("nome", "Nome", p.nome), entradaNumero("custo", "Custo por unidade (R$), para as próximas vendas e usos", p.custo, "0.0001"), entradaNumero("preco", "Preço de venda (R$)", p.preco), entradaNumero("minimo", "Avisar quando chegar a (opcional)", p.minimo, "0.001")],
     conferir: (v, p) => (!v.nome ? "Dê um nome ao produto." : !valorOk(v.custo) || !valorOk(v.preco) ? "Informe custo e preço (podem ser 0)." : v.minimo < 0 ? "O aviso de estoque não pode ser negativo."
       : extras.produtos.some((x) => x.id !== p.id && x.ativo !== false && mesmoNome(x.nome, v.nome)) ? "Já existe um produto com esse nome." : ""),
-    gravar(p, v) { Object.assign(p, { nome: v.nome, custo: arred(v.custo), preco: arred(v.preco) }); if (arredQtd(v.minimo) > 0) p.minimo = arredQtd(v.minimo); else delete p.minimo; salvarExtras("produtos"); }
+    gravar(p, v) { Object.assign(p, { nome: v.nome, custo: arredCusto(v.custo), preco: arred(v.preco) }); if (arredQtd(v.minimo) > 0) p.minimo = arredQtd(v.minimo); else delete p.minimo; salvarExtras("produtos"); }
   },
   movimentosProduto: {
     titulo: "Editar venda ou compra",
-    campos: (m) => [entradaNumero("qtd", "Quantidade", m.qtd, "0.001"), entradaNumero("valor", "Valor total (R$)", m.valor), entradaData("data", "Data", m.data)],
-    conferir: (v) => (!(arredQtd(v.qtd) > 0) ? "Informe uma quantidade maior que zero." : !valorOk(v.valor) ? "Informe o valor (pode ser 0)." : ""),
+    campos: (m) => [entradaNumero("qtd", "Quantidade", m.qtd, "0.001"), entradaNumero("valor", "Valor total (R$)", m.valor),
+      ...(m.tipo === "venda" ? [entradaNumero("custo", "Custo por unidade nesta venda (R$)", m.custo, "0.0001")] : []), entradaData("data", "Data", m.data)],
+    conferir: (v) => (!(arredQtd(v.qtd) > 0) ? "Informe uma quantidade maior que zero." : !valorOk(v.valor) ? "Informe o valor (pode ser 0)." : v.custo < 0 ? "O custo não pode ser negativo." : ""),
     gravar(m, v) {
-      const antes = m.valor;
+      const antes = m.valor, unidade = m.valor / m.qtd, p = extras.produtos.find((x) => x.id === m.produtoId);
       Object.assign(m, { qtd: arredQtd(v.qtd), valor: arred(v.valor), data: v.data });
+      if (m.tipo === "venda") { if (Number.isFinite(v.custo)) m.custo = arredCusto(v.custo); else delete m.custo; }   // vazio = sem custo salvo
       salvarExtras("movimentosProduto");
+      // compra corrigida: se o custo atual do produto veio dela, ele acompanha; as vendas já feitas guardam o custo delas
+      if (m.tipo === "entrada" && p && m.valor > 0 && unidade > 0 && [arredCusto(unidade), arred(unidade)].includes(p.custo)) { p.custo = arredCusto(m.valor / m.qtd); salvarExtras("produtos"); }
       if (m.tipo === "venda" && antes === 0 && m.valor > 0) registrarMovimentacaoDeOrigem({ tipo: "produto", id: m.id }, lancamentoDoProduto(m));
       else { const { descricao, valor, data } = lancamentoDoProduto(m); acompanharNoFinanceiro("produto", m.id, { descricao: descricao.slice(0, 60), valor, data }); }
     }
@@ -375,12 +409,12 @@ function montarRelatorio(i) {
   }
   const materiaisUsados = at.flatMap(materiaisDe);
   return {
-    ...i, totais: t, antes: calcularTotais(i.antesIni, i.antesFim), margem: t.ganhos > 0 ? Math.round(t.lucro / t.ganhos * 100) : null, meses,
+    ...i, totais: t, antes: calcularTotais(i.antesIni, i.antesFim), compras: [totalComprasEstoque(i.ini, i.fim), totalComprasEstoque(i.antesIni, i.antesFim)], margem: t.ganhos > 0 ? Math.round(t.lucro / t.ganhos * 100) : null, meses,
     ganhos: porCategoria(movs.filter((m) => m.tipo === "ganho")), despesas: porCategoria(movs.filter((m) => naturezaDaMovimentacao(m) === "profissional")), pessoais: porCategoria(movs.filter(ehDespesaPessoal)),
     servicos: agrupar(at, (a) => a.nome, { qtd: 0, total: 0, materiais: 0, comissoes: 0 }, (g, a) => { g.qtd++; g.total = arred(g.total + a.valor); g.materiais = arred(g.materiais + custoDosMateriais(a)); g.comissoes = arred(g.comissoes + valorDaComissao(a)); }).sort((a, b) => b.total - a.total || porNome(a, b)),
     clientes: agrupar(at.filter((a) => nomeDoCliente(a.clienteId)), (a) => a.clienteId, { qtd: 0, total: 0 }, (g, a) => { g.qtd++; g.total = arred(g.total + a.valor); }).map((g) => ({ ...g, nome: nomeDoCliente(g.nome) })).sort((a, b) => b.total - a.total || porNome(a, b)).slice(0, 10),
-    produtos: agrupar(vendas, (m) => m.nome, { qtd: 0, total: 0, custo: 0 }, (g, m) => { g.qtd = arredQtd(g.qtd + m.qtd); g.total = arred(g.total + m.valor); g.custo = arred(g.custo + m.qtd * (ehNumero(m.custo) ? m.custo : 0)); }).sort((a, b) => b.total - a.total || porNome(a, b)),
-    materiais: agrupar(materiaisUsados, (m) => m.nome, { qtd: 0, total: 0 }, (g, m) => { g.qtd = arredQtd(g.qtd + m.qtd); g.total = arred(g.total + m.qtd * m.custo); }).sort((a, b) => b.total - a.total || porNome(a, b)),
+    produtos: agrupar(vendas, (m) => m.nome, { qtd: 0, total: 0, custo: 0 }, (g, m) => { g.qtd = arredQtd(g.qtd + m.qtd); g.total = arred(g.total + m.valor); g.custo = arred(g.custo + custoDaVenda(m)); }).sort((a, b) => b.total - a.total || porNome(a, b)),
+    materiais: agrupar(materiaisUsados, (m) => m.nome, { qtd: 0, total: 0 }, (g, m) => { g.qtd = arredQtd(g.qtd + m.qtd); g.total = arred(g.total + custoDoMaterial(m)); }).sort((a, b) => b.total - a.total || porNome(a, b)),
     comissoes: calcularComissoes(i.ini, i.fim).filter((c) => c.qtd || c.pago)
   };
 }
@@ -392,6 +426,8 @@ function tabelasDoRelatorio(r) {
   const linha = (nome, k) => linhas.push([nome, R(t[k]), R(a[k]), variacao(t[k], a[k])]);
   linha("Ganhos", "ganhos"); linha("Despesas do trabalho", "despesas"); linha("Lucro produzido", "lucro");
   if (t.pessoais > 0 || a.pessoais > 0) { linha("Despesas pessoais", "pessoais"); linha("Sobra", "saldo"); }
+  const [compras, comprasAntes] = r.compras;
+  if (compras > 0 || comprasAntes > 0) linhas.push(["Compras de estoque (fora do lucro)", R(compras), R(comprasAntes), variacao(compras, comprasAntes)]);
   const cat = (lista) => { const total = somar(lista, (g) => g.total); return lista.map((g) => [g.nome, g.qtd, R(g.total), porcento(g.total, total)]); };
   return [
     ["Resumo", ["", "Período", "Anterior", "Variação"], linhas],
@@ -427,7 +463,7 @@ function renderizarRelatorios() {
     linhas.forEach((l) => { const x = el("tr"); l.forEach((c) => x.append(el("td", "", textoDaCelula(c)))); corpo.append(x); });
     cab.append(tr); tab.append(cab, corpo); bloco.append(el("h4", "", titulo), tab); box.append(bloco);
   });
-  if (r.materiais.length || r.comissoes.length) box.append(el("p", "dica", "Materiais e comissões aqui são o que os atendimentos consumiram e geraram. O lucro desconta a comissão no dia do atendimento, mesmo antes de você pagar, e as compras de material na data do lançamento."));
+  if (r.materiais.length || r.comissoes.length || r.produtos.length || r.compras[0] > 0) box.append(el("p", "dica", "O lucro desconta a comissão e o material no dia do atendimento, e o custo do produto no dia da venda. Compras de estoque e pagamentos de comissão são saída de dinheiro e não descontam de novo."));
 }
 
 /* ---------- 7. Planilha (CSV) ---------- */
@@ -444,7 +480,7 @@ const paraCsv = (linhas) => "\uFEFF" + linhas.map((l) => l.map(celulaCsv).join("
 const simNao = (v) => (v ? "Sim" : "Não");
 /* chave: [nome, tem período, cabeçalho, linhas(registros do período)] */
 const PLANILHAS = Object.freeze({
-  movimentacoes: ["Movimentações do Financeiro", true, ["Data", "Tipo", "Grupo", "Categoria", "Descrição", "Valor"], (l) => l.map((m) => [formatarData(m.data), m.tipo === "ganho" ? "Ganho" : "Despesa", m.jaDescontado ? "Já descontado" : { receita: "Receita", profissional: "Trabalho", pessoal: "Pessoal" }[naturezaDaMovimentacao(m)], m.categoria, m.descricao, m.valor])],
+  movimentacoes: ["Movimentações do Financeiro", true, ["Data", "Tipo", "Grupo", "Categoria", "Descrição", "Valor"], (l) => l.map((m) => [formatarData(m.data), m.tipo === "ganho" ? "Ganho" : "Despesa", m.foraDoLucro || { receita: "Receita", profissional: "Trabalho", pessoal: "Pessoal" }[naturezaDaMovimentacao(m)], m.categoria, m.descricao, m.valor])],
   atendimentos: ["Atendimentos", true, ["Data", "Serviço", "Cliente", "Preço de tabela", "Desconto", "Valor cobrado", "Recebido", "Brinde", "Profissional", "Comissão (%)", "Comissão", "Materiais", "Custo dos materiais", "Observação"],
     (l) => l.map((a) => { const c = comissaoDe(a); return [formatarData(a.data), a.nome, nomeDoCliente(a.clienteId), a.precoTabela, a.desconto, a.valor, simNao(a.recebido !== false), simNao(a.brinde), c ? c.nome : "", c ? c.percentual : "", c ? valorDaComissao(a) : "", materiaisDe(a).map((m) => qtdTexto(m.qtd) + " " + m.nome).join(", "), custoDosMateriais(a), a.observacao]; })],
   turnos: ["Turnos", true, ["Data", "Início", "Término", "Minutos", "Ganhos", "Entregas ou corridas", "Km"], (l) => l.map((t) => [formatarData(t.data), t.inicio, t.fim, t.minutos, t.ganhos, t.entregas, t.km])],
@@ -452,13 +488,13 @@ const PLANILHAS = Object.freeze({
   manutencoes: ["Manutenções", true, ["Data", "Veículo", "Descrição", "Km", "Valor"], (l) => l.map((m) => [formatarData(m.data), nomeDoVeiculo(m.veiculoId), m.descricao, m.km, m.valor])],
   clientes: ["Clientes", false, ["Nome", "Telefone", "Observação", "Atendimentos", "Total gasto", "Última visita"], () => { const e = estatisticasDosClientes(); return clientesOrdenados().map((c) => { const x = e.get(c.id); return [c.nome, c.telefone, c.observacao, x.qtd, x.total, x.ultima ? formatarData(x.ultima) : ""]; }); }],
   produtos: ["Produtos e estoque", false, ["Produto", "Estoque", "Custo", "Preço de venda", "Avisar em", "Ativo"], () => { const e = calcularEstoques(); return [...extras.produtos].sort(porNome).map((p) => [p.nome, e.get(p.id) || 0, p.custo, p.preco, p.minimo, simNao(p.ativo !== false)]); }],
-  movimentosProduto: ["Vendas, compras e ajustes de estoque", true, ["Data", "Tipo", "Produto", "Quantidade", "Valor", "Observação"], (l) => l.map((m) => [formatarData(m.data), { venda: "Venda", entrada: "Compra", ajuste: "Ajuste" }[m.tipo], m.nome, m.tipo === "venda" ? -m.qtd : m.qtd, m.valor, m.observacao])],
+  movimentosProduto: ["Vendas, compras e ajustes de estoque", true, ["Data", "Tipo", "Produto", "Quantidade", "Valor", "Observação", "Custo do que foi vendido"], (l) => l.map((m) => [formatarData(m.data), { venda: "Venda", entrada: "Compra", ajuste: "Ajuste" }[m.tipo], m.nome, m.tipo === "venda" ? -m.qtd : m.qtd, m.valor, m.observacao, m.tipo === "venda" && ehNumero(m.custo) ? arred(m.qtd * m.custo) : ""])],
   pagamentosComissao: ["Pagamentos de comissão", true, ["Data", "Profissional", "Valor"], (l) => l.map((x) => [formatarData(x.data), x.nome, x.valor])]
 });
-// Receita menos Trabalho dá o mesmo lucro das telas: a comissão sai no dia do atendimento, e o pagamento dela aparece como "Já descontado".
+// Receita menos Trabalho dá o mesmo lucro das telas. O dinheiro que saiu sem entrar nessa conta continua na lista, com o grupo que diz por quê.
 function movimentacoesParaPlanilha() {
   const l = movimentosDoLucro(), no = new Set(l);
-  return l === movimentacoes ? l : [...l, ...movimentacoes.filter((m) => !no.has(m)).map((m) => ({ ...m, jaDescontado: true }))];
+  return l === movimentacoes ? l : [...l, ...movimentacoes.filter((m) => !no.has(m)).map((m) => ({ ...m, foraDoLucro: m.origem.tipo === "comissao" ? "Já descontado" : "Compra de estoque" }))];
 }
 function montarPlanilha(chave, periodo, hoje = new Date()) {
   const [, temPeriodo, cabecalho, linhas] = PLANILHAS[chave], i = periodo === "tudo" ? { ini: "", fim: "9999-12-31" } : intervaloPro(periodo, hoje), lista = chave === "movimentacoes" ? movimentacoesParaPlanilha() : listaDaMemoria(chave), dados = linhas(temPeriodo ? maisRecentes(noPeriodo(lista, i.ini, i.fim)) : []);
