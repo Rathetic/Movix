@@ -3,7 +3,7 @@
 
 # Política de Privacidade do MOVIX
 
-**Última atualização:** 24 de dezembro de 2026 (versão 2.2)
+**Última atualização:** 24 de dezembro de 2026 (versão 2.3)
 
 Esta Política explica, de forma direta, quais dados o MOVIX trata, para quê, onde eles ficam, com quem são compartilhados e como você exerce os seus direitos. Ela vale para o aplicativo MOVIX para Android e para a versão do MOVIX que funciona no navegador.
 
@@ -115,6 +115,8 @@ Com uma conta, o servidor guarda os dados da conta e o perfil da conta (item 3.1
 
 O perfil profissional (profissão e módulos) é guardado no servidor junto com as suas configurações.
 
+**Cópias de segurança do servidor:** uma vez por dia, o MOVIX faz uma cópia do banco de dados, para recuperar os registros em caso de falha. Ela contém os dados do servidor descritos acima, o e-mail da conta e os registros de assinatura e pagamento, e **não contém senhas**. As cópias ficam em área privada, com acesso só do responsável pelo MOVIX, no serviço indicado no item 5, e são apagadas depois de **30 dias**.
+
 Não são enviados ao servidor: os pontos de localização, as configurações da calculadora de frete, o turno ainda em andamento, as cópias de segurança automáticas e, nesta versão, o catálogo de serviços, os atendimentos, os clientes, os programas de fidelidade, os produtos e materiais, os profissionais e as comissões, além das fontes de recebimento, da fonte de cada turno e dos pagamentos recebidos. Os valores que essas funções lançam no Financeiro são movimentações comuns e sincronizam como as demais, com o nome do serviço ou do produto na descrição.
 
 ## 5. Serviços de terceiros que participam
@@ -122,6 +124,7 @@ Não são enviados ao servidor: os pontos de localização, as configurações d
 | Serviço | Para quê | Dados envolvidos |
 |---|---|---|
 | Supabase | Autenticação, banco de dados e funções do servidor | Dados da conta e registros sincronizados |
+| Anthropic (Claude) | Execução e guarda das cópias de segurança do servidor | Dados das cópias descritas no item 4.2 |
 | OpenRouteService (HeiGIT) | Busca de endereços e distância por estrada | Endereços digitados e coordenadas |
 | Google Play (Google) | Distribuição do app e pagamento da assinatura no Android | Dados da compra, conforme a política da Google |
 | Asaas | Pagamento da assinatura pelo site | Nome, CPF, e-mail e dados do pagamento |
@@ -161,6 +164,7 @@ O MOVIX não vende, aluga nem cede seus dados pessoais para fins comerciais de t
 - **No servidor:** enquanto a conta existir. Depois do pedido de exclusão, a conta e os dados dela são apagados do servidor **em até 30 dias**:
   - pedido pela página de exclusão ou pelo aplicativo (quando a exclusão automática estiver disponível): a conta é bloqueada na hora e os dados são apagados 30 dias depois. Nesse prazo, você pode desistir: entre de novo na conta e toque em "Cancelar a exclusão";
   - pedido por e-mail: os dados são apagados em até 30 dias depois da confirmação do pedido, e você recebe a confirmação da conclusão por e-mail.
+- **Nas cópias de segurança do servidor:** cada cópia é apagada depois de **30 dias**. Por isso, os dados de uma conta excluída ainda podem existir nessas cópias por até 30 dias depois de apagados do servidor. Nesse período, eles não são usados para mais nada. Se uma cópia precisar ser restaurada, as contas já excluídas são apagadas de novo.
 - **Registros de assinatura e pagamento:** podem ser mantidos **sem vínculo com a sua conta do MOVIX** (o identificador da conta é apagado deles) pelo tempo necessário para cumprir obrigações legais e fiscais e tratar contestações. Esses registros continuam com os identificadores da cobrança na Google Play ou no Asaas, que guardam os dados das compras conforme as próprias políticas.
 - **Nos serviços de terceiros:** conforme as políticas de cada um.
 
