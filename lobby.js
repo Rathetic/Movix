@@ -72,15 +72,23 @@ function aoMudarSessaoNoLobby(ev) {
     definirModoLocal(false);
     if (history.state && history.state.movix === "auth") history.replaceState(null, "");
     aplicarTela("app");
+    if (irParaPlanos) { irParaPlanos = false; setTimeout(() => { location.hash = "#/planos"; }, 0); }   // depois de o nav.js abrir o Início
   } else if (configOk()) {
     definirModoLocal(false);
     aplicarTela("lobby");
   }
 }
 
+/* Preços na tela inicial: só no site e com as vendas ligadas. O app Android não vende o PRO nem aponta para a compra. */
+const mostrarPlanosNoLobby = () => typeof MOVIX_CONFIG === "object" && Boolean(MOVIX_CONFIG) && MOVIX_CONFIG.vendas === true && !appNativo();
+let irParaPlanos = false;   // tocou em "Testar o PRO" (ou abriu #/planos sem login): depois de entrar, abre a tela Planos
+
 function iniciarLobby() {
+  $("lobbyPlanos").hidden = !mostrarPlanosNoLobby();
   $("lobbyEntrar").addEventListener("click", () => abrirAuth("entrar"));
-  $("lobbyCriar").addEventListener("click", () => abrirAuth("criar"));
+  $("lobbyCriar").addEventListener("click", () => { irParaPlanos = false; abrirAuth("criar"); });
+  $("lobbyComecarFree").addEventListener("click", () => { irParaPlanos = false; abrirAuth("criar"); });
+  $("lobbyQueroPro").addEventListener("click", () => { irParaPlanos = true; abrirAuth("criar"); });
   $("lobbyLocal").addEventListener("click", usarSemConta);
   $("btnDlgIdadeSim").addEventListener("click", aoConfirmarIdade);
   $("btnDlgIdadeNao").addEventListener("click", () => { $("avisoDlgIdade").textContent = "O Movix é destinado a pessoas com 18 anos ou mais."; });
@@ -89,6 +97,10 @@ function iniciarLobby() {
   document.addEventListener("movix:auth", aoMudarSessaoNoLobby);
   window.addEventListener("popstate", aoVoltarNoNavegador);
   aplicarTela(telaInicial());
+  if (precisaLobby() && !window.__movixLinkEmail && location.hash === "#/planos" && !$("lobbyPlanos").hidden) {   // link direto para os planos
+    irParaPlanos = true;
+    requestAnimationFrame(() => $("lobbyPlanos").scrollIntoView({ block: "start", behavior: "instant" }));
+  }
 }
 
 iniciarLobby();

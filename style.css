@@ -522,6 +522,32 @@ html.tela-auth .so-lobby { display: inline-block; margin: 0 0 var(--sp-2); }
   .card-comb { grid-column: auto; }
 }
 
+/* Página inicial: recursos, planos e rodapé */
+#lobbyLocal { justify-self: center; min-height: var(--alvo-toque); margin: 0; padding: 0 var(--sp-3); }
+.lobby-secao { display: grid; gap: var(--sp-4); margin-top: var(--sp-6); text-align: left; }
+.lobby-secao[hidden] { display: none; }
+.lobby-secao > h2 { font-size: 1.4rem; line-height: 1.25; text-align: center; text-transform: none; letter-spacing: 0; color: var(--texto); }
+.lobby-recursos { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+.lobby-recursos li { display: flex; gap: var(--sp-3); align-items: flex-start; }
+.lobby-recursos .icone { flex: none; width: 1.5rem; height: 1.5rem; margin-top: 2px; color: var(--violeta-claro); }
+.lobby-recursos h3 { font-size: var(--fs-base); }
+.lobby-recursos p { color: var(--texto-suave); font-size: var(--fs-sm); line-height: 1.45; }
+.lobby-planos { display: grid; gap: var(--sp-4); }
+.lobby-planos .conta-card { display: flex; flex-direction: column; padding: var(--sp-5); background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio); }
+.lobby-planos .plano-premium { border-color: var(--violeta); }
+.lobby-planos .plano-lista { margin-bottom: var(--sp-4); }
+.lobby-planos .btn-largo { width: 100%; margin-top: auto; }
+.lobby-planos .dica { margin: 0 0 var(--sp-4); }
+.lobby-links { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; column-gap: var(--sp-4); }
+.lobby-rodape a { display: inline-flex; align-items: center; min-height: var(--alvo-toque); color: var(--violeta-claro); }
+@media (max-width: 700px) {
+  .lobby-marca { width: min(190px, 52vw); }
+  .lobby-conteudo { gap: 16px; margin-top: 0; }
+}
+@media (min-width: 700px) {
+  .lobby-recursos, .lobby-planos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+}
+
 /* ===== 12. Frete por km, diálogo do turno ===== */
 .sugestoes {
   margin-top: 6px; list-style: none; max-height: 220px; overflow-y: auto;

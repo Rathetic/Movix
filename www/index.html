@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=20">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script src="capacitor.js"></script>
@@ -89,6 +89,12 @@
       <h1>Seu corre. Seu dinheiro. <span class="destaque">Seu controle.</span></h1>
       <p class="lobby-sub">Organize seus ganhos, acompanhe seus gastos e tenha o controle da sua vida financeira em um só lugar.</p>
 
+      <div class="lobby-acoes">
+        <button type="button" id="lobbyCriar" class="btn-principal">Criar minha conta grátis</button>
+        <button type="button" id="lobbyEntrar" class="btn-secundario">Já tenho conta: entrar</button>
+      </div>
+      <button type="button" id="lobbyLocal" class="btn-link">Usar sem conta (só neste aparelho)</button>
+
       <div class="lobby-previa" aria-hidden="true">
         <div class="cards">
           <article class="card card-lucro"><h2>Lucro líquido</h2><strong>R$ 177,00</strong></article>
@@ -99,13 +105,57 @@
         <small class="legenda">Exemplo ilustrativo. Seus dados reais aparecem depois do login.</small>
       </div>
 
-      <div class="lobby-acoes">
-        <button type="button" id="lobbyEntrar" class="btn-principal">Entrar na minha conta</button>
-        <button type="button" id="lobbyCriar" class="btn-secundario">Criar minha conta</button>
-      </div>
-      <button type="button" id="lobbyLocal" class="btn-link">Usar sem conta (só neste aparelho)</button>
+      <section class="lobby-secao" aria-labelledby="lobbyTituloRecursos">
+        <h2 id="lobbyTituloRecursos">O que você controla no Movix</h2>
+        <ul class="lobby-recursos">
+          <li><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg><div><h3>Ganhos e despesas</h3><p>Registre cada corrida, serviço ou gasto e veja o lucro do dia, da semana e do mês.</p></div></li>
+          <li><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg><div><h3>Combustível e garagem</h3><p>Consumo, abastecimentos e manutenções do seu veículo.</p></div></li>
+          <li><svg class="icone" aria-hidden="true"><use href="#i-timer"/></svg><div><h3>Jornada</h3><p>Marque seus turnos e acompanhe o tempo trabalhado.</p></div></li>
+          <li><svg class="icone" aria-hidden="true"><use href="#i-route"/></svg><div><h3>Frete</h3><p>Calcule o valor de um frete por quilômetro.</p></div></li>
+          <li><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg><div><h3>Serviços e clientes</h3><p>Catálogo, atendimentos e programa de fidelidade.</p></div></li>
+          <li><svg class="icone" aria-hidden="true"><use href="#i-piggy-bank"/></svg><div><h3>Metas e Cofrinho</h3><p>Defina sua meta e acompanhe quanto já guardou.</p></div></li>
+        </ul>
+      </section>
+
+      <!-- Preços: só no site e com as vendas ligadas (lobby.js tira o hidden). O app Android não vende nem aponta para a compra. -->
+      <section class="lobby-secao" id="lobbyPlanos" aria-labelledby="lobbyTituloPlanos" hidden>
+        <h2 id="lobbyTituloPlanos">Comece grátis. Vá para o PRO se precisar.</h2>
+        <div class="lobby-planos">
+          <article class="conta-card">
+            <h3 class="subtitulo">Free</h3>
+            <p class="plano-preco">Grátis para sempre</p>
+            <ul class="plano-lista">
+              <li>Ganhos, despesas, metas e Cofrinho</li>
+              <li>Jornada, frete e combustível</li>
+              <li>1 veículo, 5 serviços e 10 clientes</li>
+              <li>1 programa de fidelidade</li>
+            </ul>
+            <button type="button" id="lobbyComecarFree" class="btn-secundario btn-largo">Começar grátis</button>
+          </article>
+          <article class="conta-card plano-premium">
+            <h3 class="subtitulo"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> PRO</h3>
+            <p class="plano-preco">R$ 12,90/mês <span>ou R$ 119,90/ano</span></p>
+            <ul class="plano-lista">
+              <li>Tudo do Free, sem limite de veículos, serviços, clientes e programas de fidelidade</li>
+              <li>Indicadores de rentabilidade e relatórios avançados</li>
+              <li>Produtos e materiais, com estoque, e comissões</li>
+              <li>Exportação em planilha (CSV)</li>
+            </ul>
+            <p class="dica">Teste sem cartão e sem cobrança ao final, uma vez por conta. Depois dele, a conta volta ao Free.</p>
+            <button type="button" id="lobbyQueroPro" class="btn-principal btn-largo">Testar o PRO por 7 dias</button>
+          </article>
+        </div>
+      </section>
     </main>
-    <footer class="lobby-rodape">Feito para quem vive do corre.</footer>
+    <footer class="lobby-rodape">
+      <p>Feito para quem vive do corre.</p>
+      <ul class="lobby-links">
+        <li><a href="termos.html" data-documento="termos">Termos de Uso</a></li>
+        <li><a href="privacidade.html" data-documento="privacidade">Política de Privacidade</a></li>
+        <li><a href="manual.html" data-documento="manual">Manual rápido</a></li>
+      </ul>
+      <p>Suporte: <a href="mailto:movix.privacidade@gmail.com" data-contato-email>movix.privacidade@gmail.com</a></p>
+    </footer>
   </div>
 
   <header class="topo">
