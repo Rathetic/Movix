@@ -1557,6 +1557,91 @@
 
   <script src="backup-local.js"></script>
   <script>
+    /* UMA ABA POR VEZ: cada aba guarda os dados na memória e grava a lista inteira. Com duas abas abertas, uma apagava
+       o lançamento da outra e a sincronização entendia isso como exclusão. Por isso o app só executa na aba que detém o
+       lock exclusivo "movix-aba", que o navegador só solta quando o documento dela termina. As demais mostram um aviso;
+       "Usar aqui" pede a vez, espera o lock e recarrega, para ler os dados atuais. A vez NUNCA é tomada à força: uma aba
+       travada poderia voltar e gravar dados velhos. Em caso de erro, o app não abre (falha fechada). */
+    window.MovixAba = (function () {
+      var NOME = "movix-aba", CEDEU = "movix:aba-cedeu", canal = null, dona = false, soltar = null;
+      function tela(titulo, texto, botao, aoTocar) {
+        var d = document.getElementById("movixOutraAba");
+        if (d) d.remove();
+        d = document.createElement("div"); d.id = "movixOutraAba"; d.setAttribute("role", "alert");
+        d.style.cssText = "position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483646;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;background:#0f172a;color:#fff;font:16px/1.5 system-ui,sans-serif;text-align:center";
+        var t = document.createElement("strong"); t.style.fontSize = "20px"; t.textContent = titulo;
+        var p = document.createElement("div"); p.style.maxWidth = "34em"; p.textContent = texto;
+        d.appendChild(t); d.appendChild(p);
+        if (botao) {
+          var b = document.createElement("button"); b.type = "button"; b.textContent = botao;
+          b.style.cssText = "padding:10px 20px;font:inherit;border:0;border-radius:8px;cursor:pointer;background:#fff;color:#0f172a";
+          b.addEventListener("click", aoTocar); d.appendChild(b);
+        }
+        (document.body || document.documentElement).appendChild(d);
+      }
+      // Resolve quando esta aba obtém o lock (e o segura até o documento terminar); rejeita se o prazo acabar ou houver erro.
+      function pedir(prazoMs) {
+        var c = new AbortController(), timer = prazoMs ? setTimeout(function () { c.abort(); }, prazoMs) : null;
+        return new Promise(function (obtida, falhou) {
+          navigator.locks.request(NOME, { signal: c.signal }, function () {
+            clearTimeout(timer); dona = true; obtida();
+            return new Promise(function (fim) { soltar = fim; });      // segura
+          }).catch(falhou);
+        });
+      }
+      // Outra aba pediu a vez: para de aceitar toques e teclas, interrompe a sincronização e recarrega como aba em espera.
+      // Até o documento terminar, o lock continua aqui: a outra só começa depois da última gravação desta.
+      function ceder() {
+        if (!dona) return;
+        dona = false;
+        ["pointerdown", "mousedown", "click", "keydown", "input", "change", "submit"].forEach(function (tipo) {
+          window.addEventListener(tipo, function (ev) { ev.preventDefault(); ev.stopImmediatePropagation(); }, true);
+        });
+        tela("Movix aberto em outra aba", "Passando para a outra aba...");
+        window.fetch = function () { return Promise.reject(new TypeError("aba em espera")); };   // nenhum envio novo a partir daqui
+        try { cancelarCiclo("outra_aba"); } catch (e) { /* sync.js ainda não carregou */ }
+        var limite = Date.now() + 1000;             // só o tempo de a sincronização interrompida guardar até onde foi
+        (function sair() {
+          var enviando = false;
+          try { enviando = sincronizando === true; } catch (e) { /* sync.js ainda não carregou */ }
+          if (enviando && Date.now() < limite) { setTimeout(sair, 10); return; }
+          try { sessionStorage.setItem(CEDEU, "1"); } catch (e) { /* ignora */ }     // ao recarregar, não disputa a vez
+          location.reload();
+        })();
+      }
+      function usarAqui() {
+        tela("Abrindo o Movix nesta aba", "Aguarde um instante...");
+        if (canal) canal.postMessage("ceder");
+        var aviso = setTimeout(function () {
+          tela("A outra aba não respondeu", "Feche a outra aba do Movix. Assim que ela fechar, o aplicativo abre aqui sozinho.");
+        }, 4000);
+        pedir().then(function () { clearTimeout(aviso); location.reload(); }, function (e) { clearTimeout(aviso); falha(e); });
+      }
+      function falha(e) {
+        try { console.error("[Movix] controle de abas:", e); } catch (x) { /* ignora */ }
+        tela("Não foi possível abrir o Movix com segurança", "O navegador não permitiu conferir se há outra aba aberta. Nenhum dado foi alterado. Feche as outras abas do Movix e tente novamente.", "Tentar novamente", function () { location.reload(); });
+      }
+      // Só resolve na aba que pode executar o app
+      function aguardar() {
+        try { canal = new BroadcastChannel(NOME); canal.onmessage = function (ev) { if (ev.data === "ceder") ceder(); }; } catch (e) { canal = null; }
+        // Safari antigo (WebKit 283528) mantinha o lock de uma página guardada no histórico: solta ao sair dela
+        window.addEventListener("pagehide", function () { dona = false; if (soltar) soltar(); });
+        window.addEventListener("pageshow", function (ev) { if (ev.persisted) location.reload(); });   // volta do histórico: relê os dados
+        var cedeu = false;
+        try { cedeu = sessionStorage.getItem(CEDEU) === "1"; sessionStorage.removeItem(CEDEU); } catch (e) { /* ignora */ }
+        return new Promise(function (abrir) {
+          function esperar() {
+            tela("O Movix já está aberto em outra aba", "Para proteger seus lançamentos, use uma aba por vez. Se continuar aqui, a outra aba será pausada e o que estiver digitado nela sem salvar será perdido.", "Usar aqui", usarAqui);
+          }
+          if (cedeu) { esperar(); return; }
+          // A espera curta cobre o recarregar da própria aba
+          pedir(1200).then(function () { abrir(); }, function (e) { if (e && e.name === "AbortError") esperar(); else falha(e); });
+        });
+      }
+      return { aguardar: aguardar };
+    })();
+  </script>
+  <script>
     /* E1 (FALHA FECHADA): o aplicativo só EXECUTA depois que esta aba obtiver a participação no lock "movix-dados".
        Só carrega os sete scripts se: (1) backup-local.js executou, (2) MovixBackup existe, (3) aguardarInicio é uma
        função, (4) ela devolve uma promessa e (5) a promessa resolve exatamente com "ok" (lock obtido).
@@ -1607,7 +1692,7 @@
         resolvido = true;
         if (bloqueado) return;
         if (v !== "ok") { bloquear("resposta inesperada de aguardarInicio(): " + v); return; }
-        carregar();
+        window.MovixAba.aguardar().then(carregar);
       }, function (e) { resolvido = true; bloquear("aguardarInicio() rejeitou: " + e); });
     })();
   </script>
