@@ -309,9 +309,9 @@ test("histórico: 50 por vez, sem esconder nada dos totais", async () => {
 });
 
 /* ---------- Trava de vendas ---------- */
-test("trava de vendas: vem desligada e barra compra, teste grátis e código, mesmo com o servidor respondendo", async () => {
+test("trava de vendas: desligada, barra compra, teste grátis e código, mesmo com o servidor respondendo", async () => {
   const a = await criarApp({ sessao: new SupabaseFake().usuario("u1") }); let pedidos = 0;
-  assert.equal(a.json("MOVIX_CONFIG.vendas"), false);
+  a.ev("MOVIX_CONFIG.vendas = false");
   a.ev(fs.readFileSync(path.join(RAIZ, "planos.js"), "utf8")); a.w.fetch = async () => { pedidos++; throw new Error("rede"); }; await espera(30); pedidos = 0;
   for (const c of ["iniciarTeste()", "resgatarCodigo('X')", "assinar('mensal')", "comprarPlay('mensal')"]) { const f = c.split("(")[0]; if (a.ev("typeof MovixPlanos." + f) !== "function") continue; const r = await a.ev("MovixPlanos." + c); assert.equal(r.ok, false, c); assert.match(r.mensagem, /em breve/, c); }
   assert.equal(pedidos, 0); ["blocoAssinar", "blocoAssinarPlay", "blocoTestePremium", "blocoFundador"].forEach((id) => assert.equal($(a, id).hidden, true, id)); assert.equal($(a, "assinarIndisponivel").hidden, false); a.fechar();

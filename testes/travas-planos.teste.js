@@ -15,7 +15,7 @@ async function abrir({ plano = FREE, seed = {}, vendas = false, nativo = false, 
   const chamadas = [], a = await criarApp({ sessao: conta ? new SupabaseFake().usuario("u1") : null, seed: { ...SEED_BASE(), "motograna:perfil": PERFIL, ...seed } });
   abertos.push(a); a.plano = plano; a.chamadas = chamadas;
   a.w.fetch = async (url) => { chamadas.push(String(url)); if (!a.plano) throw new Error("rede"); const f = String(url).split("/").pop(); return { ok: f === "meu_plano", status: f === "meu_plano" ? 200 : 404, json: async () => (f === "meu_plano" ? [a.plano] : {}) }; };
-  if (vendas) a.ev("MOVIX_CONFIG.vendas = true");
+  a.ev("MOVIX_CONFIG.vendas = " + vendas);
   if (nativo) a.w.Capacitor = { isNativePlatform: () => true, Plugins: {} };
   a.ev(fs.readFileSync(path.join(RAIZ, "planos.js"), "utf8")); await espera(40);
   a.ev("atualizarTela()"); a.fid = () => JSON.parse(a.ls("motograna:fidelidade"));

@@ -725,7 +725,7 @@
     const indisp = $("assinarIndisponivel");
     indisp.hidden = mostrar || d.origem === "vitalicio" || (renova && d.ciclo === "anual");
     indisp.textContent = nativo ? VENDA_NO_APP : !vendasLigadas() ? VENDAS_DESLIGADAS.mensagem
-      : !logado ? "Entre na sua conta para assinar o PRO." : "A contratação do PRO estará disponível em breve.";
+      : !logado ? "Entre na sua conta para assinar o PRO." : "Para assinar o PRO, é preciso estar com internet. Conecte e abra esta tela de novo.";
     const cancelar = $("btnCancelarAssinatura");
     cancelar.hidden = !(logado && renova && estado.fonte === "servidor" && canal !== "google_play");
     cancelar.disabled = ocupado;
