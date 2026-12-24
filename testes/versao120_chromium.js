@@ -72,6 +72,17 @@ const casos = {
       await p.fim();
     }
   },
+  async "8b listas da Garagem têm ícone desenhado"() {
+    const v = { veiculoId: "v1", data: D }, extra = { "motograna:manutencoes": [{ ...v, id: "m1", tipo: "Pneus", descricao: "Traseiro", valor: 20, km: 554, proxKm: 900 }],
+      "motograna:combustivel": [{ ...v, id: "c1", kmInicial: 10, kmFinal: 110, distancia: 100, litros: 4, consumo: 25, preco: 6, custo: 24 }], "motograna:estimativas": [{ ...v, id: "e1", kmInicial: 10, kmFinal: 60, consumo: 25, preco: 6, custo: 12 }],
+      "motograna:movimentacoes": [{ id: "d1", descricao: "6 parcela da moto", tipo: "despesa", categoria: "Aluguel do veículo", valor: 500, data: D }] };
+    const p = await abrir(1895, { extra });
+    for (const [rota, listas] of [["garagem", ["listaDespesasVeiculo"]], ["garagem/combustivel", ["listaCombustivel", "listaEstimativas"]], ["garagem/manutencao", ["listaLembretes", "listaManutencao"]], ["garagem/historico", ["listaHistoricoVeiculo"]]]) {
+      await p.ir(rota); await p.evaluate(() => document.querySelectorAll(".gar details").forEach((d) => { d.open = true; })); await p.foto("8b-" + rota.replace("/", "-"));
+      for (const l of listas) igual("8b " + l + ": item visível e com desenho no ícone", await p.evaluate((id) => { const i = [...document.querySelectorAll("#" + id + " > .item")]; return [i.length > 0 && i.every((x) => x.offsetWidth > 0), i.every((x) => { const e = getComputedStyle(x, "::after"); return (e.maskImage || e.webkitMaskImage || "none") !== "none"; })]; }, l), [true, true]);
+    }
+    await p.fim();
+  },
   async "6 nomes e 7 resumos"() {
     for (const L of [320, 360, 412]) {
       const p = await abrir(L); for (const [rota, listas, resumos] of [["recebimentos", ["#listaAtendAReceber"], ["#sec-recebimentos"]], ["clientes", ["#listaClientes"], ["#sec-clientes"]], ["servicos", ["#listaAtendimentos", "#listaServicos"], ["#sec-servicos"]]]) {
