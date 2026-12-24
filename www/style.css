@@ -1504,3 +1504,21 @@ html[data-atividade="corrida"] .so-entrega { display: none; }
 .bloco-recuperacao { margin-top: var(--sp-4); padding: var(--sp-4); border: 1px solid var(--amarelo); border-radius: var(--raio); }
 .bloco-recuperacao[hidden] { display: none; }
 .bloco-recuperacao button { width: 100%; margin-top: var(--sp-2); }
+
+/* Funções do PRO (negocio.js): produtos, comissões, relatórios e planilha */
+.pro-bloco { margin: var(--sp-3) 0; border-top: 1px solid var(--borda); }
+.pro-bloco > summary { display: list-item; min-height: var(--alvo-toque); padding: var(--sp-3) 0; cursor: pointer; color: var(--violeta-claro); }
+.pro-lista { margin: var(--sp-2) 0 0; padding: 0; list-style: none; display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
+.pro-lista li { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
+.item.pro-item .valor { color: var(--texto); }
+.item.pro-baixo .valor { color: var(--amarelo); }
+.pro-rel { margin-top: var(--sp-4); overflow-x: auto; }
+.pro-rel h4 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
+.pro-rel table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.pro-rel th, .pro-rel td { padding: 6px 8px; border-bottom: 1px solid var(--borda); text-align: right; white-space: nowrap; }
+.pro-rel th { color: var(--texto-suave); font-weight: 600; }
+.pro-rel th:first-child, .pro-rel td:first-child { padding-left: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; min-width: 7em; }
+#cardRelatorios > .btn-secundario { margin-top: var(--sp-4); }
+.pro-planilha { margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--borda); }
+.pro-planilha[hidden] { display: none; }
+@media (max-width: 480px) { .pro-rel table { font-size: .8rem; } .pro-rel th, .pro-rel td { padding: 6px 0 6px 8px; } .pro-rel th:first-child, .pro-rel td:first-child { min-width: 5.5em; } }

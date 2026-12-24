@@ -138,7 +138,7 @@ function editarRegistro(nome, id) {
   if (!registro || !dlg || typeof dlg.showModal !== "function") return;
   emEdicao = { nome, id, antes: JSON.stringify(registro) };
   $("tituloEditar").textContent = editor.titulo;
-  const origem = { combustivel: "combustivel", manutencoes: "manutencao", turnos: "turno", atendimentos: "servico" }[nome];
+  const origem = { combustivel: "combustivel", manutencoes: "manutencao", turnos: "turno", atendimentos: "servico", movimentosProduto: "produto", pagamentosComissao: "comissao" }[nome];
   $("notaEditar").hidden = !(origem && movimentacaoDaOrigem(origem, id));
   aviso("msgEditar", "", false);
   const caixa = $("camposEditar");

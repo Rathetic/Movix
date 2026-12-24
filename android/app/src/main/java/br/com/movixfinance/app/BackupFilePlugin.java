@@ -67,7 +67,8 @@ public class BackupFilePlugin extends Plugin {
 
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("application/json");
+        // planilha (CSV) ou backup (JSON): qualquer outro tipo é tratado como backup
+        intent.setType("text/csv".equals(call.getString("mimeType")) ? "text/csv" : "application/json");
         intent.putExtra(Intent.EXTRA_TITLE, fileName);
 
         startActivityForResult(call, intent, "handleSaveResult");

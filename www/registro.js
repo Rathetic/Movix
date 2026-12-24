@@ -124,7 +124,8 @@ const MovixRegistro = (function () {
      mudar o formato aumenta os dois; na primeira abertura ela anota o mínimo no banco e toda aba com formato menor para de gravar
      (a conferência é feita dentro de cada transação) e pede para atualizar. */
   const FORMATO = 1, MINIMO = 1;
-  const LISTAS = ["movimentacoes", "combustivel", "estimativas", "manutencoes", "turnos", "objetivos", "veiculos", "servicos", "atendimentos", "clientes", "fontes", "turnoFontes", "pagamentosFonte"];
+  const LISTAS = ["movimentacoes", "combustivel", "estimativas", "manutencoes", "turnos", "objetivos", "veiculos", "servicos", "atendimentos", "clientes", "fontes", "turnoFontes", "pagamentosFonte",
+    "produtos", "movimentosProduto", "profissionais", "pagamentosComissao"];
   const SYNC = "movix:sync", MARCA_PREF = "movix:marca:", EPOCA = "movix:epoca", MARCA_LISTA = "movix:lista:", SUMIDOS = "movix:sumidos", CAIXA = "movix:pendente:", MARCADOR_RESTAURACAO = "movix:backup-recuperacao";
   const PREFERENCIAS = ["metaSemanal", "metaMensal", "remuneracao", "perfil", "fidelidade", "veiculoAtivo", "turnoAtual", "turnoEncerrado", "atividadeJornada"].map((n) => "motograna:" + n).concat(SYNC);
   const chaveDaLista = (nome) => "motograna:" + nome;

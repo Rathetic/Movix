@@ -449,6 +449,13 @@ async function protegerAntes(origem, descricao) {
 
 /* ---------- 4. Cálculos ---------- */
 
+// O que entra na conta do lucro: as movimentações e, com o PRO (negocio.js), a comissão, o custo do que foi vendido e o material usado no lugar do pagamento e da compra.
+const doLucro = () => (typeof movimentosDoLucro === "function" ? movimentosDoLucro() : movimentacoes);
+
+// Compras de estoque: saíram do caixa, mas não são despesa do lucro. Linha à parte onde a tela mostra o total de despesas de um período.
+const comprasForaDoLucro = (inicio, fim) => (typeof totalComprasEstoque === "function" ? totalComprasEstoque(inicio, fim) : 0);
+const ROTULO_COMPRAS = "Compras de estoque (fora do lucro)";
+
 // Soma ganhos, despesas e lucro das movimentações entre duas datas (inclusive).
 // Sem datas, soma tudo. Comparar textos AAAA-MM-DD funciona em ordem cronológica.
 // despesas = só as PROFISSIONAIS (trabalho e veículo), para "lucro" manter o significado de sempre;
@@ -458,7 +465,7 @@ function calcularTotais(inicio, fim) {
   let despesas = 0;
   let pessoais = 0;
 
-  movimentacoes.forEach(function (m) {
+  doLucro().forEach(function (m) {
     if (inicio && m.data < inicio) return;
     if (fim && m.data > fim) return;
     if (m.tipo === "ganho") ganhos += m.valor;
@@ -590,7 +597,8 @@ function renderizarDashboard() {
   $("totalRecebido").textContent = formatarMoeda(r.recebido);
   $("totalPendente").textContent = formatarMoeda(r.aReceber);
   $("notaRecebido").textContent = "Recebido e a receber são partes dos ganhos: o lucro produzido conta os dois, mesmo antes de o dinheiro entrar."
-    + (r.desativadas > 0 ? " Há ainda " + formatarMoeda(r.desativadas) + " de saldo em fonte desativada, fora dos dois valores." : "");
+    + (r.desativadas > 0 ? " Há ainda " + formatarMoeda(r.desativadas) + " de saldo em fonte desativada, fora dos dois valores." : "")
+    + (typeof textoDoLucro === "function" ? textoDoLucro() : "");
   const pessoal = document.getElementById("resumoPessoal");          // só aparece quando há despesas pessoais
   if (pessoal) {
     pessoal.hidden = !(total.pessoais > 0);
@@ -626,6 +634,8 @@ function renderizarRelatorio() {
       criarLinhaRelatorio("l", "Lucro produzido", totais.lucro)
     );
     if (totais.pessoais > 0) bloco.append(criarLinhaRelatorio("d", "Despesas pessoais", totais.pessoais), criarLinhaRelatorio("l", "Sobra", totais.saldo));
+    const compras = comprasForaDoLucro(periodo.inicio, periodo.fim);
+    if (compras > 0) bloco.append(criarLinhaRelatorio("d", ROTULO_COMPRAS, compras));
     areaRelatorio.appendChild(bloco);
   });
 }
@@ -666,7 +676,7 @@ function renderizarHistorico() {
     const titulo = document.createElement("strong");
     titulo.textContent = m.descricao;
     const detalhe = document.createElement("small");
-    detalhe.textContent = m.categoria + " • " + formatarData(m.data);
+    detalhe.textContent = m.categoria + " • " + formatarData(m.data) + (m.origem && m.origem.tipo === "comissao" ? " • conta no lucro no dia do atendimento" : m.tipo === "despesa" && m.origem && m.origem.tipo === "produto" && registroLigado(m) ? " • fora do lucro: o custo conta na venda ou no uso" : "");
     info.append(titulo, detalhe);
 
     const valor = document.createElement("span");
@@ -827,7 +837,7 @@ function mostrarAvisoBackup(texto, ehErro) {
 function montarPacoteBackup() {
   // Remuneração é uma configuração local (não altera turnos antigos), mas precisa
   // acompanhar o backup exportado para não se perder ao trocar/restaurar aparelho.
-  return { app: "Movix", versao: 2, movimentacoes, metaSemanal, combustivel: extras.combustivel, estimativas: extras.estimativas, manutencoes: extras.manutencoes, turnos: extras.turnos, objetivos: extras.objetivos, veiculos: extras.veiculos, servicos: extras.servicos, atendimentos: extras.atendimentos, clientes: extras.clientes, fontes: extras.fontes, turnoFontes: extras.turnoFontes, pagamentosFonte: extras.pagamentosFonte, fidelidade: programaSalvo ? { ...programaFidelidade } : null, metaMensal, remuneracao: { ...remuneracao }, perfil: perfilProfissional ? { ...perfilProfissional, modulos: { ...perfilProfissional.modulos } } : null };
+  return { app: "Movix", versao: 2, movimentacoes, metaSemanal, combustivel: extras.combustivel, estimativas: extras.estimativas, manutencoes: extras.manutencoes, turnos: extras.turnos, objetivos: extras.objetivos, veiculos: extras.veiculos, servicos: extras.servicos, atendimentos: extras.atendimentos, clientes: extras.clientes, fontes: extras.fontes, turnoFontes: extras.turnoFontes, pagamentosFonte: extras.pagamentosFonte, produtos: extras.produtos, movimentosProduto: extras.movimentosProduto, profissionais: extras.profissionais, pagamentosComissao: extras.pagamentosComissao, fidelidade: programaSalvo ? { ...programaFidelidade } : null, metaMensal, remuneracao: { ...remuneracao }, perfil: perfilProfissional ? { ...perfilProfissional, modulos: { ...perfilProfissional.modulos } } : null };
 }
 
 // Baixa um arquivo .json com todas as movimentações
@@ -1001,7 +1011,12 @@ const CHAVES_EXTRAS = {
   clientes: "motograna:clientes",            // clientes (etapa 6)
   fontes: "motograna:fontes",                // fontes de recebimento (etapa 3b)
   turnoFontes: "motograna:turnoFontes",      // turno ↔ fonte (etapa 3b)
-  pagamentosFonte: "motograna:pagamentosFonte"   // pagamentos recebidos das fontes (etapa 3b)
+  pagamentosFonte: "motograna:pagamentosFonte",   // pagamentos recebidos das fontes (etapa 3b)
+  // funções do PRO (negocio.js): ficam neste aparelho e no backup, como serviços e clientes
+  produtos: "motograna:produtos",
+  movimentosProduto: "motograna:movimentosProduto",      // compras, vendas e ajustes de estoque
+  profissionais: "motograna:profissionais",              // quem recebe comissão
+  pagamentosComissao: "motograna:pagamentosComissao"
 };
 // Campos numéricos obrigatórios de cada tipo (valida dados salvos e importados)
 const CAMPOS_NUM = {
@@ -1016,10 +1031,14 @@ const CAMPOS_NUM = {
   clientes: [],
   fontes: [],
   turnoFontes: [],
-  pagamentosFonte: ["valor"]
+  pagamentosFonte: ["valor"],
+  produtos: ["preco", "custo"],
+  movimentosProduto: ["qtd", "valor"],
+  profissionais: ["percentual"],
+  pagamentosComissao: ["valor"]
 };
 const TIPOS_MANUTENCAO = ["Troca de óleo", "Pneus", "Kit relação", "Freios", "Corrente", "Outra"];
-const extras = { combustivel: [], estimativas: [], manutencoes: [], turnos: [], objetivos: [], veiculos: [], servicos: [], atendimentos: [], clientes: [], fontes: [], turnoFontes: [], pagamentosFonte: [] };
+const extras = { combustivel: [], estimativas: [], manutencoes: [], turnos: [], objetivos: [], veiculos: [], servicos: [], atendimentos: [], clientes: [], fontes: [], turnoFontes: [], pagamentosFonte: [], produtos: [], movimentosProduto: [], profissionais: [], pagamentosComissao: [] };
 
 const COR_VERDE = "#34d399", COR_VERMELHO = "#f87171", COR_VIOLETA = "#a78bfa", COR_TEXTO = "#a79fc2", COR_GRADE = "#2b2050";
 let tipoGrafico = "barras";
@@ -1079,7 +1098,7 @@ const ganhosDoDia = (data) => (data ? calcularTotais(data, data).ganhos : 0);
    UMA movimentação, ligada por origem { tipo, id }; excluir o registro remove essa movimentação. turno, combustivel e
    manutencao têm coluna no servidor; "servico" (atendimento, etapa 4) só terá depois da migration 009 em produção: até
    lá a sincronização envia esse ganho como um ganho comum e o vínculo fica neste aparelho (sync.js preserva). */
-const TIPOS_ORIGEM = Object.freeze(["turno", "combustivel", "manutencao", "servico", "estimativa"]);
+const TIPOS_ORIGEM = Object.freeze(["turno", "combustivel", "manutencao", "servico", "estimativa", "produto", "comissao"]);
 const movimentacaoDaOrigem = (tipo, id) => movimentacoes.find((m) => m.origem && m.origem.tipo === tipo && m.origem.id === id);
 
 // dados: { descricao, tipo: "ganho"|"despesa", categoria, valor, data }. Devolve "criado", "existente" ou "sem_valor"
@@ -1226,8 +1245,8 @@ const maisRecentes = (lista) => [...lista].sort((a, b) => b.data.localeCompare(a
 /* --- Persistência dos dados novos --- */
 function itemExtraValido(nome, i) {
   return Boolean(i) && typeof i.id === "string"
-    && (["objetivos", "veiculos", "servicos", "clientes", "fontes", "turnoFontes"].includes(nome) || /^\d{4}-\d{2}-\d{2}$/.test(i.data))
-    && (!["servicos", "atendimentos", "clientes", "fontes"].includes(nome) || (typeof i.nome === "string" && i.nome.trim() !== ""))
+    && (["objetivos", "veiculos", "servicos", "clientes", "fontes", "turnoFontes", "produtos", "profissionais"].includes(nome) || /^\d{4}-\d{2}-\d{2}$/.test(i.data))
+    && (!["servicos", "atendimentos", "clientes", "fontes", "produtos", "movimentosProduto", "profissionais", "pagamentosComissao"].includes(nome) || (typeof i.nome === "string" && i.nome.trim() !== ""))
     && !(nome === "atendimentos" && i.brinde === true && i.valor !== 0)   // brinde de fidelidade sempre tem valor zero
     && !(nome === "atendimentos" && i.recebido !== undefined && typeof i.recebido !== "boolean")
     && (nome !== "fontes" || (/^\d{4}-\d{2}-\d{2}$/.test(i.dataInicio) && typeof i.ativa === "boolean"
@@ -1238,6 +1257,10 @@ function itemExtraValido(nome, i) {
     && (nome !== "turnoFontes" || (((typeof i.fonteId === "string" && i.fonteId !== "") || (i.fonteId === undefined && atividadeValida(i.atividade)))
       && (i.atividade === undefined || atividadeValida(i.atividade))))
     && (nome !== "pagamentosFonte" || (typeof i.fonteId === "string" && i.fonteId !== "" && i.valor > 0))
+    && (nome !== "produtos" || (i.preco >= 0 && i.custo >= 0))
+    && (nome !== "movimentosProduto" || (typeof i.produtoId === "string" && i.valor >= 0 && (i.tipo === "ajuste" ? i.qtd !== 0 : ["entrada", "venda"].includes(i.tipo) && i.qtd > 0)))
+    && (nome !== "profissionais" || (i.percentual >= 0 && i.percentual <= 100))
+    && (nome !== "pagamentosComissao" || (typeof i.profissionalId === "string" && i.valor > 0))
     && CAMPOS_NUM[nome].every((c) => typeof i[c] === "number" && isFinite(i[c]));
 }
 
@@ -1257,7 +1280,7 @@ function removerExtraDasListas(nome, id) {
   extras[nome] = extras[nome].filter((i) => i.id !== id);
   salvarExtras(nome);
   // apaga SOMENTE o lançamento ligado a este registro (despesa do abastecimento/manutenção ou ganho do turno)
-  const tipoOrigem = { combustivel: "combustivel", manutencoes: "manutencao", turnos: "turno", atendimentos: "servico", estimativas: "estimativa" }[nome];
+  const tipoOrigem = { combustivel: "combustivel", manutencoes: "manutencao", turnos: "turno", atendimentos: "servico", estimativas: "estimativa", movimentosProduto: "produto", pagamentosComissao: "comissao" }[nome];
   if (tipoOrigem) removerMovimentacaoDaOrigem(tipoOrigem, id);
   if (nome === "turnos") soltarTurnoDaFonte(id);   // etapa 3b: a ligação com a fonte (e a atividade) sai junto
 }
@@ -1566,7 +1589,7 @@ function rotuloGrupo(chave, agrup) {
 // Soma ganhos e despesas por grupo, respeitando o filtro de período
 function agruparMovimentacoes(agrup, intervalo) {
   const grupos = {};
-  movimentacoes.forEach((m) => {
+  doLucro().forEach((m) => {
     if (intervalo && foraDoIntervalo(m.data, intervalo)) return;
     const k = chaveGrupo(m.data, agrup);
     if (ehDespesaPessoal(m)) return;                    // gráficos de lucro, recordes e desempenho: só o dinheiro do trabalho
@@ -1673,13 +1696,15 @@ function renderizarCategorias() {
   const box = $("graficoCategorias"), intervalo = intervaloFiltro(), totais = {};
   let soma = 0;
   box.innerHTML = "";
-  movimentacoes.forEach((m) => {
+  doLucro().forEach((m) => {
     if (m.tipo !== "despesa" || foraDoIntervalo(m.data, intervalo)) return;
     const nome = ehDespesaPessoal(m) ? m.categoria + " (pessoal)" : m.categoria;
     totais[nome] = (totais[nome] || 0) + m.valor;
     soma += m.valor;
   });
   const ordem = Object.keys(totais).sort((a, b) => totais[b] - totais[a]);
+  const compras = typeof comprasLancadas === "function" ? arred(comprasLancadas().filter((m) => !foraDoIntervalo(m.data, intervalo)).reduce((s, m) => s + m.valor, 0)) : 0;
+  if (compras > 0) box.append(el("p", "dica", ROTULO_COMPRAS + ": " + formatarMoeda(compras) + "."));
   if (!ordem.length) { box.append(el("p", "dica", "Sem despesas neste período.")); return; }
   ordem.forEach((cat) => {
     const pct = (totais[cat] / soma) * 100;
@@ -2598,7 +2623,8 @@ async function registrarAtendimento() {      // devolve true só depois da confi
   const at = { id: gerarId(), servicoId: doCatalogo ? doCatalogo.id : null, ...(cliente ? { clienteId: cliente.id } : {}), nome: nome.slice(0, 60), data,
     precoTabela: arred(precoTabela), desconto: brinde ? 0 : arred(desconto), valor: brinde ? 0 : arred(valor), ...(brinde ? { brinde: true, ...(progBrinde.id ? { programaId: progBrinde.id } : {}) } : {}),
     ...(!brinde && valor > 0 && $("atendRecebido") && !$("atendRecebido").checked ? { recebido: false } : {}),   // etapa 3b: a receber
-    ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) };
+    ...(observacao ? { observacao: observacao.slice(0, 120) } : {}),
+    ...(typeof dadosProDoAtendimento === "function" ? dadosProDoAtendimento() : {}) };   // PRO: materiais usados e comissão (negocio.js)
   let r = "";
   const erro = await gravarOuDesfazer(() => {
     extras.atendimentos.push(at);
@@ -2612,6 +2638,7 @@ async function registrarAtendimento() {      // devolve true só depois da confi
   const depois = brinde ? [] : ganhosDe(), ganhou = programasFidelidade().filter((p, i) => depois[i] > antes[i]).map((p) => p.recompensa);
   aviso("mensagemAtendimento", (brinde ? "Brinde de fidelidade registrado (nada lançado no Financeiro)."
     : r === "criado" ? "Atendimento registrado! " + formatarMoeda(at.valor) + " lançados no Financeiro" + (at.recebido === false ? " (a receber: acompanhe em Recebimentos)." : ".") : "Atendimento registrado (sem valor, nada lançado no Financeiro).")
+    + (typeof textoDescontosDoAtendimento === "function" ? textoDescontosDoAtendimento(at) : "")
     + (ganhou.length ? " 🎁 " + cliente.nome + " completou os selos e ganhou: " + ganhou.join(" e ") + "." : ""), false);
   atualizarTela();
   return true;
@@ -2672,7 +2699,7 @@ function renderizarServicos() {
   ul.innerHTML = "";
   if (!extras.atendimentos.length) listaVazia(ul, "Nenhum atendimento registrado ainda.");
   maisRecentes(extras.atendimentos).slice(0, 50).forEach((a) => {
-    const detalhe = [formatarData(a.data), nomeDoCliente(a.clienteId), a.brinde ? "🎁 brinde" : "", a.recebido === false ? "a receber" : "", a.desconto > 0 ? "desconto de " + formatarMoeda(a.desconto) : "", a.servicoId ? "" : "avulso", a.observacao || ""].filter(Boolean).join(" • ");
+    const detalhe = [formatarData(a.data), nomeDoCliente(a.clienteId), a.brinde ? "🎁 brinde" : "", a.recebido === false ? "a receber" : "", a.desconto > 0 ? "desconto de " + formatarMoeda(a.desconto) : "", a.servicoId ? "" : "avulso", typeof textoProDoAtendimento === "function" ? textoProDoAtendimento(a) : "", a.observacao || ""].filter(Boolean).join(" • ");
     ul.append(criarItem("ganho com-acoes", a.nome, detalhe, formatarMoeda(a.valor), () => excluirAtendimento(a.id),
       a.valor > 0 ? "Excluir este atendimento? O ganho de " + formatarMoeda(a.valor) + " lançado por ele no Financeiro também será excluído." : undefined, () => editarRegistro("atendimentos", a.id)));
   });
@@ -3399,9 +3426,10 @@ function renderizarKmAoVivo() {
   box.hidden = false;
 }
 
-/* --- Botão voltar do Android com turno aberto ---
-   Sair do app pode parar o GPS. Enquanto há turno aberto, o plugin VoltarNoTurno entrega o "voltar" à página, que pergunta antes.
-   Sem turno aberto (e no site), nada é interceptado. */
+/* --- Botão voltar do Android ---
+   Voltar fecha o que estiver por cima, depois leva à tela inicial, e só dela sai do app. Com turno aberto, sair pode parar o GPS: a página
+   pergunta antes. O plugin VoltarNoTurno só entrega o "voltar" à página quando ela tem o que fazer; na tela inicial, sem turno e sem nada
+   aberto (e no site), o Android segue o próprio caminho. */
 const SAIR_ESPERA_GPS_MS = 1500;     // tempo máximo para ler os últimos pontos antes de sair
 let voltarPlugin = null, saidaProtegida = false, saindo = false;
 
@@ -3415,9 +3443,11 @@ function obterPluginVoltar() {
     return (voltarPlugin = p);   // só vale com o ouvinte ligado
   } catch (erro) { return null; }
 }
+const naEntrada = () => document.documentElement.classList.contains("lobby-ativo");   // Lobby ou formulário de login (lobby.js)
+const foraDaTelaInicial = () => { const r = document.documentElement; return naEntrada() ? r.classList.contains("tela-auth") : Boolean(r.dataset.rota) && r.dataset.rota !== "inicio"; };
 // avisa o Android só quando muda; se ele recusar, tenta de novo na próxima atualização da tela
 function protegerSaidaNoTurno() {
-  const ativo = Boolean(turnoAtual);
+  const ativo = Boolean(turnoAtual) || foraDaTelaInicial() || Boolean(document.querySelector("dialog[open]")) || Boolean($("menuMais") && !$("menuMais").hidden);
   if (ativo === saidaProtegida) return;
   const p = obterPluginVoltar();
   if (!p) return;
@@ -3427,11 +3457,25 @@ function protegerSaidaNoTurno() {
 function aoVoltarNoTurno() {
   // primeiro fecha o que estiver por cima: janela aberta (inclusive a própria pergunta) ou o menu "Mais", que já trata Esc
   const janela = [...document.querySelectorAll("dialog[open]")].pop();
-  if (janela) { janela.close(); return; }
+  if (janela) {
+    if (janela.dataset.digitado && !confirm("Fechar sem salvar o que você digitou?")) return;
+    janela.close(); return;
+  }
   if (!document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))) return;
+  // as páginas ficam montadas: ir para a tela inicial não apaga o que foi digitado num formulário
+  if (foraDaTelaInicial()) { if (naEntrada()) voltarParaLobby(); else location.hash = "#/inicio"; return; }
+  if (!turnoAtual) { voltarPlugin.sair().catch(() => {}); return; }
   const dlg = $("dlgSair");
   if (typeof dlg.showModal === "function") dlg.showModal();
   else if (confirm("Sair com o turno aberto?\n\nIsso pode interromper o registro da jornada e o GPS, e os quilômetros podem ficar menores que os reais. O turno não será encerrado.")) sairComTurnoAberto();
+}
+// Mudou de página, abriu ou fechou uma janela ou o "Mais": revê se o voltar interessa à página. E marca as janelas em que a pessoa digitou.
+function vigiarVoltar() {
+  const vigia = new MutationObserver(protegerSaidaNoTurno), janelas = [...document.querySelectorAll("dialog")];
+  vigia.observe(document.documentElement, { attributes: true, attributeFilter: ["data-rota", "class"] });
+  janelas.forEach((d) => { vigia.observe(d, { attributes: true, attributeFilter: ["open"] }); d.addEventListener("input", () => { d.dataset.digitado = "1"; }); d.addEventListener("close", () => { delete d.dataset.digitado; }); });
+  if ($("menuMais")) vigia.observe($("menuMais"), { attributes: true, attributeFilter: ["hidden"] });
+  protegerSaidaNoTurno();
 }
 async function sairComTurnoAberto() {
   if (saindo) return;
@@ -3573,12 +3617,13 @@ function renderizarMetaMensal() {
   const hoje = new Date(), p = obterPeriodos()[2], t = calcularTotais(p.inicio, p.fim);
   const diasMes = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate();
   const decorridos = hoje.getDate(), restantes = diasMes - decorridos + 1;
-  const falta = arred(metaMensal - t.lucro);
+  const falta = arred(metaMensal - t.lucro), compras = comprasForaDoLucro(p.inicio, p.fim);
   const linhas = [
     linhaInfo("Faturamento bruto", moeda(t.ganhos), "g"),
     linhaInfo("Despesas", moeda(t.despesas), "d"),
     linhaInfo("Lucro líquido", moeda(t.lucro), t.lucro < 0 ? "d" : "g"),
-    linhaInfo("Margem (lucro ÷ bruto)", t.ganhos > 0 ? Math.round((t.lucro / t.ganhos) * 100) + "%" : "—")
+    linhaInfo("Margem (lucro ÷ bruto)", t.ganhos > 0 ? Math.round((t.lucro / t.ganhos) * 100) + "%" : "—"),
+    ...(compras > 0 ? [linhaInfo(ROTULO_COMPRAS, moeda(compras), "d")] : [])
   ];
   if (falta > 0) {
     linhas.push(linhaInfo("Falta para a meta", moeda(falta), "l"),
@@ -3596,31 +3641,36 @@ function renderizarMetaMensal() {
 /* --- Resumo do dia e lucro real --- */
 function renderizarResumoDia() {
   const hoje = dataParaTexto(new Date()), box = $("resumoDia");
-  let ganhos = 0, comb = 0, manut = 0, outras = 0, pessoais = 0;
+  let ganhos = 0, comb = 0, manut = 0, outras = 0, comissoes = 0, custos = 0, pessoais = 0;
   box.innerHTML = "";
-  movimentacoes.forEach((m) => {
+  doLucro().forEach((m) => {
     if (m.data !== hoje) return;
     if (m.tipo === "ganho") ganhos += m.valor;
     else if (ehDespesaPessoal(m)) pessoais += m.valor;
     else if (m.categoria === "Combustível") comb += m.valor;
     else if (m.categoria.startsWith("Manutenção")) manut += m.valor;
+    else if (m.categoria === "Comissão") comissoes += m.valor;
+    else if (m.categoria === "Custo de produto vendido" || m.categoria === "Material usado") custos += m.valor;
     else outras += m.valor;
   });
   const turnos = extras.turnos.filter((t) => t.data === hoje);
   const soma = (campo) => turnos.reduce((s, t) => s + (t[campo] || 0), 0);
   const kmAbast = extras.combustivel.filter((c) => c.data === hoje).reduce((s, c) => s + (numInformado(c.distancia) || 0), 0);   // sem distancia: não soma
   const km = soma("km") > 0 ? soma("km") : kmAbast;
-  const lucro = arred(ganhos - comb - manut - outras);
+  const lucro = arred(ganhos - comb - manut - outras - comissoes - custos);
   // Etapa 5: linhas de um módulo desligado só aparecem se houver valor no dia (nada some com dinheiro dentro)
   const veiculo = moduloAtivo("garagem") || comb > 0 || manut > 0;
   const jornada = moduloAtivo("jornada") || turnos.length > 0;
-  const atendimentos = extras.atendimentos.filter((a) => a.data === hoje);
+  const atendimentos = extras.atendimentos.filter((a) => a.data === hoje), compras = comprasForaDoLucro(hoje, hoje);
   box.append(
     linhaInfo("Ganhos brutos", moeda(ganhos), "g"),
     ...(veiculo ? [linhaInfo("Combustível", moeda(comb), "d"), linhaInfo("Manutenção", moeda(manut), "d")] : []),
     linhaInfo(veiculo ? "Outras despesas" : "Despesas do trabalho", moeda(outras), "d"),
+    ...(comissoes > 0 ? [linhaInfo("Comissões", moeda(comissoes), "d")] : []),
+    ...(custos > 0 ? [linhaInfo("Custo de produtos e materiais", moeda(custos), "d")] : []),
     linhaInfo("Lucro líquido", moeda(lucro), lucro < 0 ? "l d" : "l g"),
     ...(pessoais > 0 ? [linhaInfo("Despesas pessoais (fora do lucro)", moeda(pessoais), "d")] : []),
+    ...(compras > 0 ? [linhaInfo(ROTULO_COMPRAS, moeda(compras), "d")] : []),
     ...(moduloAtivo("servicos") || atendimentos.length ? [linhaInfo("Atendimentos", String(atendimentos.length))] : []),
     ...(jornada ? [linhaInfo("Entregas", String(soma("entregas")))] : []),
     ...(jornada || km > 0 ? [linhaInfo("Km rodados", km > 0 ? formatarNumero(km) + " km" : "—")] : []),
@@ -3696,6 +3746,7 @@ function iniciarNovos() {
   $("btnResumoSemLancar").addEventListener("click", () => registrarTurnoEncerrado(false));
   $("btnResumoGanhosDia").addEventListener("click", aoUsarGanhosNoResumo);
   $("btnResumoFormulario").addEventListener("click", aoPreencherFormularioDoResumo);
+  vigiarVoltar();
   $("btnResumoDepois").addEventListener("click", () => { $("dlgTurno").close(); atualizarExtras(); });
   $("btnSalvarMetaMensal").addEventListener("click", aoSalvarMetaMensal);
   if (metaMensal > 0) $("campoMetaMensal").value = metaMensal;
@@ -4373,6 +4424,7 @@ function atualizarExtras() {
   renderizarDesempenho();
   renderizarIndicadores();
   renderizarAlertas();
+  if (typeof renderizarNegocio === "function") renderizarNegocio();   // funções do PRO (negocio.js)
 }
 
 function iniciarExtras() {
@@ -4508,7 +4560,8 @@ async function aoClicarNoHistorico(evento) {
 const LIGADOS = Object.freeze({
   manutencao: { lista: "manutencoes", nome: "manutenção", sai: true }, combustivel: { lista: "combustivel", nome: "abastecimento", sai: true },
   servico: { lista: "atendimentos", nome: "atendimento", sai: true },   // o ganho É o atendimento
-  turno: { lista: "turnos", nome: "turno", sai: false }, estimativa: { lista: "estimativas", nome: "cálculo de trajeto", sai: false }
+  turno: { lista: "turnos", nome: "turno", sai: false }, estimativa: { lista: "estimativas", nome: "cálculo de trajeto", sai: false },
+  produto: { lista: "movimentosProduto", nome: "registro do estoque", sai: true }, comissao: { lista: "pagamentosComissao", nome: "pagamento de comissão", sai: true }
 });
 function registroLigado(m) {
   const l = m.origem && LIGADOS[m.origem.tipo], registro = l && extras[l.lista].find((r) => r.id === m.origem.id);
@@ -4522,6 +4575,8 @@ function perguntaExcluirMovimentacao(m) {
   if (m.origem.tipo === "combustivel") return base + "\n\nTambém será excluído o abastecimento ligado a ela (km " + formatarNumero(r.kmInicial) + " a " + formatarNumero(r.kmFinal) + "), que sai do histórico e do consumo do veículo.";
   if (m.origem.tipo === "servico") return base + "\n\nTambém será excluído o atendimento ligado a ela: " + r.nome + (nomeDoCliente(r.clienteId) ? " de " + nomeDoCliente(r.clienteId) + " (sai do histórico e dos selos do cliente)" : "") + ".";
   if (m.origem.tipo === "turno") { const f = fonteDoTurno(r.id); return base + "\n\nO turno continua registrado na Jornada, sem ganho lançado." + (f ? " O valor deixa de contar no saldo a receber de " + f.nome + "." : ""); }
+  if (m.origem.tipo === "produto") return base + "\n\nTambém será excluída a " + (r.tipo === "venda" ? "venda" : "compra") + " ligada a ela, e o estoque de " + r.nome + " muda.";
+  if (m.origem.tipo === "comissao") return base + "\n\nTambém será excluído o pagamento de comissão ligado a ela: o valor volta a ficar pendente para " + r.nome + ".";
   return base + "\n\nO cálculo de trajeto continua salvo na Garagem, fora das despesas.";
 }
 
