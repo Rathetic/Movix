@@ -3,7 +3,7 @@
 
 # Política de Privacidade do MOVIX
 
-**Última atualização:** 22 de dezembro de 2026 (versão 2.1)
+**Última atualização:** 24 de dezembro de 2026 (versão 2.2)
 
 Esta Política explica, de forma direta, quais dados o MOVIX trata, para quê, onde eles ficam, com quem são compartilhados e como você exerce os seus direitos. Ela vale para o aplicativo MOVIX para Android e para a versão do MOVIX que funciona no navegador.
 
@@ -18,7 +18,7 @@ O MOVIX é desenvolvido e mantido por **Rennan Da Silva Moreira Afonso**, pessoa
 - Você pode usar o MOVIX **sem conta**. Nesse caso, seus registros ficam **só no seu aparelho**.
 - Com uma **conta**, seus registros são guardados também no servidor, para sincronizar entre aparelhos.
 - O MOVIX **não vende** seus dados.
-- Os dados dos **seus clientes** (se você usar o módulo Clientes) ficam, nesta versão, **só no seu aparelho** e nos seus backups: não são enviados ao servidor do MOVIX (item 3.3).
+- Os dados dos **seus clientes** (se você usar o módulo Clientes) e dos **profissionais que trabalham com você** (se você usar as Comissões) ficam, nesta versão, **só no seu aparelho** e nos seus backups: não são enviados ao servidor do MOVIX (item 3.3).
 - A **localização** só é usada durante um turno em andamento, para estimar os km rodados. Os pontos de localização **não são enviados** ao servidor do MOVIX: só o total de km do turno é salvo.
 - O MOVIX é uma ferramenta de organização. Ele **não é** banco, instituição financeira nem consultoria financeira, e não acessa contas bancárias.
 
@@ -26,9 +26,9 @@ O MOVIX é desenvolvido e mantido por **Rennan Da Silva Moreira Afonso**, pessoa
 
 ### 3.1. Conta e acesso (só se você criar uma conta)
 
-- **Dados:** e-mail, senha e, se você quiser, seu nome.
+- **Dados:** e-mail, senha, nome e sobrenome. A data de nascimento é pedida só para conferir se você tem 18 anos ou mais: o cálculo é feito no seu aparelho, e a data **não é guardada nem enviada**. O aparelho guarda apenas a resposta "18 anos ou mais".
 - **Para quê:** criar e proteger a sua conta, permitir o login, enviar os e-mails de confirmação de cadastro e de recuperação de senha e identificar os seus dados no servidor.
-- **Como:** o cadastro e o login são feitos pelo serviço de autenticação do Supabase (ver item 5). A senha é conferida por esse serviço. O MOVIX não guarda a sua senha no aparelho: guarda apenas a sessão de acesso, para você não precisar entrar a cada abertura. Ao criar a conta, o servidor também cria o **perfil da conta**, com o nome (se informado), e um registro de configurações ainda vazio.
+- **Como:** o cadastro e o login são feitos pelo serviço de autenticação do Supabase (ver item 5). A senha é conferida por esse serviço. O MOVIX não guarda a sua senha no aparelho: guarda apenas a sessão de acesso, para você não precisar entrar a cada abertura. Ao criar a conta, o servidor também cria o **perfil da conta**, com o nome, e um registro de configurações ainda vazio.
 - **Base legal:** execução do contrato (estes serviços são necessários para a conta funcionar).
 
 ### 3.2. Registros que você faz no aplicativo
@@ -41,19 +41,23 @@ O MOVIX é desenvolvido e mantido por **Rennan Da Silva Moreira Afonso**, pessoa
 - **Jornadas (turnos):** data, horário de início e de término, duração, pausas, ganhos, número de entregas, km rodados e o veículo usado.
 - **Serviços e atendimentos:** o catálogo de serviços (nome, preço sugerido e se está ativo) e cada atendimento registrado (serviço, data, preço de tabela, desconto, valor cobrado, observação opcional, cliente opcional e se foi brinde de fidelidade).
 - **Programa de fidelidade:** a regra que você define (a cada quantos atendimentos e qual o brinde). Os selos de cada cliente são calculados a partir dos atendimentos.
+- **Produtos e materiais, no Premium (no aplicativo, PRO):** nome, custo, preço de venda, estoque e o registro de compras, vendas e ajustes, além dos materiais usados em cada atendimento.
+- **Comissões (Premium):** o nome dos profissionais que trabalham com você, a porcentagem de cada um, a comissão de cada atendimento e os pagamentos feitos (ver o item 3.3).
+- **Planilhas (Premium):** o arquivo é gerado no seu aparelho, com os registros que você escolher, e fica onde você o salvar.
 - **Recebimentos:** as fontes de recebimento que você cadastra (nome, como "iFood" ou "Empresa X", e a data de início), a fonte escolhida em cada turno, os pagamentos que você registra como recebidos de cada fonte (valor, data e observação opcional) e se cada atendimento já foi recebido ou ainda está a receber. Servem para mostrar o que você produziu, o que já recebeu e o que falta receber.
-- **Para quê:** mostrar seus resumos, relatórios, gráficos, recordes, lembretes, indicadores e cálculos, que é a finalidade do aplicativo. Os indicadores de rentabilidade do Premium (no aplicativo, PRO) são calculados **no seu aparelho**, com esses mesmos dados.
+- **Para quê:** mostrar seus resumos, relatórios, gráficos, recordes, lembretes, indicadores e cálculos, que é a finalidade do aplicativo. Os indicadores de rentabilidade do Premium são calculados **no seu aparelho**, com esses mesmos dados.
 - **Base legal:** execução do contrato.
 
 Esses dados são **informados por você**. O MOVIX não os busca em bancos, cartões ou outras fontes.
 
-### 3.3. Dados dos seus clientes (módulo Clientes)
+### 3.3. Dados dos seus clientes e dos profissionais que trabalham com você
 
-- **Dados:** nome do cliente e, se você quiser, telefone e uma observação curta, além do histórico de atendimentos ligados a ele.
-- **Quem decide:** são dados de **outras pessoas**, que **você** escolhe registrar para organizar o seu trabalho. Você é responsável por ter um motivo legítimo para guardá-los, informar seus clientes quando a lei exigir e registrar só o necessário. Não use a observação para dados sensíveis (como saúde, religião ou orientação sexual) nem para dados de crianças.
-- **Onde ficam:** nesta versão, **só no seu aparelho**, nas cópias de segurança automáticas do aparelho e nos arquivos de backup que você exportar. **Não são enviados ao servidor do MOVIX** nem a terceiros, e o MOVIX não entra em contato com os seus clientes.
-- **Como apagar:** exclua o cliente na tela Clientes (os atendimentos e os ganhos continuam, sem o nome dele) ou apague os dados do aplicativo no aparelho.
-- **Se isso mudar:** antes de os dados de clientes passarem a ser guardados no servidor, esta Política será atualizada e você será avisado.
+- **Clientes (módulo Clientes):** nome do cliente e, se você quiser, telefone e uma observação curta, além do histórico de atendimentos ligados a ele.
+- **Profissionais (Comissões, no Premium):** nome do profissional, porcentagem de comissão, atendimentos em que ele recebeu comissão e pagamentos feitos a ele.
+- **Quem decide:** são dados de **outras pessoas**, que **você** escolhe registrar para organizar o seu trabalho. Você é responsável por ter um motivo legítimo para guardá-los, informar essas pessoas quando a lei exigir e registrar só o necessário. Não use a observação para dados sensíveis (como saúde, religião ou orientação sexual) nem para dados de crianças.
+- **Onde ficam:** nesta versão, **só no seu aparelho**, nas cópias de segurança automáticas do aparelho e nos arquivos de backup que você exportar. **Não são enviados ao servidor do MOVIX** nem a terceiros, e o MOVIX não entra em contato com essas pessoas. O pagamento de uma comissão entra no Financeiro **sem o nome do profissional**.
+- **Como apagar:** exclua o cliente na tela Clientes (os atendimentos e os ganhos continuam, sem o nome dele). Um profissional sem comissão pendente pode ser excluído do cadastro; os atendimentos e pagamentos já registrados mantêm o nome dele até você editá-los ou excluí-los. Para apagar tudo, apague os dados do aplicativo no aparelho.
+- **Se isso mudar:** antes de os dados de clientes ou de profissionais passarem a ser guardados no servidor, esta Política será atualizada e você será avisado.
 
 ### 3.4. Localização durante o turno
 
@@ -78,7 +82,7 @@ Se você usar o botão de enviar o orçamento pelo WhatsApp, o MOVIX apenas abre
 - **Contratação:** só é possível quando o aplicativo mostrar o botão de assinatura na tela Planos. Os dados de compra e de pagamento descritos abaixo só são tratados se você contratar uma assinatura.
 - **Plano da conta:** o servidor do MOVIX registra o seu plano (Free, Premium, teste ou Vitalício), as datas de validade, o uso do teste de 7 dias e, quando for o caso, o resgate de código de fundador.
 - **Assinatura pela Google Play (aplicativo Android):** o pagamento é feito na Google Play. O MOVIX recebe da Google Play o comprovante da compra (token de compra) e o confere na Google, para liberar o Premium. Para ligar a compra à sua conta sem expor seus dados, o app envia à Google Play um **código que representa a conta** (um resumo criptográfico, não o seu e-mail).
-- **Assinatura pelo site:** o pagamento é processado pelo **Asaas** (ver item 5), por Pix, boleto ou cartão, na página segura do Asaas. Para emitir a cobrança, o Asaas pede seu **nome completo e CPF**. Esses dados são enviados **diretamente ao Asaas** e o MOVIX **não os guarda**. O servidor do MOVIX registra só o necessário para conciliar o pagamento: identificadores, valor, datas e forma de pagamento. Dados de cartão nunca passam pelo MOVIX.
+- **Assinatura pelo site:** o pagamento é processado pelo **Asaas** (ver item 5), por Pix, boleto ou cartão, na página segura do Asaas. Para emitir a cobrança, o Asaas pede seu **nome completo e CPF**. Você os informa na tela Planos, e o servidor do MOVIX os repassa ao Asaas, junto com o e-mail da conta, por conexão criptografada. O MOVIX **não guarda** o CPF nem o nome informados para o pagamento. O servidor do MOVIX registra só o necessário para conciliar o pagamento: identificadores, valor, datas e forma de pagamento. Dados de cartão nunca passam pelo MOVIX.
 - **Para quê:** liberar e manter o plano contratado, cumprir obrigações legais e fiscais e tratar contestações.
 - **Base legal:** execução do contrato e cumprimento de obrigação legal.
 
@@ -111,7 +115,7 @@ Com uma conta, o servidor guarda os dados da conta e o perfil da conta (item 3.1
 
 O perfil profissional (profissão e módulos) é guardado no servidor junto com as suas configurações.
 
-Não são enviados ao servidor: os pontos de localização, as configurações da calculadora de frete, o turno ainda em andamento, as cópias de segurança automáticas e, nesta versão, o catálogo de serviços, os atendimentos, os clientes e o programa de fidelidade, além das fontes de recebimento, da fonte de cada turno e dos pagamentos recebidos. Os ganhos lançados pelos atendimentos são movimentações comuns e sincronizam como as demais, com o nome do serviço como descrição.
+Não são enviados ao servidor: os pontos de localização, as configurações da calculadora de frete, o turno ainda em andamento, as cópias de segurança automáticas e, nesta versão, o catálogo de serviços, os atendimentos, os clientes, os programas de fidelidade, os produtos e materiais, os profissionais e as comissões, além das fontes de recebimento, da fonte de cada turno e dos pagamentos recebidos. Os valores que essas funções lançam no Financeiro são movimentações comuns e sincronizam como as demais, com o nome do serviço ou do produto na descrição.
 
 ## 5. Serviços de terceiros que participam
 
@@ -191,7 +195,7 @@ Você também pode apresentar reclamação à ANPD.
 
 ## 12. Crianças e adolescentes
 
-O MOVIX é uma ferramenta para trabalhadores autônomos e profissionais independentes e não é direcionado a crianças. Se você souber que dados de uma criança foram cadastrados sem autorização do responsável legal, escreva para [movix.privacidade@gmail.com](mailto:movix.privacidade@gmail.com).
+O MOVIX é uma ferramenta para trabalhadores autônomos e profissionais independentes, destinada a pessoas com 18 anos ou mais. Se você souber que dados de uma criança foram cadastrados sem autorização do responsável legal, escreva para [movix.privacidade@gmail.com](mailto:movix.privacidade@gmail.com).
 
 ## 13. Mudanças nesta Política
 

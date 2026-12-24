@@ -43,9 +43,7 @@ só volta depois do toque (`nav.js`).
 
 ## Antes de vender
 
-- A tela Planos e os Termos ainda não citam estas funções como disponíveis ("Em breve"). Os textos dependem da revisão jurídica.
-- A Política precisa citar os nomes de profissionais guardados no aparelho.
-- Falta testar em celular real, inclusive salvar a planilha pelo aplicativo Android.
+- Planos, Ajuda, Termos e Política já citam estas funções (24/12/2026). `testes/planos-documentos.teste.js` cobra que continuem iguais ao código.
 
 ## Testes
 

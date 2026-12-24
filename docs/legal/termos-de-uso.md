@@ -3,7 +3,7 @@
 
 # Termos de Uso do MOVIX
 
-**Última atualização:** 22 de dezembro de 2026 (versão 2.1)
+**Última atualização:** 24 de dezembro de 2026 (versão 2.2)
 
 Estes Termos de Uso regem o uso do aplicativo MOVIX para Android e da versão do MOVIX que funciona no navegador. Leia com atenção. A forma como o MOVIX trata seus dados pessoais está na [Política de Privacidade](privacidade.html), que faz parte destes Termos.
 
@@ -30,7 +30,8 @@ O MOVIX é uma plataforma de **gestão financeira e profissional** para trabalha
 - calcular o valor de um frete por quilômetro;
 - manter um catálogo de serviços e registrar atendimentos, com preço sugerido, desconto e valor cobrado;
 - cadastrar clientes e ver o histórico de cada um;
-- criar um programa de fidelidade ("a cada N atendimentos, um brinde").
+- criar um programa de fidelidade ("a cada N atendimentos, um brinde");
+- no plano pago, controlar produtos, materiais e comissões, ver relatórios avançados e exportar planilhas (item 7.2).
 
 O perfil profissional só define a experiência inicial: você pode trocá-lo e ligar ou desligar módulos a qualquer momento, e **desligar um módulo não apaga os dados dele**. As despesas do veículo (combustível, manutenção, aluguel, pedágio, documentação e multas) são registradas pela Garagem e entram no Financeiro automaticamente, uma única vez.
 
@@ -41,7 +42,7 @@ O perfil profissional só define a experiência inicial: você pode trocá-lo e 
 - Você pode usar o MOVIX **sem conta**, só no seu aparelho. Para sincronizar seus dados entre aparelhos e contratar o Premium (no aplicativo, PRO), é preciso criar uma conta com e-mail e senha.
 - Você deve informar um e-mail válido, que seja seu, e manter a sua senha em sigilo. Você é responsável pelo que for feito na sua conta com o seu acesso.
 - Se perceber uso indevido da sua conta, troque a senha e avise pelo e-mail de contato.
-- Para criar uma conta, você deve ter capacidade civil para aceitar estes Termos ou estar autorizado por seu responsável legal.
+- O MOVIX é destinado a pessoas com **18 anos ou mais**. Para criar uma conta, você deve ter essa idade: a data de nascimento é conferida no cadastro.
 
 ## 5. Suas responsabilidades
 
@@ -78,8 +79,10 @@ Não é permitido:
 - **Premium e PRO são o mesmo plano:** o aplicativo mostra o nome PRO. Isso vale também para o Premium mensal, o anual, o Vitalício e o teste.
 - **Premium mensal:** R$ 12,90 por mês.
 - **Premium anual:** R$ 119,90 por ano.
-- Inclui tudo do Free, com **veículos, serviços e clientes ilimitados**, os indicadores de rentabilidade e **nenhum anúncio**.
-- O Premium continua com 1 programa de fidelidade, como no Free.
+- Inclui tudo do Free, com **veículos, serviços e clientes ilimitados**, **programas de fidelidade ilimitados** e **nenhum anúncio**.
+- Inclui também os indicadores avançados de rentabilidade, o controle de **produtos e materiais** com estoque, as **comissões** de profissionais, os **relatórios avançados** e a **exportação em planilha** (CSV).
+- **O que fica só no aparelho:** nesta versão, clientes, serviços, atendimentos, programas de fidelidade, produtos, materiais e comissões não são sincronizados com a conta, nem no Premium. Ficam no aparelho em que foram registrados e nos backups que você exportar.
+- Ao deixar o Premium, os produtos, os profissionais e as comissões já registrados continuam disponíveis para consultar, editar e excluir; só não é possível cadastrar mais.
 - Os preços podem ser alterados para novas contratações e renovações futuras, com aviso prévio. Mudanças de preço não afetam o período já pago.
 
 ### 7.3. Teste Premium de 7 dias
@@ -97,7 +100,7 @@ Não é permitido:
 
 ### 7.5. Funcionalidades futuras
 
-- As funcionalidades marcadas como "Em breve" na tela Planos, como o cadastro de **mais de um programa de fidelidade**, **não estão disponíveis** hoje em nenhum plano.
+- Se a tela Planos mostrar funcionalidades marcadas como "Em breve", elas **não estão disponíveis** em nenhum plano.
 - Elas são apenas planejadas, **sem data** definida e sem garantia de lançamento, e **não fazem parte do que é contratado**. Só passam a fazer parte de um plano quando estiverem funcionando no aplicativo e aparecerem entre os recursos dele na tela Planos.
 
 ## 8. Assinaturas, pagamento e cancelamento
@@ -105,9 +108,10 @@ Não é permitido:
 - **A contratação só é possível quando o aplicativo mostrar o botão de assinatura na tela Planos.** Onde a tela disser que a assinatura ainda não está disponível, nada pode ser contratado nem cobrado por ali. As regras abaixo valem para as assinaturas contratadas.
 - **No aplicativo Android**, a assinatura é contratada e cobrada pela **Google Play**, de acordo com as regras da Google Play. O cancelamento é feito nas assinaturas da Google Play.
 - **No site**, a assinatura é processada pelo **Asaas**, por Pix, boleto ou cartão. O cancelamento da renovação pode ser feito na tela Planos.
-- A assinatura é **renovada automaticamente** ao fim de cada período, até ser cancelada.
+- A assinatura é **renovada automaticamente** ao fim de cada período, até ser cancelada. No site, isso significa que uma nova cobrança é emitida a cada período. Com Pix ou boleto, você precisa pagar cada cobrança, e o acesso é renovado quando o pagamento é confirmado.
 - **O cancelamento impede renovações futuras.** O acesso Premium continua até o fim do período já pago, conforme as condições da plataforma usada.
-- **Reembolsos** seguem as regras do provedor de pagamento (Google Play ou Asaas) e a legislação aplicável, inclusive o direito de arrependimento previsto no Código de Defesa do Consumidor, quando cabível.
+- **Direito de arrependimento:** na contratação pelo site, você pode desistir em até **7 dias** depois de contratar, sem precisar explicar o motivo. Escreva para [movix.privacidade@gmail.com](mailto:movix.privacidade@gmail.com), a partir do e-mail da conta, com o assunto "Desistência da assinatura". O valor pago é **devolvido por inteiro**, a renovação é cancelada e a conta volta ao Free. Cancelar a renovação na tela Planos, sozinho, não pede a devolução.
+- **Outros reembolsos** seguem a legislação aplicável, inclusive o Código de Defesa do Consumidor, e as regras do provedor de pagamento. Na Google Play, o pedido é feito à própria Google Play.
 - **Falta de pagamento:**
   - **mensal:** depois do vencimento, o Premium é mantido por uma tolerância de até **7 dias**. Sem pagamento nesse prazo, a conta volta ao Free;
   - **anual:** **não há** período adicional de tolerância. Sem pagamento no vencimento, a conta volta ao Free;

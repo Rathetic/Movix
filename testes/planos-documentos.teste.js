@@ -1,6 +1,6 @@
 /* Código, tela Planos, Ajuda e Termos têm de dizer o mesmo sobre os planos (decisões de 22/12/2026).
-   Free: 5 serviços, 10 clientes, 1 programa de fidelidade. O app já sabe criar mais de um programa no PRO,
-   mas a venda está desligada e os textos legais aguardam revisão: até lá, tela Planos, Ajuda e Termos seguem com "Em breve" (prometem menos, nunca mais).
+   Free: 5 serviços, 10 clientes, 1 programa de fidelidade. PRO (24/12/2026): sem esses limites, com indicadores, produtos e materiais,
+   comissões, relatórios e planilha. Nenhum texto promete o que o código não libera, nem deixa de citar o que ele libera.
    Se um teste daqui falhar porque o APP mudou, atualize os textos: docs/legal/*.md + node tools/gerar-documentos-legais.js. */
 "use strict";
 const test = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path");
@@ -43,18 +43,30 @@ for (const pasta of ["", "www/"]) {
     assert.match(item(termos, "7.2."), /veículos, serviços e clientes ilimitados/);
     for (const t of [cartoes[1], ajuda("O que o PRO acrescenta"), item(termos, "7.2.")]) { assert.match(t, /rentabilidade/); assert.match(t, /12,90/); assert.match(t, /119,90/); }
   });
-  test(onde + ": nada de Em breve aparece como benefício atual do PRO", () => {
-    assert.ok(futuros.includes("Programas de fidelidade ilimitados"));
+  test(onde + ": tudo o que o código libera no PRO está nos três textos, e nada do que já existe continua como Em breve", () => {
+    const recursos = Object.keys(new Function("return " + ler(pasta + "planos.js").match(/RECURSOS = Object\.freeze\((\{[^}]*\})\)/)[1])());
+    const nomes = { indicadores: /indicadores (avançados )?de rentabilidade|indicadores avançados/i, produtos: /produtos e materiais/i, comissoes: /comissões/i, relatorios: /relatórios avançados/i, planilha: /planilha.{0,3}\(CSV\)/i };
+    assert.deepEqual(recursos.sort(), Object.keys(nomes).sort(), "função nova no PRO: cite em Planos, Ajuda e Termos 7.2");
     for (const t of [cartoes[1], ajuda("O que o PRO acrescenta"), item(termos, "7.2.")]) {
+      for (const k of recursos) assert.match(t, nomes[k], k);
+      assert.match(t, /programas de fidelidade ilimitados/i); assert.doesNotMatch(t, /1 programa de fidelidade/);
       for (const f of futuros) assert.equal(t.toLowerCase().includes(f.toLowerCase()), false, f);
-      assert.doesNotMatch(t, /fidelidade ilimitad|fidelidade,? sem limite|clientes e (programas de )?fidelidade/i);
     }
-    // "tira os limites de cadastro" sem dizer quais incluiria a fidelidade
-    assert.doesNotMatch(planos, /tira os limites/); assert.match(ajuda("O que o PRO acrescenta"), /continua com 1 programa de fidelidade/); assert.match(item(termos, "7.2."), /continua com 1 programa de fidelidade/);
+    assert.doesNotMatch(planos.replace("A contratação do PRO estará disponível em breve", ""), /em breve/i);
+  });
+  test(onde + ": Planos, Ajuda e Termos avisam que as listas do trabalho não são sincronizadas, nem no PRO", () => {
+    assert.match(cartoes[1], /ficam só neste aparelho e no backup/); assert.match(ajuda("O que o PRO acrescenta"), /ficam só no aparelho e no backup/);
+    assert.match(item(termos, "7.2."), /não são sincronizados com a conta, nem no Premium/);
+    const sync = ler(pasta + "sync.js"); for (const k of ["produtos", "movimentosProduto", "profissionais", "pagamentosComissao"]) assert.doesNotMatch(sync, new RegExp("motograna:" + k), k + " passou a sincronizar: revise os textos");
   });
   test(onde + ": os Termos separam as funcionalidades futuras e não prometem data", () => {
     const f = item(termos, "7.5.");
-    for (const parte of [/Em breve/, /mais de um programa de fidelidade/, /não estão disponíveis/, /não fazem parte do que é contratado/, /sem data/]) assert.match(f, parte);
+    for (const parte of [/Em breve/, /não estão disponíveis/, /não fazem parte do que é contratado/, /sem data/]) assert.match(f, parte);
+  });
+  test(onde + ": idade mínima e direito de arrependimento", () => {
+    assert.match(item(termos, "4."), /18 anos ou mais/); assert.doesNotMatch(item(termos, "4."), /responsável legal/); assert.match(ler(pasta + "auth.js"), /idade < 18/);
+    assert.match(item(termos, "8."), /desistir em até 7 dias.*devolvido por inteiro/); assert.match(ajuda("Posso desistir"), /até 7 dias.*devolvido por inteiro/);
+    assert.match(limpo(app.getElementById("blocoAssinar").textContent), /desistir em até 7 dias/);
   });
   test(onde + ": enquanto o app disser que a assinatura chega em breve, os Termos não a dão como disponível", () => {
     const emBreve = /vendas: false/.test(ler(pasta + "config.js")) && /estará disponível em breve/.test(app.getElementById("assinarIndisponivel").textContent);
@@ -115,6 +127,8 @@ for (const pasta of ["", "www/"]) {
   test(onde + ": a Política descreve o registro temporário do GPS enquanto o app o usar, e o que não vai ao servidor", () => {
     const js = ler(pasta + "script.js"); assert.match(js, /clearLocationLog/);
     assert.equal(/registro temporário/.test(item(d["privacidade.html"], "3.4.")), /locationLog: true/.test(js));
+    assert.match(item(d["privacidade.html"], "3.3."), /Profissionais.*porcentagem de comissão/); assert.match(item(d["privacidade.html"], "4.2."), /produtos e materiais, os profissionais e as comissões/);
+    assert.match(item(d["privacidade.html"], "3.6."), /servidor do MOVIX os repassa ao Asaas/); assert.doesNotMatch(item(d["privacidade.html"], "3.6."), /diretamente ao Asaas/);
     for (const k of ["servicos", "atendimentos", "clientes", "fidelidade", "recebimentos"]) assert.doesNotMatch(ler(pasta + "sync.js"), new RegExp("motograna:" + k), k + " passou a sincronizar: revise a Política 3.3 e 4.2");
     assert.match(ler("android/app/src/main/AndroidManifest.xml"), /allowBackup="false"/);
   });
