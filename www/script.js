@@ -827,7 +827,7 @@ function mostrarAvisoBackup(texto, ehErro) {
 function montarPacoteBackup() {
   // Remuneração é uma configuração local (não altera turnos antigos), mas precisa
   // acompanhar o backup exportado para não se perder ao trocar/restaurar aparelho.
-  return { app: "Movix", versao: 2, movimentacoes, metaSemanal, combustivel: extras.combustivel, estimativas: extras.estimativas, manutencoes: extras.manutencoes, turnos: extras.turnos, objetivos: extras.objetivos, veiculos: extras.veiculos, servicos: extras.servicos, atendimentos: extras.atendimentos, clientes: extras.clientes, fontes: extras.fontes, turnoFontes: extras.turnoFontes, pagamentosFonte: extras.pagamentosFonte, fidelidade: programaSalvo ? { ...programaFidelidade } : null, metaMensal, remuneracao: { ...remuneracao }, perfil: perfilProfissional ? { ...perfilProfissional, modulos: { ...perfilProfissional.modulos } } : null };
+  return { app: "Movix", versao: 2, movimentacoes, metaSemanal, combustivel: extras.combustivel, estimativas: extras.estimativas, manutencoes: extras.manutencoes, turnos: extras.turnos, objetivos: extras.objetivos, veiculos: extras.veiculos, servicos: extras.servicos, atendimentos: extras.atendimentos, clientes: extras.clientes, fontes: extras.fontes, turnoFontes: extras.turnoFontes, pagamentosFonte: extras.pagamentosFonte, produtos: extras.produtos, movimentosProduto: extras.movimentosProduto, profissionais: extras.profissionais, pagamentosComissao: extras.pagamentosComissao, fidelidade: programaSalvo ? { ...programaFidelidade } : null, metaMensal, remuneracao: { ...remuneracao }, perfil: perfilProfissional ? { ...perfilProfissional, modulos: { ...perfilProfissional.modulos } } : null };
 }
 
 // Baixa um arquivo .json com todas as movimentações
@@ -1001,7 +1001,12 @@ const CHAVES_EXTRAS = {
   clientes: "motograna:clientes",            // clientes (etapa 6)
   fontes: "motograna:fontes",                // fontes de recebimento (etapa 3b)
   turnoFontes: "motograna:turnoFontes",      // turno ↔ fonte (etapa 3b)
-  pagamentosFonte: "motograna:pagamentosFonte"   // pagamentos recebidos das fontes (etapa 3b)
+  pagamentosFonte: "motograna:pagamentosFonte",   // pagamentos recebidos das fontes (etapa 3b)
+  // funções do PRO (negocio.js): ficam neste aparelho e no backup, como serviços e clientes
+  produtos: "motograna:produtos",
+  movimentosProduto: "motograna:movimentosProduto",      // compras, vendas e ajustes de estoque
+  profissionais: "motograna:profissionais",              // quem recebe comissão
+  pagamentosComissao: "motograna:pagamentosComissao"
 };
 // Campos numéricos obrigatórios de cada tipo (valida dados salvos e importados)
 const CAMPOS_NUM = {
@@ -1016,10 +1021,14 @@ const CAMPOS_NUM = {
   clientes: [],
   fontes: [],
   turnoFontes: [],
-  pagamentosFonte: ["valor"]
+  pagamentosFonte: ["valor"],
+  produtos: ["preco", "custo"],
+  movimentosProduto: ["qtd", "valor"],
+  profissionais: ["percentual"],
+  pagamentosComissao: ["valor"]
 };
 const TIPOS_MANUTENCAO = ["Troca de óleo", "Pneus", "Kit relação", "Freios", "Corrente", "Outra"];
-const extras = { combustivel: [], estimativas: [], manutencoes: [], turnos: [], objetivos: [], veiculos: [], servicos: [], atendimentos: [], clientes: [], fontes: [], turnoFontes: [], pagamentosFonte: [] };
+const extras = { combustivel: [], estimativas: [], manutencoes: [], turnos: [], objetivos: [], veiculos: [], servicos: [], atendimentos: [], clientes: [], fontes: [], turnoFontes: [], pagamentosFonte: [], produtos: [], movimentosProduto: [], profissionais: [], pagamentosComissao: [] };
 
 const COR_VERDE = "#34d399", COR_VERMELHO = "#f87171", COR_VIOLETA = "#a78bfa", COR_TEXTO = "#a79fc2", COR_GRADE = "#2b2050";
 let tipoGrafico = "barras";
@@ -1079,7 +1088,7 @@ const ganhosDoDia = (data) => (data ? calcularTotais(data, data).ganhos : 0);
    UMA movimentação, ligada por origem { tipo, id }; excluir o registro remove essa movimentação. turno, combustivel e
    manutencao têm coluna no servidor; "servico" (atendimento, etapa 4) só terá depois da migration 009 em produção: até
    lá a sincronização envia esse ganho como um ganho comum e o vínculo fica neste aparelho (sync.js preserva). */
-const TIPOS_ORIGEM = Object.freeze(["turno", "combustivel", "manutencao", "servico", "estimativa"]);
+const TIPOS_ORIGEM = Object.freeze(["turno", "combustivel", "manutencao", "servico", "estimativa", "produto", "comissao"]);
 const movimentacaoDaOrigem = (tipo, id) => movimentacoes.find((m) => m.origem && m.origem.tipo === tipo && m.origem.id === id);
 
 // dados: { descricao, tipo: "ganho"|"despesa", categoria, valor, data }. Devolve "criado", "existente" ou "sem_valor"
@@ -1226,8 +1235,8 @@ const maisRecentes = (lista) => [...lista].sort((a, b) => b.data.localeCompare(a
 /* --- Persistência dos dados novos --- */
 function itemExtraValido(nome, i) {
   return Boolean(i) && typeof i.id === "string"
-    && (["objetivos", "veiculos", "servicos", "clientes", "fontes", "turnoFontes"].includes(nome) || /^\d{4}-\d{2}-\d{2}$/.test(i.data))
-    && (!["servicos", "atendimentos", "clientes", "fontes"].includes(nome) || (typeof i.nome === "string" && i.nome.trim() !== ""))
+    && (["objetivos", "veiculos", "servicos", "clientes", "fontes", "turnoFontes", "produtos", "profissionais"].includes(nome) || /^\d{4}-\d{2}-\d{2}$/.test(i.data))
+    && (!["servicos", "atendimentos", "clientes", "fontes", "produtos", "movimentosProduto", "profissionais", "pagamentosComissao"].includes(nome) || (typeof i.nome === "string" && i.nome.trim() !== ""))
     && !(nome === "atendimentos" && i.brinde === true && i.valor !== 0)   // brinde de fidelidade sempre tem valor zero
     && !(nome === "atendimentos" && i.recebido !== undefined && typeof i.recebido !== "boolean")
     && (nome !== "fontes" || (/^\d{4}-\d{2}-\d{2}$/.test(i.dataInicio) && typeof i.ativa === "boolean"
@@ -1238,6 +1247,10 @@ function itemExtraValido(nome, i) {
     && (nome !== "turnoFontes" || (((typeof i.fonteId === "string" && i.fonteId !== "") || (i.fonteId === undefined && atividadeValida(i.atividade)))
       && (i.atividade === undefined || atividadeValida(i.atividade))))
     && (nome !== "pagamentosFonte" || (typeof i.fonteId === "string" && i.fonteId !== "" && i.valor > 0))
+    && (nome !== "produtos" || (i.preco >= 0 && i.custo >= 0))
+    && (nome !== "movimentosProduto" || (typeof i.produtoId === "string" && i.valor >= 0 && (i.tipo === "ajuste" ? i.qtd !== 0 : ["entrada", "venda"].includes(i.tipo) && i.qtd > 0)))
+    && (nome !== "profissionais" || (i.percentual >= 0 && i.percentual <= 100))
+    && (nome !== "pagamentosComissao" || (typeof i.profissionalId === "string" && i.valor > 0))
     && CAMPOS_NUM[nome].every((c) => typeof i[c] === "number" && isFinite(i[c]));
 }
 
@@ -1257,7 +1270,7 @@ function removerExtraDasListas(nome, id) {
   extras[nome] = extras[nome].filter((i) => i.id !== id);
   salvarExtras(nome);
   // apaga SOMENTE o lançamento ligado a este registro (despesa do abastecimento/manutenção ou ganho do turno)
-  const tipoOrigem = { combustivel: "combustivel", manutencoes: "manutencao", turnos: "turno", atendimentos: "servico", estimativas: "estimativa" }[nome];
+  const tipoOrigem = { combustivel: "combustivel", manutencoes: "manutencao", turnos: "turno", atendimentos: "servico", estimativas: "estimativa", movimentosProduto: "produto", pagamentosComissao: "comissao" }[nome];
   if (tipoOrigem) removerMovimentacaoDaOrigem(tipoOrigem, id);
   if (nome === "turnos") soltarTurnoDaFonte(id);   // etapa 3b: a ligação com a fonte (e a atividade) sai junto
 }
@@ -2598,7 +2611,8 @@ async function registrarAtendimento() {      // devolve true só depois da confi
   const at = { id: gerarId(), servicoId: doCatalogo ? doCatalogo.id : null, ...(cliente ? { clienteId: cliente.id } : {}), nome: nome.slice(0, 60), data,
     precoTabela: arred(precoTabela), desconto: brinde ? 0 : arred(desconto), valor: brinde ? 0 : arred(valor), ...(brinde ? { brinde: true, ...(progBrinde.id ? { programaId: progBrinde.id } : {}) } : {}),
     ...(!brinde && valor > 0 && $("atendRecebido") && !$("atendRecebido").checked ? { recebido: false } : {}),   // etapa 3b: a receber
-    ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) };
+    ...(observacao ? { observacao: observacao.slice(0, 120) } : {}),
+    ...(typeof dadosProDoAtendimento === "function" ? dadosProDoAtendimento() : {}) };   // PRO: materiais usados e comissão (negocio.js)
   let r = "";
   const erro = await gravarOuDesfazer(() => {
     extras.atendimentos.push(at);
@@ -2672,7 +2686,7 @@ function renderizarServicos() {
   ul.innerHTML = "";
   if (!extras.atendimentos.length) listaVazia(ul, "Nenhum atendimento registrado ainda.");
   maisRecentes(extras.atendimentos).slice(0, 50).forEach((a) => {
-    const detalhe = [formatarData(a.data), nomeDoCliente(a.clienteId), a.brinde ? "🎁 brinde" : "", a.recebido === false ? "a receber" : "", a.desconto > 0 ? "desconto de " + formatarMoeda(a.desconto) : "", a.servicoId ? "" : "avulso", a.observacao || ""].filter(Boolean).join(" • ");
+    const detalhe = [formatarData(a.data), nomeDoCliente(a.clienteId), a.brinde ? "🎁 brinde" : "", a.recebido === false ? "a receber" : "", a.desconto > 0 ? "desconto de " + formatarMoeda(a.desconto) : "", a.servicoId ? "" : "avulso", typeof textoProDoAtendimento === "function" ? textoProDoAtendimento(a) : "", a.observacao || ""].filter(Boolean).join(" • ");
     ul.append(criarItem("ganho com-acoes", a.nome, detalhe, formatarMoeda(a.valor), () => excluirAtendimento(a.id),
       a.valor > 0 ? "Excluir este atendimento? O ganho de " + formatarMoeda(a.valor) + " lançado por ele no Financeiro também será excluído." : undefined, () => editarRegistro("atendimentos", a.id)));
   });
@@ -4373,6 +4387,7 @@ function atualizarExtras() {
   renderizarDesempenho();
   renderizarIndicadores();
   renderizarAlertas();
+  if (typeof renderizarNegocio === "function") renderizarNegocio();   // funções do PRO (negocio.js)
 }
 
 function iniciarExtras() {
@@ -4508,7 +4523,8 @@ async function aoClicarNoHistorico(evento) {
 const LIGADOS = Object.freeze({
   manutencao: { lista: "manutencoes", nome: "manutenção", sai: true }, combustivel: { lista: "combustivel", nome: "abastecimento", sai: true },
   servico: { lista: "atendimentos", nome: "atendimento", sai: true },   // o ganho É o atendimento
-  turno: { lista: "turnos", nome: "turno", sai: false }, estimativa: { lista: "estimativas", nome: "cálculo de trajeto", sai: false }
+  turno: { lista: "turnos", nome: "turno", sai: false }, estimativa: { lista: "estimativas", nome: "cálculo de trajeto", sai: false },
+  produto: { lista: "movimentosProduto", nome: "registro do estoque", sai: true }, comissao: { lista: "pagamentosComissao", nome: "pagamento de comissão", sai: true }
 });
 function registroLigado(m) {
   const l = m.origem && LIGADOS[m.origem.tipo], registro = l && extras[l.lista].find((r) => r.id === m.origem.id);
@@ -4522,6 +4538,8 @@ function perguntaExcluirMovimentacao(m) {
   if (m.origem.tipo === "combustivel") return base + "\n\nTambém será excluído o abastecimento ligado a ela (km " + formatarNumero(r.kmInicial) + " a " + formatarNumero(r.kmFinal) + "), que sai do histórico e do consumo do veículo.";
   if (m.origem.tipo === "servico") return base + "\n\nTambém será excluído o atendimento ligado a ela: " + r.nome + (nomeDoCliente(r.clienteId) ? " de " + nomeDoCliente(r.clienteId) + " (sai do histórico e dos selos do cliente)" : "") + ".";
   if (m.origem.tipo === "turno") { const f = fonteDoTurno(r.id); return base + "\n\nO turno continua registrado na Jornada, sem ganho lançado." + (f ? " O valor deixa de contar no saldo a receber de " + f.nome + "." : ""); }
+  if (m.origem.tipo === "produto") return base + "\n\nTambém será excluída a " + (r.tipo === "venda" ? "venda" : "compra") + " ligada a ela, e o estoque de " + r.nome + " muda.";
+  if (m.origem.tipo === "comissao") return base + "\n\nTambém será excluído o pagamento de comissão ligado a ela: o valor volta a ficar pendente para " + r.nome + ".";
   return base + "\n\nO cálculo de trajeto continua salvo na Garagem, fora das despesas.";
 }
 

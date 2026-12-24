@@ -466,7 +466,7 @@ function aplicarLinhas(t, linhas, E) {
     if (!novo || !t.validar(novo)) { resultadoSync.descartados.push({ tabela: t.nome, id: r.id, motivo: "registro da nuvem em formato inválido" }); return; }
     // ganho de um atendimento (origem "servico", MOVIX 2.0 etapa 4): o servidor ainda não tem a coluna (migration 009),
     // então a linha volta sem origem; o vínculo local é mantido para excluir atendimento e ganho juntos.
-    if (t.nome === "movimentacoes" && !novo.origem && local && local.origem && ["servico", "estimativa"].includes(local.origem.tipo)) novo.origem = { ...local.origem };
+    if (t.nome === "movimentacoes" && !novo.origem && local && local.origem && ["servico", "estimativa", "produto", "comissao"].includes(local.origem.tipo)) novo.origem = { ...local.origem };
     const h = hashLinha(t, novo);
     const ehVeiculo = t.nome === "veiculos" && local;
     const kmMaior = ehVeiculo ? maiorKmValido(novo.kmAtual, local.kmAtual) : null;
@@ -483,14 +483,14 @@ function aplicarLinhas(t, linhas, E) {
       refazer = true;
       return;
     }
-    if (!local || hashLocal !== h) { mapa.set(r.id, novo); mudou = true; if (!local) contar("recebidos", t.nome, 1); else if (novo.origem && novo.origem.tipo === "servico") ganhos.push([local, novo]); }
+    if (!local || hashLocal !== h) { mapa.set(r.id, novo); mudou = true; if (!local) contar("recebidos", t.nome, 1); else if (novo.origem && ["servico", "produto", "comissao"].includes(novo.origem.tipo)) ganhos.push([local, novo]); }
     marcas.push([r.id, h]);
   });
   if (mudou) {
     E.aplicando = { tabela: t.nome, marcas };
     gravarProgresso(E);
     aplicandoRemoto = true;
-    try { acertarAtendimentos(ganhos); if (!t.gravar([...mapa.values()], true)) throw erroSemEspaco(); } finally { aplicandoRemoto = false; }
+    try { acertarAtendimentos(ganhos.filter(([, d]) => d.origem.tipo === "servico")); acertarNegocio(ganhos); if (!t.gravar([...mapa.values()], true)) throw erroSemEspaco(); } finally { aplicandoRemoto = false; }
   }
   const env = E.enviando[t.nome] || {};
   marcas.forEach(([id, h]) => { if (h === null) delete snap[id]; else snap[id] = h; delete env[id]; });
@@ -515,6 +515,18 @@ function acertarAtendimentos(ganhos) {
     if (JSON.stringify(a) !== texto) mudou = true;
   });
   if (mudou && !salvarExtras("atendimentos", true)) throw erroSemEspaco();
+}
+
+// O mesmo para vendas e compras de produto e pagamentos de comissão (negocio.js): valor e data acompanham o lançamento
+function acertarNegocio(ganhos) {
+  [["produto", "movimentosProduto"], ["comissao", "pagamentosComissao"]].forEach(([tipo, nome]) => {
+    const l = ganhos.filter(([antes, depois]) => depois.origem.tipo === tipo && (depois.valor !== antes.valor || depois.data !== antes.data));
+    if (!l.length) return;
+    atualizarDeOutrasAbas(nome);
+    let mudou = false;
+    l.forEach(([, depois]) => { const x = extras[nome].find((i) => i.id === depois.origem.id); if (x) { x.valor = depois.valor; x.data = depois.data; mudou = true; } });
+    if (mudou && !salvarExtras(nome, true)) throw erroSemEspaco();
+  });
 }
 
 // Paginação por (updated_at, id): ordem total e determinística. Com mais de LIMITE_PAGINA registros no mesmo

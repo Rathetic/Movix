@@ -277,9 +277,14 @@
     // Celular com o teclado na tela: a barra inferior fixa subiria junto e cobriria o formulário (caixas e botões
     // logo abaixo do campo). Enquanto um campo de texto tem o foco, ela sai; volta quando o foco sai dos campos.
     const CAMPO_TEXTO = "textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=date]):not([type=time]):not([type=range]):not([type=file])";
+    const digitando = () => { const a = document.activeElement; return Boolean(a && a.matches && a.matches(CAMPO_TEXTO)); };
+    // Some na hora, mas só volta depois do toque terminar: se voltasse no meio dele (o botão tocado também recebe o foco),
+    // a barra cobriria o botão, o clique cairia nela e o toque se perderia.
+    let voltaDaBarra = 0;
     const atualizarTeclado = () => {
-      const a = document.activeElement;
-      raiz.classList.toggle("teclado-aberto", Boolean(a && a.matches && a.matches(CAMPO_TEXTO)));
+      clearTimeout(voltaDaBarra);
+      if (digitando()) raiz.classList.add("teclado-aberto");
+      else voltaDaBarra = setTimeout(() => { if (!digitando()) raiz.classList.remove("teclado-aberto"); }, 300);
     };
     document.addEventListener("focusin", atualizarTeclado);
     document.addEventListener("focusout", () => setTimeout(atualizarTeclado, 0));   // de um campo para outro: sem piscar

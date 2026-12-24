@@ -1,0 +1,507 @@
+/* =====================================================
+   Movix – funções do PRO: produtos e materiais, comissões, relatórios avançados e planilha (CSV)
+   Carregado depois do script.js, do editar.js e do copias.js.
+
+   REGRAS
+     • Só acrescenta: nenhum cálculo que já existia muda. Sem PRO e sem dados destas funções, nada aparece na tela.
+     • Quem deixa de ser PRO não perde nada: consulta, edita e exclui o que já tem. Só não cadastra mais (planos.js, RECURSOS).
+     • Estoque e comissão pendente são sempre CALCULADOS a partir dos registros, nunca guardados como saldo: excluir ou editar um
+       atendimento, uma venda ou um pagamento acerta tudo sozinho.
+     • Dinheiro no Financeiro: venda = ganho; compra (se a pessoa quiser) e comissão PAGA = despesa do trabalho. Material usado num
+       atendimento não vira despesa de novo: já foi lançado na compra.
+     • Os lançamentos do Financeiro podem ser sincronizados, os registros daqui não. Por isso o lançamento de comissão não leva o nome
+       da pessoa.
+     • Atendimento ganha dois campos opcionais: materiais [{ produtoId, nome, qtd, custo }] e comissao { profissionalId, nome, percentual }.
+   ===================================================== */
+
+/* ---------- 1. Contas ---------- */
+const arredQtd = (n) => Math.round(n * 1000) / 1000;
+const qtdTexto = (n) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const ehNumero = (n) => typeof n === "number" && isFinite(n);
+const somar = (lista, f) => arred(lista.reduce((s, x) => s + f(x), 0));
+const porNome = (a, b) => a.nome.localeCompare(b.nome, "pt-BR");
+const ativosDe = (nome) => extras[nome].filter((x) => x.ativo !== false).sort(porNome);
+const noPeriodo = (lista, ini, fim) => lista.filter((x) => x.data >= ini && x.data <= fim);
+
+// Os campos do atendimento podem vir de um arquivo importado: só vale o que tem o formato certo
+const materiaisDe = (a) => (Array.isArray(a.materiais) ? a.materiais : []).filter((m) => m && typeof m.produtoId === "string" && typeof m.nome === "string" && ehNumero(m.qtd) && m.qtd > 0 && ehNumero(m.custo) && m.custo >= 0);
+const comissaoDe = (a) => { const c = a.comissao; return c && typeof c.profissionalId === "string" && typeof c.nome === "string" && ehNumero(c.percentual) && c.percentual >= 0 && c.percentual <= 100 ? c : null; };
+const valorDaComissao = (a) => { const c = comissaoDe(a); return c ? arred(a.valor * c.percentual / 100) : 0; };
+const custoDosMateriais = (a) => somar(materiaisDe(a), (m) => m.qtd * m.custo);
+
+function calcularEstoques() {                      // Map(produtoId -> quantidade)
+  const e = new Map(), mais = (id, q) => e.set(id, arredQtd((e.get(id) || 0) + q));
+  extras.movimentosProduto.forEach((m) => mais(m.produtoId, m.tipo === "venda" ? -m.qtd : m.qtd));
+  extras.atendimentos.forEach((a) => materiaisDe(a).forEach((m) => mais(m.produtoId, -m.qtd)));
+  return e;
+}
+// Por profissional: gerado nos atendimentos, pago e pendente. Quem foi excluído do cadastro continua aparecendo se tiver histórico.
+function calcularComissoes(ini = "", fim = "9999-12-31") {
+  const por = new Map(extras.profissionais.map((p) => [p.id, { id: p.id, nome: p.nome, cadastro: p, qtd: 0, gerado: 0, pago: 0 }]));
+  const de = (id, nome) => { if (!por.has(id)) por.set(id, { id, nome, cadastro: null, qtd: 0, gerado: 0, pago: 0 }); return por.get(id); };
+  noPeriodo(extras.atendimentos, ini, fim).forEach((a) => { const c = comissaoDe(a); if (!c) return; const p = de(c.profissionalId, c.nome); p.qtd++; p.gerado = arred(p.gerado + valorDaComissao(a)); });
+  noPeriodo(extras.pagamentosComissao, ini, fim).forEach((x) => { const p = de(x.profissionalId, x.nome); p.pago = arred(p.pago + x.valor); });
+  return [...por.values()].map((p) => ({ ...p, pendente: arred(p.gerado - p.pago) })).sort(porNome);
+}
+
+/* ---------- 2. Atendimento: materiais usados e comissão ---------- */
+let materiaisEscolhidos = [];
+const podeUsarMateriais = () => recursoLiberado("produtos") && ativosDe("produtos").length > 0;
+const podeComissionar = () => recursoLiberado("comissoes") && ativosDe("profissionais").length > 0;
+
+function limparMateriaisDoAtendimento() { materiaisEscolhidos = []; mostrarMateriaisEscolhidos(); }
+function mostrarMateriaisEscolhidos() {
+  const ul = $("listaAtendMateriais");
+  if (!ul) return;
+  ul.innerHTML = "";
+  materiaisEscolhidos.forEach((m) => {
+    const li = el("li"), b = el("button", "btn-alternar", "Tirar");
+    b.type = "button";
+    b.setAttribute("aria-label", "Tirar " + m.nome);
+    b.addEventListener("click", () => { materiaisEscolhidos = materiaisEscolhidos.filter((x) => x !== m); mostrarMateriaisEscolhidos(); liberarAtendimento(); });
+    li.append(el("span", "", m.nome + " • " + qtdTexto(m.qtd)), b);
+    ul.append(li);
+  });
+}
+function aoAdicionarMaterial() {
+  const p = extras.produtos.find((x) => x.id === $("atendMaterial").value), texto = $("atendMaterialQtd").value.trim(), qtd = texto === "" ? 1 : arredQtd(Number(texto));
+  if (!p) return aviso("mensagemAtendimento", "Escolha o material.", true);
+  if (!(qtd > 0) || qtd > 1000000) return aviso("mensagemAtendimento", "Informe uma quantidade maior que zero.", true);
+  const ja = materiaisEscolhidos.find((m) => m.produtoId === p.id);
+  if (ja) ja.qtd = arredQtd(ja.qtd + qtd); else materiaisEscolhidos.push({ produtoId: p.id, nome: p.nome, qtd, custo: p.custo });
+  $("atendMaterialQtd").value = "";
+  aviso("mensagemAtendimento", "", false);
+  liberarAtendimento();
+  mostrarMateriaisEscolhidos();
+}
+// Chamada pelo registrarAtendimento (script.js): o que acrescentar ao atendimento. Guarda nome, custo e porcentagem DESTE momento.
+function dadosProDoAtendimento() {
+  const p = podeComissionar() ? extras.profissionais.find((x) => x.id === $("atendProfissional").value) : null;
+  const materiais = podeUsarMateriais() ? materiaisEscolhidos.map((m) => ({ ...m })) : [];
+  return { ...(materiais.length ? { materiais } : {}), ...(p ? { comissao: { profissionalId: p.id, nome: p.nome, percentual: p.percentual } } : {}) };
+}
+function textoProDoAtendimento(a) {
+  const m = materiaisDe(a), c = comissaoDe(a);
+  return [c ? c.nome + (valorDaComissao(a) > 0 ? " (comissão " + formatarMoeda(valorDaComissao(a)) + ")" : "") : "", m.length ? "usou " + m.map((x) => qtdTexto(x.qtd) + " " + x.nome).join(", ") : ""].filter(Boolean).join(" • ");
+}
+
+/* ---------- 3. Produtos e materiais ---------- */
+async function aoCadastrarProduto(ev) {
+  ev.preventDefault();
+  if (!recursoLiberado("produtos")) return aviso("mensagemProduto", "Cadastrar produtos é do PRO.", true);
+  const nome = $("prodNome").value.trim().slice(0, 60), custo = valorCampo("prodCusto"), preco = valorCampo("prodPreco"), inicial = valorCampo("prodInicial"), minimo = valorCampo("prodMinimo");
+  if (!nome) return aviso("mensagemProduto", "Dê um nome ao produto.", true);
+  if (![custo, preco, inicial, minimo].every(valorValido)) return aviso("mensagemProduto", "Informe valores válidos (zero ou maiores).", true);
+  if (extras.produtos.some((p) => p.ativo !== false && mesmoNome(p.nome, nome))) return aviso("mensagemProduto", "Esse produto já está na lista.", true);
+  const p = { id: gerarId(), nome, custo: arred(custo), preco: arred(preco), ativo: true, ...(arredQtd(minimo) > 0 ? { minimo: arredQtd(minimo) } : {}) };
+  const erro = await gravarOuDesfazer(() => {
+    extras.produtos.push(p); salvarExtras("produtos");
+    if (arredQtd(inicial) > 0) { extras.movimentosProduto.push({ id: gerarId(), produtoId: p.id, nome, tipo: "ajuste", qtd: arredQtd(inicial), valor: 0, data: dataParaTexto(new Date()), observacao: "Estoque inicial" }); salvarExtras("movimentosProduto"); }
+  });
+  if (erro) return aviso("mensagemProduto", erro, true);
+  ["prodNome", "prodCusto", "prodPreco", "prodInicial", "prodMinimo"].forEach((id) => { $(id).value = ""; });
+  atualizarTela();
+  aviso("mensagemProduto", "Produto cadastrado!", false);
+}
+async function alternarAtivo(lista, id) {
+  const x = extras[lista].find((i) => i.id === id);
+  if (!x) return;
+  const erro = await gravarOuDesfazer(() => { x.ativo = x.ativo === false; salvarExtras(lista); });
+  if (erro) return toast(erro, true);
+  atualizarTela();
+}
+
+function ajustarFormMovProduto(sugerir) {
+  const tipo = $("movProdTipo").value, p = extras.produtos.find((x) => x.id === $("movProdProduto").value);
+  $("blocoMovProdValor").hidden = tipo === "ajuste";
+  $("blocoMovProdLancar").hidden = tipo !== "entrada";
+  $("rotuloMovProdQtd").textContent = tipo === "ajuste" ? "Quantidade que você tem agora" : "Quantidade";
+  if (!sugerir || !p || tipo === "ajuste") return;
+  const t = $("movProdQtd").value.trim(), qtd = t === "" ? 1 : Number(t), unidade = tipo === "venda" ? p.preco : p.custo;
+  $("movProdValor").value = qtd > 0 && unidade > 0 ? arred(qtd * unidade) : "";
+}
+// Um toque = um registro: enquanto grava, o botão fica desligado e uma segunda chamada não passa
+let negocioGravando = false;
+const umaVez = (idBotao, f) => async (ev) => {
+  ev.preventDefault();
+  if (negocioGravando) return;
+  negocioGravando = true; $(idBotao).disabled = true;
+  try { await f(); } finally { negocioGravando = false; $(idBotao).disabled = false; }
+};
+async function registrarMovProduto() {
+  const id = "mensagemMovProduto";
+  if (!recursoLiberado("produtos")) return aviso(id, "Movimentar produtos é do PRO.", true);
+  const tipo = $("movProdTipo").value, p = extras.produtos.find((x) => x.id === $("movProdProduto").value), data = $("movProdData").value, t = $("movProdQtd").value.trim();
+  const digitada = t === "" ? (tipo === "ajuste" ? NaN : 1) : arredQtd(Number(t)), valor = tipo === "ajuste" ? 0 : valorCampo("movProdValor");
+  if (!p) return aviso(id, "Escolha o produto.", true);
+  if (!valorValido(digitada) || (tipo !== "ajuste" && !(digitada > 0))) return aviso(id, tipo === "ajuste" ? "Informe quantas unidades você tem agora." : "Informe uma quantidade maior que zero.", true);
+  if (!valorValido(valor)) return aviso(id, "Informe um valor válido (zero ou maior).", true);
+  if (!RE_DATA.test(data)) return aviso(id, "Informe a data.", true);
+  const estoque = calcularEstoques().get(p.id) || 0, qtd = tipo === "ajuste" ? arredQtd(digitada - estoque) : digitada;
+  if (tipo === "ajuste" && qtd === 0) return aviso(id, "O estoque já está com essa quantidade.", false);
+  if (tipo === "venda" && qtd > estoque && !confirm("O estoque de " + p.nome + " tem " + qtdTexto(estoque) + ". Registrar a venda de " + qtdTexto(qtd) + " mesmo assim?")) return;
+  const lancar = tipo === "venda" || (tipo === "entrada" && $("movProdLancar").checked);
+  const m = { id: gerarId(), produtoId: p.id, nome: p.nome, tipo, qtd, valor: arred(valor), data, ...(tipo === "venda" ? { custo: p.custo } : {}) };
+  const erro = await gravarOuDesfazer(() => {
+    extras.movimentosProduto.push(m); salvarExtras("movimentosProduto");
+    if (tipo === "entrada" && m.valor > 0) { p.custo = arred(m.valor / qtd); salvarExtras("produtos"); }
+    if (lancar) registrarMovimentacaoDeOrigem({ tipo: "produto", id: m.id }, lancamentoDoProduto(m));
+  });
+  if (erro) return aviso(id, erro, true);
+  $("movProdQtd").value = ""; $("movProdValor").value = "";
+  atualizarTela();
+  ajustarFormMovProduto(true);
+  aviso(id, tipo === "ajuste" ? "Estoque corrigido." : (tipo === "venda" ? "Venda registrada!" : "Compra registrada!") + (lancar && m.valor > 0 ? " " + formatarMoeda(m.valor) + " no Financeiro como " + (tipo === "venda" ? "ganho." : "despesa.") : " Nada foi lançado no Financeiro."), false);
+}
+const lancamentoDoProduto = (m) => ({ descricao: (m.tipo === "venda" ? "Venda: " : "Compra: ") + qtdTexto(m.qtd) + " " + m.nome, tipo: m.tipo === "venda" ? "ganho" : "despesa", categoria: m.tipo === "venda" ? "Venda de produto" : "Outros", valor: m.valor, data: m.data });
+
+function preencherSelect(id, itens, vazio) {
+  const sel = $(id), escolhido = sel.value;
+  sel.innerHTML = "";
+  if (vazio) { const o = el("option", "", vazio); o.value = ""; sel.append(o); }
+  itens.forEach((x) => { const o = el("option", "", x.nome); o.value = x.id; sel.append(o); });
+  if (itens.some((x) => x.id === escolhido)) sel.value = escolhido;
+}
+function botaoAlternar(li, lista, x) {
+  const b = el("button", "btn-alternar", x.ativo === false ? "Ativar" : "Desativar");
+  b.type = "button";
+  b.addEventListener("click", () => alternarAtivo(lista, x.id));
+  li.insertBefore(b, li.querySelector(".btn-excluir"));
+  return li;
+}
+function renderizarProdutos() {
+  const pro = recursoLiberado("produtos"), estoques = calcularEstoques(), ativos = ativosDe("produtos");
+  $("cardProdutos").hidden = !(pro || extras.produtos.length || extras.movimentosProduto.length);
+  $("formulariosProdutos").hidden = !pro; $("somenteLeituraProdutos").hidden = pro;
+  $("blocoMovProduto").hidden = !ativos.length;
+  $("blocoAtendMateriais").hidden = !podeUsarMateriais();
+  preencherSelect("movProdProduto", ativos); preencherSelect("atendMaterial", ativos, "Nenhum");
+  if (!$("movProdData").value) $("movProdData").value = dataParaTexto(new Date());
+  ajustarFormMovProduto(false);
+
+  const box = $("resumoProdutos"), hoje = dataParaTexto(new Date()), vendas = noPeriodo(extras.movimentosProduto, hoje.slice(0, 8) + "01", hoje).filter((m) => m.tipo === "venda");
+  const baixos = ativos.filter((p) => (estoques.get(p.id) || 0) <= (p.minimo || 0) && (p.minimo > 0 || (estoques.get(p.id) || 0) < 0));
+  box.innerHTML = "";
+  box.append(linhaInfo("Vendido no mês", formatarMoeda(somar(vendas, (m) => m.valor)), "g"), linhaInfo("Estoque a preço de custo", formatarMoeda(somar(extras.produtos, (p) => Math.max(0, estoques.get(p.id) || 0) * p.custo))));
+  if (baixos.length) box.append(el("p", "dica", "Estoque baixo: " + baixos.map((p) => p.nome).join(", ") + "."));
+
+  const ul = $("listaProdutos");
+  ul.innerHTML = "";
+  if (!extras.produtos.length) listaVazia(ul, "Nenhum produto cadastrado ainda.");
+  [...extras.produtos].sort(porNome).forEach((p) => {
+    const q = estoques.get(p.id) || 0, inativo = p.ativo === false;
+    ul.append(botaoAlternar(criarItem("pro-item com-acoes" + (inativo ? " serv-inativo" : baixos.includes(p) ? " pro-baixo" : ""), p.nome,
+      [inativo ? "desativado" : "", p.preco > 0 ? "vende a " + formatarMoeda(p.preco) : "só para uso", "custo " + formatarMoeda(p.custo), q < 0 ? "estoque negativo: confira" : ""].filter(Boolean).join(" • "), qtdTexto(q) + " em estoque",
+      () => removerExtra("produtos", p.id), "Excluir este produto? As vendas, as compras e os atendimentos já registrados continuam.", () => editarRegistro("produtos", p.id)), "produtos", p));
+  });
+
+  const movs = $("listaMovProdutos");
+  movs.innerHTML = "";
+  if (!extras.movimentosProduto.length) listaVazia(movs, "Nada registrado ainda.");
+  maisRecentes(extras.movimentosProduto).slice(0, 50).forEach((m) => {
+    const lancado = movimentacaoDaOrigem("produto", m.id);
+    movs.append(criarItem("pro-item com-acoes", { venda: "Venda", entrada: "Compra", ajuste: "Ajuste" }[m.tipo] + " • " + m.nome, [formatarData(m.data), (m.tipo !== "venda" && m.qtd > 0 ? "+" : m.tipo === "venda" ? "-" : "") + qtdTexto(m.qtd), m.observacao || ""].filter(Boolean).join(" • "),
+      m.tipo === "ajuste" ? "" : formatarMoeda(m.valor), () => removerExtra("movimentosProduto", m.id), "Excluir este registro? O estoque muda" + (lancado ? " e o lançamento de " + formatarMoeda(lancado.valor) + " no Financeiro também será excluído." : "."),
+      m.tipo === "ajuste" ? undefined : () => editarRegistro("movimentosProduto", m.id)));
+  });
+}
+
+/* ---------- 4. Comissões ---------- */
+async function aoCadastrarProfissional(ev) {
+  ev.preventDefault();
+  const id = "mensagemProfissional", nome = $("profNome").value.trim().slice(0, 60), t = $("profPercentual").value.trim(), percentual = t === "" ? NaN : arred(Number(t));
+  if (!recursoLiberado("comissoes")) return aviso(id, "Cadastrar profissionais é do PRO.", true);
+  if (!nome) return aviso(id, "Informe o nome do profissional.", true);
+  if (!(percentual >= 0 && percentual <= 100)) return aviso(id, "Informe a comissão, de 0 a 100%.", true);
+  if (extras.profissionais.some((p) => p.ativo !== false && mesmoNome(p.nome, nome))) return aviso(id, "Esse profissional já está na lista.", true);
+  const erro = await gravarOuDesfazer(() => { extras.profissionais.push({ id: gerarId(), nome, percentual, ativo: true }); salvarExtras("profissionais"); });
+  if (erro) return aviso(id, erro, true);
+  $("profNome").value = ""; $("profPercentual").value = "";
+  atualizarTela();
+  aviso(id, "Profissional cadastrado! Escolha quem atendeu ao registrar o atendimento.", false);
+}
+let valorSugeridoComissao = "";   // o que o app sugeriu: só isso (ou o campo vazio) é atualizado sozinho, nunca o que a pessoa digitou
+function sugerirPagamentoComissao() {
+  const c = calcularComissoes().find((x) => x.id === $("pagComProfissional").value);
+  $("pagComValor").value = c && c.pendente > 0 ? c.pendente : "";
+  valorSugeridoComissao = $("pagComValor").value;
+}
+async function registrarPagComissao() {
+  const id = "mensagemPagComissao";
+  if (!recursoLiberado("comissoes")) return aviso(id, "Pagar comissões é do PRO.", true);
+  const c = calcularComissoes().find((x) => x.id === $("pagComProfissional").value), valor = arred(valorCampo("pagComValor")), data = $("pagComData").value;
+  if (!c) return aviso(id, "Escolha o profissional.", true);
+  if (!valorValido(valor) || !(valor > 0)) return aviso(id, "Informe um valor maior que zero.", true);
+  if (!RE_DATA.test(data)) return aviso(id, "Informe a data.", true);
+  if (valor > c.pendente && !confirm("A comissão pendente de " + c.nome + " é " + formatarMoeda(Math.max(0, c.pendente)) + ". Registrar " + formatarMoeda(valor) + " mesmo assim? A diferença fica como adiantamento.")) return;
+  const pg = { id: gerarId(), profissionalId: c.id, nome: c.nome, valor, data };
+  const erro = await gravarOuDesfazer(() => {
+    extras.pagamentosComissao.push(pg); salvarExtras("pagamentosComissao");
+    registrarMovimentacaoDeOrigem({ tipo: "comissao", id: pg.id }, { descricao: "Pagamento de comissão", tipo: "despesa", categoria: "Outros", valor, data });
+  });
+  if (erro) return aviso(id, erro, true);
+  atualizarTela();
+  sugerirPagamentoComissao();
+  aviso(id, "Pagamento registrado! " + formatarMoeda(valor) + " no Financeiro como despesa.", false);
+}
+const situacaoDaComissao = (p) => (p.pendente > 0 ? "a pagar" : p.pendente < 0 ? "adiantado" : "em dia");
+function excluirProfissional(c) {
+  if (c.pendente > 0) return toast("Ainda há " + formatarMoeda(c.pendente) + " de comissão a pagar para " + c.nome + ". Registre o pagamento ou desative o profissional.", true);
+  return removerExtra("profissionais", c.id);
+}
+function renderizarComissoes() {
+  const pro = recursoLiberado("comissoes"), ativos = ativosDe("profissionais"), todos = calcularComissoes();
+  $("cardComissoes").hidden = !(pro || todos.length);
+  $("formulariosComissoes").hidden = !pro; $("somenteLeituraComissoes").hidden = pro;
+  $("blocoAtendComissao").hidden = !podeComissionar();
+  preencherSelect("atendProfissional", ativos, "Sem comissão");
+  const pagaveis = todos.filter((c) => (c.cadastro && c.cadastro.ativo !== false) || c.pendente > 0), antes = $("pagComProfissional").value;
+  $("blocoPagComissao").hidden = !pagaveis.length;
+  preencherSelect("pagComProfissional", pagaveis);
+  const campoPago = $("pagComValor"), intocado = campoPago.value === valorSugeridoComissao && document.activeElement !== campoPago;
+  if ($("pagComProfissional").value !== antes || intocado) sugerirPagamentoComissao();
+  if (!$("pagComData").value) $("pagComData").value = dataParaTexto(new Date());
+
+  const ul = $("listaProfissionais");
+  ul.innerHTML = "";
+  if (!todos.length) listaVazia(ul, "Cadastre quem trabalha com você para calcular a comissão de cada atendimento.");
+  todos.forEach((c) => {
+    const p = c.cadastro, detalhe = [p ? formatarNumero(p.percentual) + "%" : "fora do cadastro", p && p.ativo === false ? "desativado" : "", c.qtd + (c.qtd === 1 ? " atendimento" : " atendimentos"), "gerado " + formatarMoeda(c.gerado), "pago " + formatarMoeda(c.pago)].filter(Boolean).join(" • ");
+    const li = criarItem("pro-item com-acoes" + (p && p.ativo === false ? " serv-inativo" : ""), c.nome, detalhe, c.pendente === 0 ? situacaoDaComissao(c) : formatarMoeda(Math.abs(c.pendente)) + " " + situacaoDaComissao(c),
+      p ? () => excluirProfissional(c) : undefined, "Excluir este profissional? Os atendimentos e os pagamentos já registrados continuam.", p ? () => editarRegistro("profissionais", c.id) : undefined);
+    ul.append(p ? botaoAlternar(li, "profissionais", p) : li);
+  });
+  const pags = $("listaPagComissoes");
+  pags.innerHTML = "";
+  if (!extras.pagamentosComissao.length) listaVazia(pags, "Nenhum pagamento registrado ainda.");
+  maisRecentes(extras.pagamentosComissao).slice(0, 50).forEach((x) => pags.append(criarItem("pro-item com-acoes", x.nome, formatarData(x.data), formatarMoeda(x.valor), () => removerExtra("pagamentosComissao", x.id),
+    "Excluir este pagamento? O valor volta a ficar pendente e a despesa no Financeiro também será excluída.", () => editarRegistro("pagamentosComissao", x.id))));
+}
+
+/* ---------- 5. Edição (mesmo diálogo do editar.js) ---------- */
+Object.assign(EDITORES, {
+  produtos: {
+    titulo: "Editar produto",
+    campos: (p) => [entradaTexto("nome", "Nome", p.nome), entradaNumero("custo", "Custo por unidade (R$)", p.custo), entradaNumero("preco", "Preço de venda (R$)", p.preco), entradaNumero("minimo", "Avisar quando chegar a (opcional)", p.minimo, "0.001")],
+    conferir: (v, p) => (!v.nome ? "Dê um nome ao produto." : !valorOk(v.custo) || !valorOk(v.preco) ? "Informe custo e preço (podem ser 0)." : v.minimo < 0 ? "O aviso de estoque não pode ser negativo."
+      : extras.produtos.some((x) => x.id !== p.id && x.ativo !== false && mesmoNome(x.nome, v.nome)) ? "Já existe um produto com esse nome." : ""),
+    gravar(p, v) { Object.assign(p, { nome: v.nome, custo: arred(v.custo), preco: arred(v.preco) }); if (arredQtd(v.minimo) > 0) p.minimo = arredQtd(v.minimo); else delete p.minimo; salvarExtras("produtos"); }
+  },
+  movimentosProduto: {
+    titulo: "Editar venda ou compra",
+    campos: (m) => [entradaNumero("qtd", "Quantidade", m.qtd, "0.001"), entradaNumero("valor", "Valor total (R$)", m.valor), entradaData("data", "Data", m.data)],
+    conferir: (v) => (!(arredQtd(v.qtd) > 0) ? "Informe uma quantidade maior que zero." : !valorOk(v.valor) ? "Informe o valor (pode ser 0)." : ""),
+    gravar(m, v) {
+      const antes = m.valor;
+      Object.assign(m, { qtd: arredQtd(v.qtd), valor: arred(v.valor), data: v.data });
+      salvarExtras("movimentosProduto");
+      if (m.tipo === "venda" && antes === 0 && m.valor > 0) registrarMovimentacaoDeOrigem({ tipo: "produto", id: m.id }, lancamentoDoProduto(m));
+      else { const { descricao, valor, data } = lancamentoDoProduto(m); acompanharNoFinanceiro("produto", m.id, { descricao: descricao.slice(0, 60), valor, data }); }
+    }
+  },
+  profissionais: {
+    titulo: "Editar profissional",
+    campos: (p) => [entradaTexto("nome", "Nome", p.nome), entradaNumero("percentual", "Comissão (%), para os próximos atendimentos", p.percentual)],
+    conferir: (v, p) => (!v.nome ? "Informe o nome." : !(v.percentual >= 0 && v.percentual <= 100) ? "Informe a comissão, de 0 a 100%."
+      : extras.profissionais.some((x) => x.id !== p.id && x.ativo !== false && mesmoNome(x.nome, v.nome)) ? "Já existe um profissional com esse nome." : ""),
+    gravar(p, v) { Object.assign(p, { nome: v.nome, percentual: arred(v.percentual) }); salvarExtras("profissionais"); }
+  },
+  pagamentosComissao: {
+    titulo: "Editar pagamento de comissão",
+    campos: (x) => [entradaNumero("valor", "Valor pago (R$)", x.valor), entradaData("data", "Data", x.data)],
+    conferir: (v) => (!(v.valor > 0) ? "Informe um valor maior que zero." : ""),
+    gravar(x, v) { Object.assign(x, { valor: arred(v.valor), data: v.data }); salvarExtras("pagamentosComissao"); acompanharNoFinanceiro("comissao", x.id, { valor: x.valor, data: x.data }); }
+  }
+});
+
+/* ---------- 6. Relatórios avançados ---------- */
+const PERIODOS_PRO = Object.freeze([["mes", "Este mês"], ["passado", "Mês passado"], ["3", "Últimos 3 meses"], ["6", "Últimos 6 meses"], ["12", "Últimos 12 meses"], ["ano", "Este ano"]]);
+const diaLimitado = (ano, mes, dia) => dataParaTexto(new Date(ano, mes, Math.min(dia, new Date(ano, mes + 1, 0).getDate())));   // 31 de um mês curto = último dia dele
+/* Devolve { ini, fim, antesIni, antesFim }. O período anterior tem o mesmo tamanho: meses comparam com o mesmo trecho dos meses anteriores
+   (dia 1 a 24 com dia 1 a 24); o ano, com o mesmo trecho do ano anterior; datas escolhidas, com os dias imediatamente antes. */
+function intervaloPro(chave, hoje = new Date(), de = "", ate = "") {
+  const a = hoje.getFullYear(), m = hoje.getMonth(), d = hoje.getDate(), texto = dataParaTexto;
+  if (chave === "datas") {
+    if (!RE_DATA.test(de) || !RE_DATA.test(ate) || de > ate) return null;
+    const [x, y] = [de, ate].map((t) => { const [p, q, r] = t.split("-").map(Number); return Date.UTC(p, q - 1, r); }), dias = Math.round((y - x) / 86400000) + 1;
+    return { ini: de, fim: ate, antesIni: deslocar(de, -dias), antesFim: deslocar(de, -1) };
+  }
+  if (chave === "passado") return { ini: texto(new Date(a, m - 1, 1)), fim: texto(new Date(a, m, 0)), antesIni: texto(new Date(a, m - 2, 1)), antesFim: texto(new Date(a, m - 1, 0)) };
+  if (chave === "ano") return { ini: a + "-01-01", fim: texto(hoje), antesIni: (a - 1) + "-01-01", antesFim: diaLimitado(a - 1, m, d) };
+  const n = Number(chave) || 1;
+  return { ini: texto(new Date(a, m - n + 1, 1)), fim: texto(hoje), antesIni: texto(new Date(a, m - 2 * n + 1, 1)), antesFim: diaLimitado(a, m - n, d) };
+}
+function agrupar(lista, chave, zero, acumular) {
+  const por = new Map();
+  lista.forEach((x) => { const k = chave(x); if (!por.has(k)) por.set(k, { nome: k, ...zero }); acumular(por.get(k), x); });
+  return [...por.values()];
+}
+const porCategoria = (lista) => agrupar(lista, (m) => m.categoria, { qtd: 0, total: 0 }, (g, m) => { g.qtd++; g.total = arred(g.total + m.valor); }).sort((a, b) => b.total - a.total || porNome(a, b));
+function montarRelatorio(i) {
+  const movs = noPeriodo(movimentacoes, i.ini, i.fim), at = noPeriodo(extras.atendimentos, i.ini, i.fim), t = calcularTotais(i.ini, i.fim), vendas = noPeriodo(extras.movimentosProduto, i.ini, i.fim).filter((m) => m.tipo === "venda");
+  const meses = [];
+  for (let [a, m] = i.ini.split("-").map(Number), k = i.ini.slice(0, 7); k <= i.fim.slice(0, 7) && meses.length < 120; m++) {
+    if (m > 12) { m = 1; a++; }
+    k = a + "-" + String(m).padStart(2, "0");
+    if (k > i.fim.slice(0, 7)) break;
+    const x = calcularTotais(k + "-01" < i.ini ? i.ini : k + "-01", k + "-31" > i.fim ? i.fim : k + "-31");
+    meses.push({ nome: String(m).padStart(2, "0") + "/" + a, ...x });
+  }
+  const materiaisUsados = at.flatMap(materiaisDe);
+  return {
+    ...i, totais: t, antes: calcularTotais(i.antesIni, i.antesFim), margem: t.ganhos > 0 ? Math.round(t.lucro / t.ganhos * 100) : null, meses,
+    ganhos: porCategoria(movs.filter((m) => m.tipo === "ganho")), despesas: porCategoria(movs.filter((m) => naturezaDaMovimentacao(m) === "profissional")), pessoais: porCategoria(movs.filter(ehDespesaPessoal)),
+    servicos: agrupar(at, (a) => a.nome, { qtd: 0, total: 0, materiais: 0, comissoes: 0 }, (g, a) => { g.qtd++; g.total = arred(g.total + a.valor); g.materiais = arred(g.materiais + custoDosMateriais(a)); g.comissoes = arred(g.comissoes + valorDaComissao(a)); }).sort((a, b) => b.total - a.total || porNome(a, b)),
+    clientes: agrupar(at.filter((a) => nomeDoCliente(a.clienteId)), (a) => a.clienteId, { qtd: 0, total: 0 }, (g, a) => { g.qtd++; g.total = arred(g.total + a.valor); }).map((g) => ({ ...g, nome: nomeDoCliente(g.nome) })).sort((a, b) => b.total - a.total || porNome(a, b)).slice(0, 10),
+    produtos: agrupar(vendas, (m) => m.nome, { qtd: 0, total: 0, custo: 0 }, (g, m) => { g.qtd = arredQtd(g.qtd + m.qtd); g.total = arred(g.total + m.valor); g.custo = arred(g.custo + m.qtd * (ehNumero(m.custo) ? m.custo : 0)); }).sort((a, b) => b.total - a.total || porNome(a, b)),
+    materiais: agrupar(materiaisUsados, (m) => m.nome, { qtd: 0, total: 0 }, (g, m) => { g.qtd = arredQtd(g.qtd + m.qtd); g.total = arred(g.total + m.qtd * m.custo); }).sort((a, b) => b.total - a.total || porNome(a, b)),
+    comissoes: calcularComissoes(i.ini, i.fim).filter((c) => c.qtd || c.pago)
+  };
+}
+const variacao = (agora, antes) => (antes > 0 ? (agora >= antes ? "+" : "") + Math.round((agora - antes) / antes * 100) + "%" : "—");
+const porcento = (parte, todo) => (todo > 0 ? Math.round(parte / todo * 100) + "%" : "—");
+/* Tabelas do relatório: [título, cabeçalho, linhas]. Células: texto, número de quantidade ou { r: reais }. A tela e a planilha saem daqui. */
+function tabelasDoRelatorio(r) {
+  const R = (v) => ({ r: v }), t = r.totais, a = r.antes, linhas = [];
+  const linha = (nome, k) => linhas.push([nome, R(t[k]), R(a[k]), variacao(t[k], a[k])]);
+  linha("Ganhos", "ganhos"); linha("Despesas do trabalho", "despesas"); linha("Lucro produzido", "lucro");
+  if (t.pessoais > 0 || a.pessoais > 0) { linha("Despesas pessoais", "pessoais"); linha("Sobra", "saldo"); }
+  const cat = (lista) => { const total = somar(lista, (g) => g.total); return lista.map((g) => [g.nome, g.qtd, R(g.total), porcento(g.total, total)]); };
+  return [
+    ["Resumo", ["", "Período", "Anterior", "Variação"], linhas],
+    ["Mês a mês", ["Mês", "Ganhos", "Despesas", "Lucro"], r.meses.length > 1 ? r.meses.map((m) => [m.nome, R(m.ganhos), R(m.despesas), R(m.lucro)]) : []],
+    ["Ganhos por categoria", ["Categoria", "Qtd.", "Total", "Parte"], cat(r.ganhos)],
+    ["Despesas do trabalho por categoria", ["Categoria", "Qtd.", "Total", "Parte"], cat(r.despesas)],
+    ["Despesas pessoais por categoria", ["Categoria", "Qtd.", "Total", "Parte"], cat(r.pessoais)],
+    ["Serviços", ["Serviço", "Qtd.", "Faturado", "Material", "Comissão"], r.servicos.map((s) => [s.nome, s.qtd, R(s.total), R(s.materiais), R(s.comissoes)])],
+    ["Clientes que mais gastaram", ["Cliente", "Visitas", "Total"], r.clientes.map((c) => [c.nome, c.qtd, R(c.total)])],
+    ["Produtos vendidos", ["Produto", "Qtd.", "Vendido", "Custo"], r.produtos.map((p) => [p.nome, p.qtd, R(p.total), R(p.custo)])],
+    ["Materiais usados", ["Material", "Qtd.", "Custo"], r.materiais.map((m) => [m.nome, m.qtd, R(m.total)])],
+    ["Comissões", ["Profissional", "Atend.", "Gerado", "Pago"], r.comissoes.map((c) => [c.nome, c.qtd, R(c.gerado), R(c.pago)])]
+  ].filter(([, , l]) => l.length);
+}
+const textoDaCelula = (c) => (c && typeof c === "object" ? c.r.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : typeof c === "number" ? qtdTexto(c) : c);
+const intervaloDoRelatorio = () => intervaloPro($("relPeriodo").value, new Date(), $("relInicio").value, $("relFim").value);
+function renderizarRelatorios() {
+  const pro = recursoLiberado("relatorios"), box = $("relatorioAvancado");
+  $("cardRelatorios").hidden = !pro;
+  box.innerHTML = "";
+  if (!pro) return;
+  $("relDatas").hidden = $("relPeriodo").value !== "datas";
+  $("btnRelatorioPlanilha").hidden = !recursoLiberado("planilha");
+  const i = intervaloDoRelatorio();
+  $("btnRelatorioPlanilha").disabled = !i;
+  aviso("mensagemRelatorio", i ? "" : "Escolha as duas datas, com a primeira antes da segunda.", false);
+  if (!i) return;
+  const r = montarRelatorio(i);
+  box.append(el("p", "dica", "De " + formatarData(i.ini) + " a " + formatarData(i.fim) + ", comparado com " + formatarData(i.antesIni) + " a " + formatarData(i.antesFim) + "." + (r.margem === null ? "" : " Margem de lucro: " + r.margem + "%.") + " Valores em reais."));
+  tabelasDoRelatorio(r).forEach(([titulo, cabecalho, linhas]) => {
+    const bloco = el("div", "pro-rel"), tab = el("table"), cab = el("thead"), corpo = el("tbody"), tr = el("tr");
+    cabecalho.forEach((c) => { const th = el("th", "", c); th.scope = "col"; tr.append(th); });
+    linhas.forEach((l) => { const x = el("tr"); l.forEach((c) => x.append(el("td", "", textoDaCelula(c)))); corpo.append(x); });
+    cab.append(tr); tab.append(cab, corpo); bloco.append(el("h4", "", titulo), tab); box.append(bloco);
+  });
+  if (r.materiais.length || r.comissoes.length) box.append(el("p", "dica", "Materiais e comissões aqui são o que os atendimentos consumiram e geraram. O lucro conta as compras e os pagamentos lançados no Financeiro, na data de cada um."));
+}
+
+/* ---------- 7. Planilha (CSV) ---------- */
+// Ponto e vírgula, vírgula decimal e marca UTF-8: é o que o Excel em português abre direto. Texto que começa como fórmula recebe um
+// apóstrofo na frente, para a planilha nunca executar o que alguém digitou num nome ou numa descrição.
+function celulaCsv(c) {
+  const v = c && typeof c === "object" ? c.r : c;
+  if (typeof v === "number") return isFinite(v) ? String(v).replace(".", ",") : "";
+  let t = v === null || v === undefined ? "" : String(v);
+  if (/^[=+\-@\t\r]/.test(t) && !/^[+-]?\d+%$/.test(t)) t = "'" + t;
+  return /[;"\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
+const paraCsv = (linhas) => "\uFEFF" + linhas.map((l) => l.map(celulaCsv).join(";")).join("\r\n") + "\r\n";
+const simNao = (v) => (v ? "Sim" : "Não");
+/* chave: [nome, tem período, cabeçalho, linhas(registros do período)] */
+const PLANILHAS = Object.freeze({
+  movimentacoes: ["Movimentações do Financeiro", true, ["Data", "Tipo", "Grupo", "Categoria", "Descrição", "Valor"], (l) => l.map((m) => [formatarData(m.data), m.tipo === "ganho" ? "Ganho" : "Despesa", { receita: "Receita", profissional: "Trabalho", pessoal: "Pessoal" }[naturezaDaMovimentacao(m)], m.categoria, m.descricao, m.valor])],
+  atendimentos: ["Atendimentos", true, ["Data", "Serviço", "Cliente", "Preço de tabela", "Desconto", "Valor cobrado", "Recebido", "Brinde", "Profissional", "Comissão (%)", "Comissão", "Materiais", "Custo dos materiais", "Observação"],
+    (l) => l.map((a) => { const c = comissaoDe(a); return [formatarData(a.data), a.nome, nomeDoCliente(a.clienteId), a.precoTabela, a.desconto, a.valor, simNao(a.recebido !== false), simNao(a.brinde), c ? c.nome : "", c ? c.percentual : "", c ? valorDaComissao(a) : "", materiaisDe(a).map((m) => qtdTexto(m.qtd) + " " + m.nome).join(", "), custoDosMateriais(a), a.observacao]; })],
+  turnos: ["Turnos", true, ["Data", "Início", "Término", "Minutos", "Ganhos", "Entregas ou corridas", "Km"], (l) => l.map((t) => [formatarData(t.data), t.inicio, t.fim, t.minutos, t.ganhos, t.entregas, t.km])],
+  combustivel: ["Abastecimentos", true, ["Data", "Veículo", "Km inicial", "Km final", "Km por litro", "Preço por litro", "Valor"], (l) => l.map((c) => [formatarData(c.data), nomeDoVeiculo(c.veiculoId), c.kmInicial, c.kmFinal, c.consumo, c.preco, c.custo])],
+  manutencoes: ["Manutenções", true, ["Data", "Veículo", "Descrição", "Km", "Valor"], (l) => l.map((m) => [formatarData(m.data), nomeDoVeiculo(m.veiculoId), m.descricao, m.km, m.valor])],
+  clientes: ["Clientes", false, ["Nome", "Telefone", "Observação", "Atendimentos", "Total gasto", "Última visita"], () => { const e = estatisticasDosClientes(); return clientesOrdenados().map((c) => { const x = e.get(c.id); return [c.nome, c.telefone, c.observacao, x.qtd, x.total, x.ultima ? formatarData(x.ultima) : ""]; }); }],
+  produtos: ["Produtos e estoque", false, ["Produto", "Estoque", "Custo", "Preço de venda", "Avisar em", "Ativo"], () => { const e = calcularEstoques(); return [...extras.produtos].sort(porNome).map((p) => [p.nome, e.get(p.id) || 0, p.custo, p.preco, p.minimo, simNao(p.ativo !== false)]); }],
+  movimentosProduto: ["Vendas, compras e ajustes de estoque", true, ["Data", "Tipo", "Produto", "Quantidade", "Valor", "Observação"], (l) => l.map((m) => [formatarData(m.data), { venda: "Venda", entrada: "Compra", ajuste: "Ajuste" }[m.tipo], m.nome, m.tipo === "venda" ? -m.qtd : m.qtd, m.valor, m.observacao])],
+  pagamentosComissao: ["Pagamentos de comissão", true, ["Data", "Profissional", "Valor"], (l) => l.map((x) => [formatarData(x.data), x.nome, x.valor])]
+});
+function montarPlanilha(chave, periodo, hoje = new Date()) {
+  const [, temPeriodo, cabecalho, linhas] = PLANILHAS[chave], i = periodo === "tudo" ? { ini: "", fim: "9999-12-31" } : intervaloPro(periodo, hoje), dados = linhas(temPeriodo ? maisRecentes(noPeriodo(listaDaMemoria(chave), i.ini, i.fim)) : []);
+  return { total: dados.length, csv: paraCsv([cabecalho, ...dados]) };
+}
+// No app Android, o seletor de arquivos do sistema (mesmo plugin do backup); no navegador, download. Devolve "salvo", "cancelado" ou "erro".
+async function salvarPlanilha(nome, csv) {
+  if (appNativo()) {
+    try {
+      const r = await window.Capacitor.registerPlugin("BackupFile").save({ fileName: nome, content: csv, mimeType: "text/csv" });
+      return r && r.saved ? "salvo" : r && r.cancelled ? "cancelado" : "erro";
+    } catch (erro) { console.error("Erro ao salvar a planilha:", erro); return "erro"; }
+  }
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })), a = el("a");
+  a.href = url; a.download = nome;
+  document.body.append(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+  return "salvo";
+}
+const MENSAGEM_PLANILHA = Object.freeze({ salvo: "Planilha gerada", cancelado: "Exportação cancelada.", erro: "Não foi possível salvar a planilha." });
+async function aoExportarPlanilha() {
+  const id = "mensagemPlanilha", chave = $("planilhaDados").value;
+  if (!recursoLiberado("planilha")) return aviso(id, "Exportar em planilha é do PRO.", true);
+  const p = montarPlanilha(chave, $("planilhaPeriodo").value);
+  if (!p.total) return aviso(id, "Não há nada para exportar nesse período.", true);
+  const r = await salvarPlanilha("movix-" + chave.toLowerCase() + "-" + dataParaTexto(new Date()) + ".csv", p.csv);
+  aviso(id, MENSAGEM_PLANILHA[r] + (r === "salvo" ? " com " + p.total + (p.total === 1 ? " linha." : " linhas.") : ""), r === "erro");
+}
+async function aoExportarRelatorio() {
+  const i = intervaloDoRelatorio();
+  if (!i || !recursoLiberado("planilha") || !recursoLiberado("relatorios")) return;
+  const linhas = [["Relatório do Movix", formatarData(i.ini) + " a " + formatarData(i.fim)], ["Comparado com", formatarData(i.antesIni) + " a " + formatarData(i.antesFim)]];
+  tabelasDoRelatorio(montarRelatorio(i)).forEach(([titulo, cabecalho, l]) => linhas.push([], [titulo], cabecalho, ...l));
+  const r = await salvarPlanilha("movix-relatorio-" + i.ini + "-a-" + i.fim + ".csv", paraCsv(linhas));
+  aviso("mensagemRelatorio", MENSAGEM_PLANILHA[r] + (r === "salvo" ? "." : ""), r === "erro");
+}
+function ajustarPlanilha() {
+  const chave = $("planilhaDados").value, temPeriodo = PLANILHAS[chave][1], nota = $("notaPlanilha");
+  $("planilhaPeriodo").disabled = !temPeriodo;
+  const pessoas = ["clientes", "atendimentos", "pagamentosComissao"].includes(chave);
+  nota.textContent = [temPeriodo ? "" : "Esta lista sai completa, sem período.", pessoas ? "O arquivo leva nomes de outras pessoas e não tem senha: guarde em um lugar só seu." : ""].filter(Boolean).join(" ");
+  nota.hidden = !nota.textContent;
+}
+
+/* ---------- 8. Tela e início ---------- */
+function renderizarNegocio() {
+  if (!$("cardProdutos")) return;
+  renderizarProdutos();
+  renderizarComissoes();
+  renderizarRelatorios();
+  $("cardPlanilha").hidden = !recursoLiberado("planilha");
+}
+function iniciarNegocio() {
+  if (!$("cardProdutos")) return;
+  const opcoes = (id, itens) => itens.forEach(([v, t]) => { const o = el("option", "", t); o.value = v; $(id).append(o); });
+  opcoes("relPeriodo", [...PERIODOS_PRO, ["datas", "Escolher as datas"]]);
+  opcoes("planilhaPeriodo", [...PERIODOS_PRO, ["tudo", "Todo o período"]]);
+  opcoes("planilhaDados", Object.entries(PLANILHAS).map(([k, p]) => [k, p[0]]));
+  $("formProduto").addEventListener("submit", aoCadastrarProduto);
+  $("formMovProduto").addEventListener("submit", umaVez("btnMovProduto", registrarMovProduto));
+  ["movProdTipo", "movProdProduto"].forEach((id) => $(id).addEventListener("change", () => ajustarFormMovProduto(true)));
+  $("movProdQtd").addEventListener("input", () => ajustarFormMovProduto(true));
+  $("atendServico").addEventListener("change", limparMateriaisDoAtendimento);   // outro serviço, outros materiais; "Registrar outro igual" repete os mesmos
+  $("btnAddMaterial").addEventListener("click", aoAdicionarMaterial);
+  $("formProfissional").addEventListener("submit", aoCadastrarProfissional);
+  $("formPagComissao").addEventListener("submit", umaVez("btnPagComissao", registrarPagComissao));
+  $("pagComProfissional").addEventListener("change", sugerirPagamentoComissao);
+  ["relPeriodo", "relInicio", "relFim"].forEach((id) => $(id).addEventListener("change", renderizarRelatorios));
+  $("btnRelatorioPlanilha").addEventListener("click", aoExportarRelatorio);
+  $("planilhaDados").addEventListener("change", ajustarPlanilha);
+  $("btnPlanilha").addEventListener("click", aoExportarPlanilha);
+  document.addEventListener("movix:plano", renderizarNegocio);
+  ajustarPlanilha();
+  renderizarServicos();                            // os atendimentos já mostrados ganham o texto de comissão e materiais
+  renderizarNegocio();
+}
+iniciarNegocio();

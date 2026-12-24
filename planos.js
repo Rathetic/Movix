@@ -872,7 +872,7 @@
      banco (migration 014); aqui é a mesma regra, para avisar antes. */
   // Tabela única de função por plano: "premium" = só com PRO vigente. O que não está aqui nem em LIMITES_FREE é do Free, sem limite.
   // São cálculos feitos com dados do próprio aparelho: a trava é de tela. O que passa pelo servidor é barrado lá (migrações 005, 014 e 018).
-  const RECURSOS = Object.freeze({ indicadores: "premium" });
+  const RECURSOS = Object.freeze({ indicadores: "premium", produtos: "premium", comissoes: "premium", relatorios: "premium", planilha: "premium" });
   const liberado = (nome) => Object.prototype.hasOwnProperty.call(RECURSOS, nome) && (RECURSOS[nome] === "free" || premiumVigente());
   const LIMITES_FREE = Object.freeze({ veiculos: 1, servicos: 5, clientes: 10, fidelidade: 1 });
   const NOMES_LIMITE = Object.freeze({

@@ -171,7 +171,7 @@ T("C1-C5 Inventário: ausentes/ilegíveis registrados, omissão silenciosa, chav
   eq(meta.inventario.estados[K(iso, "frete")], "ausente", "frete ausente registrado"); eq(meta.inventario.estados[K(iso, "movimentacoes")], "presente_legivel", "movimentações legíveis");
   ok(meta.inventario.foraDoCatalogo.indexOf(K(iso, "teste")) !== -1, "chave desconhecida listada"); ok(K(iso, "teste") in pl.dados, "e capturada");
   ok(Object.keys(pl.dados).every((k) => k.indexOf(iso + "-motograna:") === 0), "só chaves do prefixo"); ok(JSON.stringify(pl.dados).indexOf("SEGREDO") === -1, "nenhum token no payload");
-  eq(meta.completude.catalogadas, 22, "22 chaves catalogadas");
+  eq(meta.completude.catalogadas, 26, "26 chaves catalogadas");
   for (const k of ["estimativas", "servicos", "atendimentos", "clientes", "fontes", "turnoFontes", "pagamentosFonte", "perfil", "fidelidade"]) ok(K(iso, k) in meta.inventario.estados, k + " no catálogo"); ok(meta.completude.ausentes >= 2, "ausentes contados");
   localStorage.removeItem(K(iso, "turnos"));                                    // omissão silenciosa de uma lista que existia
   const b = await m.api.garantir({ origem: "manual" }), mb = (await m.api.listar()).find((x) => x.id === b.id);

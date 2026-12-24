@@ -399,6 +399,20 @@
         </div>
         <p id="legendaGrafico" class="dica graf-legenda"><span class="graf-chip graf-chip-g">Ganhos</span><span class="graf-chip graf-chip-d">Despesas</span><span class="graf-dica-toque">Toque ou passe o mouse nas barras para ver os valores.</span></p>
       </div>
+
+      <!-- RELATÓRIOS AVANÇADOS (PRO, negocio.js) -->
+      <div class="jor-card" id="cardRelatorios" hidden>
+        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Relatórios avançados <span class="selo-premium">PRO</span></h3>
+        <label for="relPeriodo">Período do relatório</label>
+        <select id="relPeriodo"></select>
+        <div class="linha-2" id="relDatas" hidden>
+          <div><label for="relInicio">De</label><input type="date" id="relInicio"></div>
+          <div><label for="relFim">Até</label><input type="date" id="relFim"></div>
+        </div>
+        <p id="mensagemRelatorio" class="aviso" role="status"></p>
+        <div id="relatorioAvancado"></div>
+        <button type="button" id="btnRelatorioPlanilha" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-download"/></svg> Baixar este relatório em planilha</button>
+      </div>
     </section>
 
     <!-- CALCULADORA DE FRETE POR KM (etapa 4: redesign visual; ids, campos e botões preservados) -->
@@ -502,6 +516,18 @@
               <div><label for="atendValor">Valor cobrado (R$)</label><input type="number" id="atendValor" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
               <div><label for="atendData">Data</label><input type="date" id="atendData"></div>
             </div>
+            <div id="blocoAtendComissao" hidden>
+              <label for="atendProfissional">Quem atendeu (comissão)</label>
+              <select id="atendProfissional"></select>
+            </div>
+            <div id="blocoAtendMateriais" hidden>
+              <div class="linha-2">
+                <div><label for="atendMaterial">Material usado (opcional)</label><select id="atendMaterial"></select></div>
+                <div><label for="atendMaterialQtd">Quantidade</label><input type="number" id="atendMaterialQtd" min="0" step="0.001" inputmode="decimal" placeholder="1"></div>
+              </div>
+              <button type="button" id="btnAddMaterial" class="btn-secundario">Adicionar material</button>
+              <ul id="listaAtendMateriais" class="pro-lista"></ul>
+            </div>
             <label for="atendObs">Observação (opcional)</label>
             <input type="text" id="atendObs" maxlength="120" placeholder="Ex.: cliente novo, pagou no Pix">
             <label class="check"><input type="checkbox" id="atendRecebido" checked> Já recebi este valor</label>
@@ -535,6 +561,89 @@
             <button type="submit" class="btn-secundario">Adicionar serviço</button>
           </form>
           <ul id="listaServicos" class="historico"></ul>
+        </div>
+
+        <!-- PRODUTOS E MATERIAIS e COMISSÕES (PRO, negocio.js): aparecem só com o PRO, ou se já houver dados de quando a conta era PRO -->
+        <div class="jor-card" id="cardProdutos" hidden>
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Produtos e materiais <span class="selo-premium">PRO</span></h3>
+          <div id="resumoProdutos" class="gar-numeros"></div>
+          <p id="somenteLeituraProdutos" class="dica" hidden>Cadastrar e movimentar produtos é do PRO. O que você já registrou continua aqui para consultar, editar e excluir.</p>
+          <div id="formulariosProdutos">
+            <details class="pro-bloco">
+              <summary>Cadastrar produto ou material</summary>
+              <form id="formProduto" novalidate>
+                <label for="prodNome">Nome</label>
+                <input type="text" id="prodNome" maxlength="60" placeholder="Ex.: Pomada modeladora">
+                <div class="linha-2">
+                  <div><label for="prodCusto">Custo por unidade (R$)</label><input type="number" id="prodCusto" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+                  <div><label for="prodPreco">Preço de venda (R$)</label><input type="number" id="prodPreco" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+                  <div><label for="prodInicial">Quantidade que você já tem</label><input type="number" id="prodInicial" min="0" step="0.001" inputmode="decimal" placeholder="0"></div>
+                  <div><label for="prodMinimo">Avisar quando chegar a</label><input type="number" id="prodMinimo" min="0" step="0.001" inputmode="decimal" placeholder="Opcional"></div>
+                </div>
+                <p class="dica">Só usa no trabalho e não vende? Deixe o preço de venda em branco.</p>
+                <p id="mensagemProduto" class="aviso" role="status"></p>
+                <button type="submit" class="btn-secundario">Cadastrar produto</button>
+              </form>
+            </details>
+            <details class="pro-bloco" id="blocoMovProduto">
+              <summary>Registrar venda, compra ou ajuste</summary>
+              <form id="formMovProduto" novalidate>
+                <div class="linha-2">
+                  <div><label for="movProdTipo">O que aconteceu</label><select id="movProdTipo"><option value="venda">Vendi</option><option value="entrada">Comprei</option><option value="ajuste">Corrigir o estoque</option></select></div>
+                  <div><label for="movProdProduto">Produto</label><select id="movProdProduto"></select></div>
+                  <div><label for="movProdQtd" id="rotuloMovProdQtd">Quantidade</label><input type="number" id="movProdQtd" min="0" step="0.001" inputmode="decimal" placeholder="1"></div>
+                  <div id="blocoMovProdValor"><label for="movProdValor">Valor total (R$)</label><input type="number" id="movProdValor" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+                  <div><label for="movProdData">Data</label><input type="date" id="movProdData"></div>
+                </div>
+                <label class="check" id="blocoMovProdLancar" hidden><input type="checkbox" id="movProdLancar" checked> Lançar a compra no Financeiro como despesa</label>
+                <p id="mensagemMovProduto" class="aviso" role="status"></p>
+                <button type="submit" id="btnMovProduto" class="btn-principal">Registrar</button>
+              </form>
+            </details>
+          </div>
+          <ul id="listaProdutos" class="historico"></ul>
+          <details class="pro-bloco">
+            <summary>Vendas, compras e ajustes</summary>
+            <ul id="listaMovProdutos" class="historico"></ul>
+          </details>
+        </div>
+
+        <div class="jor-card" id="cardComissoes" hidden>
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg> Comissões <span class="selo-premium">PRO</span></h3>
+          <p id="somenteLeituraComissoes" class="dica" hidden>Cadastrar profissionais e pagar comissões é do PRO. O que você já registrou continua aqui para consultar, editar e excluir.</p>
+          <div id="formulariosComissoes">
+            <details class="pro-bloco">
+              <summary>Cadastrar profissional</summary>
+              <form id="formProfissional" novalidate>
+                <div class="linha-2">
+                  <div><label for="profNome">Nome</label><input type="text" id="profNome" maxlength="60" placeholder="Ex.: João"></div>
+                  <div><label for="profPercentual">Comissão (%)</label><input type="number" id="profPercentual" min="0" max="100" step="0.01" inputmode="decimal" placeholder="40"></div>
+                </div>
+                <p class="dica">A comissão é calculada sobre o valor cobrado no atendimento. Mudar a porcentagem depois não altera os atendimentos já registrados.</p>
+                <p id="mensagemProfissional" class="aviso" role="status"></p>
+                <button type="submit" class="btn-secundario">Cadastrar profissional</button>
+              </form>
+            </details>
+            <details class="pro-bloco" id="blocoPagComissao">
+              <summary>Registrar pagamento de comissão</summary>
+              <form id="formPagComissao" novalidate>
+                <label for="pagComProfissional">Profissional</label>
+                <select id="pagComProfissional"></select>
+                <div class="linha-2">
+                  <div><label for="pagComValor">Valor pago (R$)</label><input type="number" id="pagComValor" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+                  <div><label for="pagComData">Data</label><input type="date" id="pagComData"></div>
+                </div>
+                <p class="dica">O pagamento entra no Financeiro como despesa do trabalho.</p>
+                <p id="mensagemPagComissao" class="aviso" role="status"></p>
+                <button type="submit" id="btnPagComissao" class="btn-principal">Registrar pagamento</button>
+              </form>
+            </details>
+          </div>
+          <ul id="listaProfissionais" class="historico"></ul>
+          <details class="pro-bloco">
+            <summary>Pagamentos registrados</summary>
+            <ul id="listaPagComissoes" class="historico"></ul>
+          </details>
         </div>
       </div>
     </section>
@@ -1311,6 +1420,19 @@
         <ul id="listaCopias" class="historico"></ul>
         <p id="msgCopias" class="aviso" role="status"></p>
       </details>
+
+      <!-- EXPORTAÇÃO EM PLANILHA (PRO, negocio.js). O backup acima continua grátis para todos. -->
+      <div id="cardPlanilha" class="pro-planilha" hidden>
+        <h3 class="subtitulo"><svg class="icone" aria-hidden="true"><use href="#i-download"/></svg> Exportar em planilha <span class="selo-premium">PRO</span></h3>
+        <p class="dica">Gera um arquivo CSV, que abre no Excel, no Google Planilhas e no LibreOffice. Serve para consultar e somar; para restaurar os dados no app, use o backup.</p>
+        <label for="planilhaDados">O que exportar</label>
+        <select id="planilhaDados"></select>
+        <label for="planilhaPeriodo">Período</label>
+        <select id="planilhaPeriodo"></select>
+        <p id="notaPlanilha" class="dica" hidden></p>
+        <button type="button" id="btnPlanilha" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-download"/></svg> Baixar planilha</button>
+        <p id="mensagemPlanilha" class="aviso" role="status"></p>
+      </div>
     </section>
 
     <!-- AJUDA E SUPORTE (04/12/2026). Só informações reais do app. Contato, privacidade e termos aparecem apenas quando
@@ -1345,7 +1467,7 @@
           <details class="ajuda-item">
             <summary>O que é sincronizado com a conta?</summary>
             <p id="ajudaSincroniza">Depois de tocar em "Ativar sincronização", em <a href="#/conta">Conta</a>, vão para a nuvem: movimentações do Financeiro, veículos, abastecimentos, manutenções, turnos registrados, Cofrinho, metas, tarifa global e perfil profissional.</p>
-            <p id="ajudaSoAparelho"><strong>Ficam só neste aparelho:</strong> clientes, serviços, atendimentos, programa de fidelidade, fontes de recebimento, pagamentos das fontes, estimativas de combustível, turno em andamento e ajustes do Frete. O ganho lançado por um atendimento é sincronizado como movimentação, mas o atendimento não.</p>
+            <p id="ajudaSoAparelho"><strong>Ficam só neste aparelho:</strong> clientes, serviços, atendimentos, programa de fidelidade, fontes de recebimento, pagamentos das fontes, estimativas de combustível, turno em andamento e ajustes do Frete, além de produtos, vendas e compras de produtos, profissionais e pagamentos de comissão. O ganho lançado por um atendimento é sincronizado como movimentação, mas o atendimento não.</p>
             <p>Se você perder ou trocar o aparelho, o que fica só nele não volta pela conta. Faça backup regularmente.</p>
           </details>
           <details class="ajuda-item">
@@ -1724,7 +1846,7 @@
        Qualquer falha (arquivo ausente/HTTP, erro de execução, objeto ou função ausentes, rejeição, resposta diferente
        de "ok" ou módulo que não responde) mostra a tela de erro e NÃO carrega nem inicializa o app: sem fallback. */
     (function () {
-      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "nav.js"];
+      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "nav.js"];
       var bloqueado = false, resolvido = false, preparando = false;
       window.__movixProtecaoLocal = true;
       function bloquear(detalhe) {

@@ -1,0 +1,200 @@
+/* Funções do PRO (negocio.js): produtos e materiais, comissões, relatórios avançados e planilha, com planos.js real. */
+"use strict";
+const test = require("node:test"), abertos = [], assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path");
+const { criarApp, appLogado, SEED_BASE, espera, RAIZ } = require("./_app"), { SupabaseFake } = require("./_supabase_fake");
+const $ = (a, id) => a.w.document.getElementById(id);
+const FREE = { plano: "free", origem: "free", valido_ate: null, ciclo: null, cancelar_no_fim: false, sem_anuncios: false, max_veiculos: 1, teste_disponivel: true };
+const PRO = (ate = Date.now() + 9e8) => ({ ...FREE, plano: "premium", origem: "assinatura", ciclo: "mensal", sem_anuncios: true, max_veiculos: null, teste_disponivel: false, valido_ate: new Date(ate).toISOString() });
+const PERFIL = { profissao: "barbeiro", modulos: { garagem: true, jornada: true, frete: true, servicos: true, clientes: true, fidelidade: true } };
+test.after(() => abertos.forEach((a) => a.fechar()));
+async function abrir({ plano = PRO(), seed = {}, conta = true, ...resto } = {}) {
+  const a = await criarApp({ sessao: conta ? new SupabaseFake().usuario("u1") : null, seed: { ...SEED_BASE(), "motograna:perfil": PERFIL, ...seed }, ...resto });
+  abertos.push(a);
+  a.w.fetch = async (url) => { const f = String(url).split("/").pop(); return { ok: f === "meu_plano", status: f === "meu_plano" ? 200 : 404, json: async () => (f === "meu_plano" ? [plano] : {}) }; };
+  a.ev(fs.readFileSync(path.join(RAIZ, "planos.js"), "utf8")); await espera(40); a.ev("atualizarTela()");
+  a.por = (campos) => Object.entries(campos).forEach(([id, v]) => { const c = $(a, id); if (c.type === "checkbox") c.checked = v; else c.value = v; });
+  a.enviar = async (form) => { $(a, form).dispatchEvent(new a.w.Event("submit", { cancelable: true, bubbles: true })); await espera(10); await a.quieto(); await espera(10); };
+  a.mudar = (id) => $(a, id).dispatchEvent(new a.w.Event("change", { bubbles: true }));
+  a.fin = () => a.json("movimentacoes.map((m) => [m.descricao, m.tipo, m.categoria, m.valor, m.data])");
+  a.est = (id = "p1") => a.json("calcularEstoques().get(" + JSON.stringify(id) + ") || 0");
+  return a;
+}
+const HOJE = "2026-12-10";
+const produto = (id, nome, extra = {}) => ({ id, nome, custo: 10, preco: 25, ativo: true, ...extra });
+const ajuste = (id, produtoId, qtd) => ({ id, produtoId, nome: "x", tipo: "ajuste", qtd, valor: 0, data: "2026-12-01" });
+const prof = (id, nome, percentual, extra = {}) => ({ id, nome, percentual, ativo: true, ...extra });
+const atend = (id, valor, extra = {}) => ({ id, servicoId: "s1", nome: "Corte", data: HOJE, precoTabela: valor, desconto: 0, valor, ...extra });
+const SEED = { "motograna:produtos": [produto("p1", "Pomada")], "motograna:movimentosProduto": [ajuste("j1", "p1", 10)], "motograna:profissionais": [prof("f1", "João", 40)], "motograna:servicos": [{ id: "s1", nome: "Corte", preco: 50, ativo: true }] };
+const CARTOES = ["cardProdutos", "cardComissoes", "cardRelatorios", "cardPlanilha"];
+
+test("FREE, vencido e sem conta: nada novo aparece; PRO: os quatro cartões aparecem", async () => {
+  for (const [nome, op, livre] of [["free", { plano: FREE }, false], ["vencido", { plano: PRO(Date.now() - 1000) }, false], ["sem conta", { conta: false }, false], ["pro", {}, true]]) {
+    const a = await abrir(op);
+    CARTOES.forEach((c) => assert.equal($(a, c).hidden, !livre, nome + " " + c));
+    assert.equal($(a, "blocoAtendComissao").hidden && $(a, "blocoAtendMateriais").hidden, true, "sem cadastro, o formulário do atendimento não muda");
+    a.fechar();
+  }
+});
+
+test("quem deixou o PRO consulta, edita e exclui; não cadastra nem movimenta, mesmo chamando direto", async () => {
+  const a = await abrir({ plano: FREE, seed: SEED });
+  assert.deepEqual(CARTOES.map((c) => $(a, c).hidden), [false, false, true, true]);
+  assert.equal($(a, "formulariosProdutos").hidden, true); assert.equal($(a, "formulariosComissoes").hidden, true);
+  a.por({ prodNome: "Gel", profNome: "Ana", profPercentual: "30", movProdQtd: "1", movProdValor: "5", movProdData: HOJE, pagComValor: "5", pagComData: HOJE });
+  for (const f of ["formProduto", "formProfissional", "formMovProduto", "formPagComissao"]) await a.enviar(f);
+  assert.deepEqual(a.json("[extras.produtos.length, extras.profissionais.length, extras.movimentosProduto.length, extras.pagamentosComissao.length, movimentacoes.length]"), [1, 1, 1, 0, 0]);
+  assert.equal(a.json("Object.keys(dadosProDoAtendimento()).length"), 0);
+  await a.ev("aoExportarPlanilha()"); assert.match($(a, "mensagemPlanilha").textContent, /do PRO/);
+  await a.ev("removerExtra('produtos', 'p1')"); assert.equal(a.json("extras.produtos.length"), 0);
+});
+
+test("produto: cadastro com estoque inicial, compra, venda e ajuste; Financeiro certo", async () => {
+  const a = await abrir();
+  a.por({ prodNome: " Pomada ", prodCusto: "10", prodPreco: "25", prodInicial: "3", prodMinimo: "2" }); await a.enviar("formProduto");
+  const id = a.json("extras.produtos[0].id"); assert.equal(a.est(id), 3); assert.deepEqual(a.fin(), []);
+  a.por({ prodNome: "pomada" }); await a.enviar("formProduto"); assert.match($(a, "mensagemProduto").textContent, /já está/);
+  a.por({ movProdTipo: "entrada", movProdQtd: "10", movProdValor: "120", movProdData: HOJE }); await a.enviar("formMovProduto");
+  assert.equal(a.est(id), 13); assert.equal(a.json("extras.produtos[0].custo"), 12);
+  a.por({ movProdTipo: "venda", movProdQtd: "2" }); a.mudar("movProdTipo"); assert.equal($(a, "movProdValor").value, "50", "sugere preço × quantidade");
+  await a.enviar("formMovProduto"); assert.equal(a.est(id), 11);
+  assert.deepEqual(a.fin(), [["Compra: 10 Pomada", "despesa", "Outros", 120, HOJE], ["Venda: 2 Pomada", "ganho", "Venda de produto", 50, HOJE]]);
+  a.por({ movProdTipo: "ajuste", movProdQtd: "1.5" }); await a.enviar("formMovProduto"); assert.equal(a.est(id), 1.5); assert.equal(a.fin().length, 2);
+  assert.match($(a, "resumoProdutos").textContent, /Estoque baixo: Pomada/);
+  a.por({ movProdTipo: "entrada", movProdQtd: "1", movProdValor: "12", movProdLancar: false }); await a.enviar("formMovProduto"); assert.equal(a.fin().length, 2, "compra sem lançar"); assert.equal(a.est(id), 2.5);
+});
+
+test("produto: valores ruins e venda acima do estoque recusada não gravam nada", async () => {
+  const a = await abrir({ seed: SEED, confirmar: () => false });
+  for (const c of [{ movProdQtd: "0" }, { movProdQtd: "-1" }, { movProdQtd: "1", movProdValor: "-5" }, { movProdQtd: "1", movProdValor: "5", movProdData: "" }, { movProdQtd: "11", movProdValor: "5", movProdData: HOJE }]) { a.por({ movProdTipo: "venda", movProdData: HOJE, ...c }); await a.enviar("formMovProduto"); }
+  assert.equal(a.json("extras.movimentosProduto.length"), 1); assert.match(a.dialogos.at(-1), /tem 10/);
+  for (const c of [{ prodNome: "" }, { prodNome: "Gel", prodCusto: "-1" }]) { a.por(c); await a.enviar("formProduto"); } assert.equal(a.json("extras.produtos.length"), 1);
+});
+
+test("dois toques seguidos registram uma venda e um pagamento só", async () => {
+  const a = await abrir({ seed: { ...SEED, "motograna:atendimentos": [atend("a1", 100, { comissao: { profissionalId: "f1", nome: "João", percentual: 40 } })] } });
+  a.por({ movProdTipo: "venda", movProdQtd: "1", movProdValor: "25", movProdData: HOJE });
+  const ev = () => new a.w.Event("submit", { cancelable: true }); $(a, "formMovProduto").dispatchEvent(ev()); $(a, "formMovProduto").dispatchEvent(ev()); await espera(30); await a.quieto();
+  a.por({ pagComValor: "40", pagComData: HOJE }); $(a, "formPagComissao").dispatchEvent(ev()); $(a, "formPagComissao").dispatchEvent(ev()); await espera(30); await a.quieto();
+  assert.deepEqual(a.json("[extras.movimentosProduto.length, extras.pagamentosComissao.length, movimentacoes.length]"), [2, 1, 2]);
+});
+
+test("atendimento: materiais baixam o estoque, comissão fica pendente; editar o valor e excluir acertam tudo", async () => {
+  const a = await abrir({ seed: SEED });
+  a.por({ atendServico: "s1" }); a.mudar("atendServico"); a.por({ atendData: HOJE, atendProfissional: "f1", atendMaterial: "p1", atendMaterialQtd: "0.5" });
+  a.ev("aoAdicionarMaterial(); $('atendMaterialQtd').value = '1.5'; aoAdicionarMaterial()");
+  await a.enviar("formAtendimento");
+  const at = a.json("extras.atendimentos[0]"); assert.deepEqual(at.materiais, [{ produtoId: "p1", nome: "Pomada", qtd: 2, custo: 10 }]); assert.deepEqual(at.comissao, { profissionalId: "f1", nome: "João", percentual: 40 });
+  const c = () => { const x = a.json("calcularComissoes()[0]"); return [x.gerado, x.pago, x.pendente]; };
+  assert.equal(a.est(), 8); assert.deepEqual(c(), [20, 0, 20]); assert.deepEqual(a.fin().map((m) => m[3]), [50], "material e comissão não mexem no Financeiro");
+  assert.match($(a, "listaAtendimentos").textContent, /João \(comissão R\$.20,00\) • usou 2 Pomada/);
+  a.ev("editarRegistro('atendimentos', extras.atendimentos[0].id)"); a.por({ "editar-valor": "40" }); await a.enviar("formEditar"); assert.deepEqual(c(), [16, 0, 16]);
+  a.ev("editarRegistro('profissionais', 'f1')"); a.por({ "editar-percentual": "50" }); await a.enviar("formEditar"); assert.deepEqual(c(), [16, 0, 16], "porcentagem nova só vale para os próximos");
+  a.por({ pagComValor: "16", pagComData: HOJE }); await a.enviar("formPagComissao"); assert.deepEqual(c(), [16, 16, 0]);
+  assert.deepEqual(a.fin().at(-1), ["Pagamento de comissão", "despesa", "Outros", 16, HOJE]);
+  await a.ev("excluirAtendimento(extras.atendimentos[0].id)"); await a.quieto(); assert.equal(a.est(), 10); assert.deepEqual(c(), [0, 16, -16]);
+});
+
+test("\"Registrar outro igual\" repete material e profissional; trocar o serviço limpa os materiais", async () => {
+  const a = await abrir({ seed: SEED });
+  a.por({ atendServico: "s1" }); a.mudar("atendServico"); a.por({ atendData: HOJE, atendProfissional: "f1", atendMaterial: "p1" }); a.ev("aoAdicionarMaterial()");
+  await a.enviar("formAtendimento"); await a.enviar("formAtendimento"); assert.equal(a.json("extras.atendimentos.length"), 1);
+  $(a, "btnOutroAtendimento").click(); await a.enviar("formAtendimento"); assert.equal(a.est(), 8); assert.equal(a.json("extras.atendimentos[1].comissao.nome"), "João");
+  a.por({ atendServico: "__avulso" }); a.mudar("atendServico"); assert.equal(a.json("materiaisEscolhidos.length"), 0);
+});
+
+test("excluir ou editar pelo Financeiro leva junto a venda e o pagamento", async () => {
+  const a = await abrir({ seed: { ...SEED, "motograna:movimentosProduto": [ajuste("j1", "p1", 10), { id: "v1", produtoId: "p1", nome: "Pomada", tipo: "venda", qtd: 2, valor: 50, custo: 10, data: HOJE }], "motograna:pagamentosComissao": [{ id: "g1", profissionalId: "f1", nome: "João", valor: 30, data: HOJE }],
+    "motograna:movimentacoes": [{ id: "m1", descricao: "Venda: 2 Pomada", tipo: "ganho", categoria: "Venda de produto", valor: 50, data: HOJE, origem: { tipo: "produto", id: "v1" } }, { id: "m2", descricao: "Pagamento de comissão", tipo: "despesa", categoria: "Outros", valor: 30, data: HOJE, origem: { tipo: "comissao", id: "g1" } }] } });
+  a.ev("editarMovimentacao('m1')"); a.por({ "editar-qtd": "3", "editar-valor": "75" }); await a.enviar("formEditar"); assert.equal(a.est(), 7); assert.deepEqual(a.fin()[0].slice(0, 4), ["Venda: 3 Pomada", "ganho", "Venda de produto", 75]);
+  a.ev("editarMovimentacao('m2')"); a.por({ "editar-valor": "35" }); await a.enviar("formEditar"); assert.equal(a.json("extras.pagamentosComissao[0].valor"), 35); assert.equal(a.fin()[1][3], 35);
+  for (const id of ["m1", "m2"]) { a.w.document.querySelector('#listaHistorico .btn-excluir[data-id="' + id + '"]').click(); await espera(20); await a.quieto(); }
+  assert.match(a.dialogos.at(-2), /excluída a venda .* estoque de Pomada/); assert.match(a.dialogos.at(-1), /pendente para João/);
+  assert.equal(a.est(), 10); assert.deepEqual(a.json("[extras.pagamentosComissao.length, movimentacoes.length]"), [0, 0]);
+});
+
+test("profissional com comissão a pagar não é excluído; sem pendência é, e o histórico continua", async () => {
+  const at = [atend("a1", 100, { comissao: { profissionalId: "f1", nome: "João", percentual: 40 } })];
+  const a = await abrir({ seed: { ...SEED, "motograna:atendimentos": at } });
+  await a.ev("excluirProfissional(calcularComissoes()[0])"); assert.equal(a.json("extras.profissionais.length"), 1);
+  a.por({ pagComValor: "40", pagComData: HOJE }); await a.enviar("formPagComissao"); await a.ev("excluirProfissional(calcularComissoes()[0])"); await a.quieto();
+  assert.equal(a.json("extras.profissionais.length"), 0); assert.deepEqual(a.json("calcularComissoes().map((c) => [c.nome, c.gerado, c.pago])"), [["João", 40, 40]]); assert.match($(a, "listaProfissionais").textContent, /fora do cadastro/);
+});
+
+test("atendimento importado com materiais ou comissão estragados: o atendimento fica, o resto é ignorado", async () => {
+  const a = await abrir({ seed: { ...SEED, "motograna:atendimentos": [atend("a1", 50, { materiais: [null, { produtoId: "p1", nome: "Pomada", qtd: "2", custo: 1 }, { produtoId: "p1", nome: "Pomada", qtd: -5, custo: 1 }], comissao: { profissionalId: "f1", nome: "João", percentual: 900 } }), atend("a2", 50, { materiais: "x", comissao: 3 })] } });
+  assert.equal(a.json("extras.atendimentos.length"), 2); assert.equal(a.est(), 10); assert.equal(a.json("calcularComissoes()[0].gerado"), 0);
+});
+
+test("backup leva e traz as quatro listas; formato inválido não entra", async () => {
+  const a = await abrir({ seed: { ...SEED, "motograna:pagamentosComissao": [{ id: "g1", profissionalId: "f1", nome: "João", valor: 30, data: HOJE }] } }), pacote = a.json("montarPacoteBackup()"), b = await abrir({ plano: FREE });
+  pacote.produtos.push({ id: "ruim", nome: "Ruim", preco: -1, custo: 0 }); pacote.movimentosProduto.push({ id: "ruim", produtoId: "p1", nome: "x", tipo: "roubo", qtd: 1, valor: 0, data: HOJE }); pacote.profissionais.push(prof("ruim", "x", 101));
+  b.w.__p = JSON.stringify(pacote); await b.ev("gravarOuDesfazer(() => importarExtras(JSON.parse(window.__p)))"); await b.quieto();
+  assert.deepEqual(b.json("[extras.produtos.length, extras.movimentosProduto.length, extras.profissionais.length, extras.pagamentosComissao.length]"), [1, 1, 1, 1]);
+  const c = await criarApp({ idb: b.idb, seed: {} }); abertos.push(c); assert.equal(c.json("extras.produtos[0].nome"), "Pomada", "gravado no registro, volta ao reabrir");
+});
+
+test("períodos: mesmo trecho antes, virada de ano, mês curto e datas escolhidas", async () => {
+  const a = await abrir(), i = (k, d, x = "", y = "") => { const r = a.json(`intervaloPro(${JSON.stringify(k)}, new Date(${d}), "${x}", "${y}")`); return r && [r.ini, r.fim, r.antesIni, r.antesFim]; };
+  assert.deepEqual(i("mes", "2026, 11, 24"), ["2026-12-01", "2026-12-24", "2026-11-01", "2026-11-24"]);
+  assert.deepEqual(i("mes", "2027, 2, 31"), ["2027-03-01", "2027-03-31", "2027-02-01", "2027-02-28"]);
+  assert.deepEqual(i("passado", "2027, 0, 15"), ["2026-12-01", "2026-12-31", "2026-11-01", "2026-11-30"]);
+  assert.deepEqual(i("3", "2027, 0, 15"), ["2026-11-01", "2027-01-15", "2026-08-01", "2026-10-15"]);
+  assert.deepEqual(i("ano", "2028, 1, 29"), ["2028-01-01", "2028-02-29", "2027-01-01", "2027-02-28"]);
+  assert.deepEqual(i("datas", "2026, 11, 24", "2026-03-01", "2026-03-10"), ["2026-03-01", "2026-03-10", "2026-02-19", "2026-02-28"]);
+  assert.equal(i("datas", "2026, 11, 24", "2026-03-10", "2026-03-01"), null);
+});
+
+test("relatório: confere com calcularTotais e soma cada quadro certo", async () => {
+  const m = (id, tipo, categoria, valor, data) => ({ id, descricao: id, tipo, categoria, valor, data }), com = { comissao: { profissionalId: "f1", nome: "João", percentual: 10 } };
+  const a = await abrir({ seed: { ...SEED, "motograna:clientes": [{ id: "c1", nome: "Zeca" }], "motograna:movimentacoes": [m("a", "ganho", "Uber", 100, "2026-11-10"), m("b", "ganho", "99", 300, "2026-12-02"), m("c", "despesa", "Outros", 50, "2026-12-03"), m("d", "despesa", "Moradia", 80, "2026-12-03"), m("e", "ganho", "99", 999, "2027-01-01"), m("f", "ganho", "Uber", 200, "2026-09-30")],
+    "motograna:atendimentos": [atend("t1", 50, { ...com, clienteId: "c1", materiais: [{ produtoId: "p1", nome: "Pomada", qtd: 2, custo: 10 }] }), atend("t2", 30, com), atend("t3", 70, { data: "2026-08-01" })],
+    "motograna:movimentosProduto": [ajuste("j1", "p1", 10), { id: "v1", produtoId: "p1", nome: "Pomada", tipo: "venda", qtd: 2, valor: 50, custo: 10, data: HOJE }] } });
+  const r = a.json('montarRelatorio(intervaloPro("3", new Date(2026, 11, 24)))');
+  assert.deepEqual(r.totais, a.json('calcularTotais("2026-10-01", "2026-12-24")')); assert.deepEqual([r.totais.ganhos, r.totais.despesas, r.totais.lucro, r.totais.pessoais, r.antes.ganhos, r.margem], [400, 50, 350, 80, 0, 88]);
+  assert.deepEqual(r.meses.map((x) => [x.nome, x.ganhos, x.lucro]), [["10/2026", 0, 0], ["11/2026", 100, 100], ["12/2026", 300, 250]]);
+  assert.deepEqual(r.ganhos.map((x) => [x.nome, x.total]), [["99", 300], ["Uber", 100]]); assert.deepEqual(r.pessoais.map((x) => x.total), [80]);
+  assert.deepEqual(r.servicos, [{ nome: "Corte", qtd: 2, total: 80, materiais: 20, comissoes: 8 }]); assert.deepEqual(r.clientes, [{ nome: "Zeca", qtd: 1, total: 50 }]);
+  assert.deepEqual(r.produtos, [{ nome: "Pomada", qtd: 2, total: 50, custo: 20 }]); assert.deepEqual(r.materiais, [{ nome: "Pomada", qtd: 2, total: 20 }]); assert.deepEqual(r.comissoes.map((c) => [c.gerado, c.pago]), [[8, 0]]);
+  a.por({ relPeriodo: "datas", relInicio: "2025-11-15", relFim: "2026-02-10" }); a.mudar("relPeriodo"); assert.match($(a, "relatorioAvancado").textContent, /11\/2025.*12\/2025.*01\/2026.*02\/2026/); assert.doesNotMatch($(a, "relatorioAvancado").textContent, /03\/2026/);
+});
+
+test("planilha: formato brasileiro, aspas, e nada que começa como fórmula é executado", async () => {
+  const m = (id, descricao, valor, tipo = "ganho") => ({ id, descricao, tipo, categoria: "Outros", valor, data: HOJE });
+  const a = await abrir({ seed: { ...SEED, "motograna:movimentacoes": [m("1", '=HYPERLINK("http://x";"y")', 1234.5), m("2", "a;b", 2), m("3", "+55 11", 3, "despesa")] } });
+  const { csv, total } = a.json('montarPlanilha("movimentacoes", "tudo")'); assert.equal(total, 3); assert.equal(csv[0], "\uFEFF");
+  const l = csv.slice(1).trimEnd().split("\r\n"); assert.equal(l[0], "Data;Tipo;Grupo;Categoria;Descrição;Valor");
+  assert.ok(l.includes('10/12/2026;Ganho;Receita;Outros;"\'=HYPERLINK(""http://x"";""y"")";1234,5')); assert.ok(l.includes('10/12/2026;Ganho;Receita;Outros;"a;b";2')); assert.ok(l.includes("10/12/2026;Despesa;Trabalho;Outros;'+55 11;3"));
+  for (const k of a.json("Object.keys(PLANILHAS)")) for (const p of ["mes", "tudo"]) { const x = a.json(`montarPlanilha("${k}", "${p}")`); const n = x.csv.split("\r\n")[0].split(";").length; assert.ok(n > 2, k); assert.doesNotMatch(x.csv, /undefined|NaN|\[object/, k); }
+});
+
+test("no app Android a planilha usa o seletor do sistema com o tipo CSV; cancelar e falhar avisam", async () => {
+  const a = await abrir({ seed: SEED }), pedidos = []; let resposta = { saved: true };
+  a.w.Capacitor = { isNativePlatform: () => true, Plugins: {}, registerPlugin: (n) => ({ save: async (x) => { pedidos.push([n, x]); if (!resposta) throw new Error("x"); return resposta; } }) };
+  a.w.console.error = () => {};
+  a.por({ planilhaDados: "produtos" }); a.mudar("planilhaDados"); assert.equal($(a, "planilhaPeriodo").disabled, true);
+  for (const [r, texto] of [[{ saved: true }, /gerada com 1 linha\./], [{ cancelled: true }, /cancelada/], [null, /Não foi possível/]]) { resposta = r; await a.ev("aoExportarPlanilha()"); assert.match($(a, "mensagemPlanilha").textContent, texto); }
+  assert.equal(pedidos[0][0], "BackupFile"); assert.equal(pedidos[0][1].mimeType, "text/csv"); assert.match(pedidos[0][1].fileName, /^movix-produtos-\d{4}-\d\d-\d\d\.csv$/);
+  assert.match(fs.readFileSync(path.join(RAIZ, "android/app/src/main/java/br/com/movixfinance/app/BackupFilePlugin.java"), "utf8"), /"text\/csv"\.equals\(call\.getString\("mimeType"\)\) \? "text\/csv" : "application\/json"/);
+});
+
+test("os lançamentos que podem sincronizar não levam nome de profissional; as listas novas não sincronizam", () => {
+  const sync = fs.readFileSync(path.join(RAIZ, "sync.js"), "utf8"); assert.doesNotMatch(sync, /extras\.(produtos|movimentosProduto|profissionais|pagamentosComissao)|local: "(produtos|movimentosProduto|profissionais|pagamentosComissao)"/);
+  assert.match(sync, /\["servico", "estimativa", "produto", "comissao"\]/);
+});
+
+test("venda e comissão editadas em outro aparelho: o registro daqui acompanha, sem perder o vínculo", async () => {
+  const s = new SupabaseFake(), VENDA = "11111111-1111-4111-8111-111111111111", PAGA = "22222222-2222-4222-8222-222222222222", com = (id, tipo, o, valor) => ({ id, descricao: "x", tipo, categoria: "Outros", valor, data: HOJE, origem: o });
+  const a = await appLogado(s, "u1", { seed: { ...SEED, "motograna:movimentosProduto": [{ id: "v1", produtoId: "p1", nome: "Pomada", tipo: "venda", qtd: 2, valor: 50, data: HOJE }], "motograna:pagamentosComissao": [{ id: "g1", profissionalId: "f1", nome: "João", valor: 30, data: HOJE }],
+    "motograna:movimentacoes": [com(VENDA, "ganho", { tipo: "produto", id: "v1" }, 50), com(PAGA, "despesa", { tipo: "comissao", id: "g1" }, 30)] } }); abertos.push(a);
+  await a.sincronizarAgora(); await a.quieto(); assert.equal(s.linhas("movimentacoes").length, 2);
+  assert.doesNotMatch(JSON.stringify([s.tabelas, s.requisicoes]), /João/);
+  for (const [id, valor] of [[VENDA, 60], [PAGA, 35]]) { s.avancar(5000); Object.assign(s.linhas("movimentacoes").find((l) => l.id === id), { valor, data: "2026-12-11", updated_at: s.ts() }); }
+  await a.sincronizarAgora(); await a.quieto();
+  assert.deepEqual(a.json("[extras.movimentosProduto[0].valor, extras.movimentosProduto[0].data, extras.pagamentosComissao[0].valor]"), [60, "2026-12-11", 35]);
+  assert.deepEqual(a.json("movimentacoes.map((m) => m.origem.tipo).sort()"), ["comissao", "produto"]);
+});
+
+test("raiz e www iguais, e o app carrega negocio.js", () => {
+  for (const n of ["negocio.js", "script.js", "registro.js", "backup-local.js", "sync.js", "copias.js", "editar.js", "planos.js", "style.css"]) assert.equal(fs.readFileSync(path.join(RAIZ, n), "utf8") === fs.readFileSync(path.join(RAIZ, "www", n), "utf8"), true, n);
+  for (const p of ["", "www/"]) assert.match(fs.readFileSync(path.join(RAIZ, p + "index.html"), "utf8"), /"copias\.js", "negocio\.js", "nav\.js"\]/);
+});

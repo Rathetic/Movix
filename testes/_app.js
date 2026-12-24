@@ -79,7 +79,7 @@ async function criarApp(opcoes = {}) {
   rodar(ler("script.js"), "script.js");
   rodar(ler("auth.js"), "auth.js");
   if (carregarSync) rodar(ler("sync.js"), "sync.js");
-  ["editar.js", "copias.js"].forEach((n) => { if (fs.existsSync(path.join(RAIZ, n))) rodar(ler(n), n); });
+  ["editar.js", "copias.js", "negocio.js"].forEach((n) => { if (fs.existsSync(path.join(RAIZ, n))) rodar(ler(n), n); });
   return app;
 }
 
