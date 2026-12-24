@@ -1,0 +1,187 @@
+/* =====================================================
+   Movix – editar registros
+   Um só diálogo (#dlgEditar) para movimentações, abastecimentos, manutenções, turnos e atendimentos.
+
+   REGRAS
+     • Registro que lançou algo no Financeiro: editar por qualquer um dos dois lados abre o registro de ORIGEM e grava os dois juntos,
+       numa operação só (gravarOuDesfazer): ou mudam os dois, ou nenhum.
+     • O id e os campos que não aparecem no diálogo não mudam. Nada é criado, a não ser o lançamento de uma manutenção ou de um
+       atendimento que tinha valor zero e passou a ter valor.
+     • Abastecimento: mudar o KM acerta também o início do trecho seguinte, para a distância não ser contada duas vezes.
+   Carregado depois do script.js e do sync.js.
+   ===================================================== */
+const RE_DATA = /^\d{4}-\d{2}-\d{2}$/;
+const entradaTexto = (nome, rotulo, valor, extra = {}) => ({ nome, rotulo, tipo: "text", valor: valor || "", max: 60, ...extra });
+const entradaNumero = (nome, rotulo, valor, passo = "0.01", extra = {}) => ({ nome, rotulo, tipo: "number", valor: typeof valor === "number" ? valor : "", passo, ...extra });
+const entradaData = (nome, rotulo, valor) => ({ nome, rotulo, tipo: "date", valor: valor || "" });
+const valorOk = (v) => Number.isFinite(v) && v >= 0;
+
+// A movimentação ligada acompanha a origem: valor zero a retira (o Financeiro não guarda lançamento sem valor)
+function acompanharNoFinanceiro(tipo, id, mudancas) {
+  const m = movimentacaoDaOrigem(tipo, id);
+  if (!m) return;
+  if (!(mudancas.valor > 0)) { removerMovimentacaoDaOrigem(tipo, id); return; }
+  Object.assign(m, mudancas);
+  salvarDados();
+}
+
+/* Cada editor: lista onde está o registro, título, campos(registro), conferir(valores, registro) => texto do erro ou "", gravar(registro, valores).
+   gravar roda dentro de gravarOuDesfazer. Os números chegam como Number (NaN = vazio). */
+const EDITORES = {
+  movimentacoes: {
+    titulo: "Editar movimentação",
+    campos: (m) => [
+      entradaTexto("descricao", "Descrição", m.descricao),
+      { nome: "categoria", rotulo: "Categoria", tipo: "select", valor: m.categoria,
+        opcoes: [...new Set([...CATEGORIAS[m.tipo].filter((c) => m.tipo !== "despesa" || !CATEGORIAS_VEICULO.includes(c)), m.categoria])] },
+      entradaNumero("valor", "Valor (R$)", m.valor), entradaData("data", "Data", m.data)],
+    conferir: (v) => (!v.descricao ? "Informe uma descrição." : !(v.valor > 0) ? "Informe um valor maior que zero." : ""),
+    gravar: (m, v) => { Object.assign(m, { descricao: v.descricao, categoria: v.categoria, valor: arred(v.valor), data: v.data }); salvarDados(); }
+  },
+  combustivel: {
+    titulo: "Editar abastecimento",
+    campos: (c) => { const med = medidaCombustivel(c); return [
+      entradaData("data", "Data", c.data), entradaNumero("kmFinal", "KM no abastecimento", c.kmFinal, "0.1"),
+      entradaNumero("litros", "Litros", med ? arred(med.litros) : ""), entradaNumero("custo", "Valor pago (R$)", c.custo)]; },
+    conferir(v, c) {
+      if (!(v.litros > 0)) return "Informe a quantidade de litros.";
+      if (!(v.custo > 0)) return "Informe o valor pago.";
+      if (v.kmFinal === c.kmFinal) return "";
+      if (!(v.kmFinal > c.kmInicial)) return "O KM deve ser maior que o início do trecho (" + formatarNumero(c.kmInicial) + " km).";
+      const prox = proximoAbastecimento(c.veiculoId, Math.min(c.kmFinal, v.kmFinal), c.id);
+      return prox && v.kmFinal >= prox.kmFinal ? "O KM deve ser menor que o do abastecimento seguinte (" + formatarNumero(prox.kmFinal) + " km)." : "";
+    },
+    gravar(c, v) {
+      const seguinte = v.kmFinal === c.kmFinal ? null : extras.combustivel.find((x) => x.id !== c.id && x.veiculoId === c.veiculoId && x.kmInicial === c.kmFinal);
+      const med = medidaCombustivel(c), mudouLitros = !med || arred(med.litros) !== arred(v.litros);
+      const distancia = arred(v.kmFinal - c.kmInicial), litros = arred(v.litros), custo = arred(v.custo);
+      Object.assign(c, { data: v.data, kmFinal: v.kmFinal, distancia, litros, custo, consumo: arred(distancia / v.litros), preco: arred(custo / v.litros) });
+      if (seguinte) mudarInicioDoTrecho(seguinte, v.kmFinal);
+      salvarExtras("combustivel");
+      acompanharNoFinanceiro("combustivel", c.id, { valor: custo, data: v.data,
+        ...(mudouLitros ? { descricao: ("Combustível • " + formatarNumero(litros) + " L • " + nomeDoVeiculo(c.veiculoId)).slice(0, 60) } : {}) });
+    }
+  },
+  manutencoes: {
+    titulo: "Editar manutenção",
+    campos: (m) => [
+      entradaTexto("descricao", "Descrição", m.descricao), entradaNumero("valor", "Valor (R$)", m.valor), entradaNumero("km", "Quilometragem", m.km, "0.1"), entradaData("data", "Data", m.data),
+      entradaNumero("proxKm", "Próxima com quantos km (opcional)", m.proxKm, "0.1"), { ...entradaData("proxData", "Próxima em (opcional)", m.proxData), opcional: true }],
+    conferir: (v) => (!v.descricao ? "Informe uma descrição." : !valorOk(v.valor) ? "Informe o valor (pode ser 0)." : !valorOk(v.km) ? "Informe a quilometragem."
+      : Number.isFinite(v.proxKm) && !(v.proxKm > v.km) ? "A próxima manutenção deve ter mais km que esta." : ""),
+    gravar(m, v) {
+      const antes = m.valor, trocouNome = v.descricao !== m.descricao;
+      Object.assign(m, { descricao: v.descricao, valor: arred(v.valor), km: v.km, data: v.data });
+      if (Number.isFinite(v.proxKm)) m.proxKm = v.proxKm; else delete m.proxKm;
+      if (v.proxData) m.proxData = v.proxData; else delete m.proxData;
+      salvarExtras("manutencoes");
+      const descricao = (m.descricao + " • " + nomeDoVeiculo(m.veiculoId)).slice(0, 60);
+      if (antes === 0 && m.valor > 0) lancarDespesa(descricao, "Manutenção veicular", m.valor, m.data, { tipo: "manutencao", id: m.id });
+      else acompanharNoFinanceiro("manutencao", m.id, { valor: m.valor, data: m.data, ...(trocouNome ? { descricao } : {}) });
+    }
+  },
+  turnos: {
+    titulo: "Editar turno",
+    campos(t) {
+      const lancado = movimentacaoDoTurno(t.id);
+      return [entradaData("data", "Data de início", t.data), { nome: "inicio", rotulo: "Início", tipo: "time", valor: t.inicio }, { nome: "fim", rotulo: "Término", tipo: "time", valor: t.fim },
+        entradaNumero("ganhos", "Ganhos (R$)", t.ganhos), entradaNumero("entregas", rotuloQuantidade(2, atividadeDoTurno(t.id)).replace(/^./, (l) => l.toUpperCase()), t.entregas, "1"),
+        entradaNumero("km", "Km rodados (opcional)", t.km, "0.1"),
+        ...(lancado ? [{ nome: "categoria", rotulo: "Categoria do ganho lançado", tipo: "select", valor: lancado.categoria, opcoes: [...new Set([...CATEGORIAS.ganho, lancado.categoria])] }] : [])];
+    },
+    conferir: (v, t) => (!v.inicio || !v.fim ? "Informe início e término." : v.inicio === v.fim && t.inicio !== t.fim ? "Início e término não podem ser iguais." : !valorOk(v.ganhos) ? "Informe os ganhos do turno." : !Number.isInteger(v.entregas) || v.entregas < 0 ? "Informe a quantidade (número inteiro)."
+      : Number.isFinite(v.km) && v.km < 0 ? "Os km não podem ser negativos." : ""),
+    gravar(t, v) {
+      if (v.inicio !== t.inicio || v.fim !== t.fim) {          // sem mudar o horário, a duração medida continua
+        let minutos = paraMinutos(v.fim) - paraMinutos(v.inicio);
+        if (minutos <= 0) minutos += 1440;
+        Object.assign(t, { inicio: v.inicio, fim: v.fim, minutos: Math.max(1, minutos - (Number(t.pausaMin) || 0)), registro: "manual" });
+      }
+      Object.assign(t, { data: v.data, ganhos: arred(v.ganhos), entregas: v.entregas });
+      if (Number.isFinite(v.km)) t.km = v.km; else delete t.km;
+      salvarExtras("turnos");
+      acompanharNoFinanceiro("turno", t.id, { valor: t.ganhos, data: t.data, ...(v.categoria ? { categoria: v.categoria } : {}) });
+    }
+  },
+  atendimentos: {
+    titulo: "Editar atendimento",
+    campos: (a) => [
+      entradaTexto("nome", "Serviço", a.nome), entradaData("data", "Data", a.data),
+      ...(a.brinde ? [] : [entradaNumero("valor", "Valor cobrado (R$)", a.valor)]),       // brinde é sempre de valor zero
+      entradaTexto("observacao", "Observação (opcional)", a.observacao, { max: 120 })],
+    conferir: (v, a) => (!v.nome ? "Informe o serviço." : !a.brinde && !valorOk(v.valor) ? "Informe um valor válido (zero ou maior)." : ""),
+    gravar(a, v) {
+      const antes = a.valor, trocouNome = v.nome !== a.nome;
+      Object.assign(a, { nome: v.nome, data: v.data });
+      if (!a.brinde && arred(v.valor) !== a.valor) { a.valor = arred(v.valor); a.desconto = arred(Math.max(0, a.precoTabela - a.valor)); }
+      if (!(a.valor > 0)) delete a.recebido;                    // sem valor, nada a receber
+      if (v.observacao) a.observacao = v.observacao; else delete a.observacao;
+      salvarExtras("atendimentos");
+      if (antes === 0 && a.valor > 0) registrarMovimentacaoDeOrigem({ tipo: "servico", id: a.id }, { descricao: a.nome, tipo: "ganho", categoria: CATEGORIA_SERVICO, valor: a.valor, data: a.data });
+      else acompanharNoFinanceiro("servico", a.id, { valor: a.valor, data: a.data, ...(trocouNome ? { descricao: a.nome } : {}) });
+    }
+  }
+};
+
+let emEdicao = null;      // { nome, id, antes } do registro aberto no diálogo
+
+// Movimentação lançada por outro registro: edita a origem. Estimativa não se edita (é o resultado de uma conta): exclua e calcule de novo.
+function editarMovimentacao(id) {
+  const m = movimentacoes.find((x) => x.id === id), l = m && registroLigado(m);
+  if (!m) return;
+  if (l && l.lista === "estimativas") { toast("Este valor vem de um cálculo de trajeto. Para mudar, exclua e calcule de novo na Garagem.", true); return; }
+  if (l) editarRegistro(l.lista, m.origem.id); else editarRegistro("movimentacoes", id);
+}
+
+function editarRegistro(nome, id) {
+  const editor = EDITORES[nome], registro = editor && listaDaMemoria(nome).find((x) => x.id === id), dlg = $("dlgEditar");
+  if (!registro || !dlg || typeof dlg.showModal !== "function") return;
+  emEdicao = { nome, id, antes: JSON.stringify(registro) };
+  $("tituloEditar").textContent = editor.titulo;
+  const origem = { combustivel: "combustivel", manutencoes: "manutencao", turnos: "turno", atendimentos: "servico" }[nome];
+  $("notaEditar").hidden = !(origem && movimentacaoDaOrigem(origem, id));
+  aviso("msgEditar", "", false);
+  const caixa = $("camposEditar");
+  caixa.innerHTML = "";
+  editor.campos(registro).forEach((c) => {
+    const r = el("label", "", c.rotulo), e = el(c.tipo === "select" ? "select" : "input");
+    e.id = "editar-" + c.nome; r.htmlFor = e.id;
+    if (c.tipo === "select") c.opcoes.forEach((o) => { const x = el("option", "", o); x.value = o; e.append(x); });
+    else e.type = c.tipo;
+    if (c.tipo === "number") { e.min = "0"; e.step = c.passo; e.inputMode = c.passo === "1" ? "numeric" : "decimal"; }
+    if (c.max) e.maxLength = c.max;
+    e.value = c.valor;
+    caixa.append(r, e);
+  });
+  $("btnEditarSalvar").disabled = false;
+  if (!dlg.open) dlg.showModal();
+}
+
+async function aoSalvarEdicao(ev) {
+  ev.preventDefault();
+  if (!emEdicao) return;
+  const { nome, id, antes } = emEdicao, editor = EDITORES[nome], registro = listaDaMemoria(nome).find((x) => x.id === id);
+  if (!registro) return aviso("msgEditar", "Este registro foi excluído em outra janela. Nada foi alterado.", true);
+  if (JSON.stringify(registro) !== antes) return aviso("msgEditar", "Este registro mudou em outra janela ou aparelho. Feche e abra de novo para editar a versão atual.", true);
+  const v = {}, campos = editor.campos(registro);
+  campos.forEach((c) => { const t = $("editar-" + c.nome).value.trim(); v[c.nome] = c.tipo === "number" ? (t === "" ? NaN : Number(t)) : t; });
+  const datasRuins = campos.some((c) => c.tipo === "date" && !(RE_DATA.test(v[c.nome]) || (c.opcional && v[c.nome] === "")));
+  const erro = datasRuins ? "Informe uma data válida." : editor.conferir(v, registro);
+  if (erro) return aviso("msgEditar", erro, true);
+  const pequeno = campos.find((c) => c.passo === "0.01" && v[c.nome] > 0 && !(arred(v[c.nome]) > 0));      // viraria zero ao arredondar
+  if (pequeno) return aviso("msgEditar", pequeno.rotulo + ": o menor valor é 0,01.", true);
+  $("btnEditarSalvar").disabled = true;
+  const falha = await gravarOuDesfazer(() => editor.gravar(registro, v));
+  $("btnEditarSalvar").disabled = false;
+  if (falha) return aviso("msgEditar", falha, true);
+  fecharEdicao();
+  atualizarTela();
+  toast("Alteração salva.");
+}
+function fecharEdicao() { emEdicao = null; const d = $("dlgEditar"); if (d.open) d.close(); }
+
+if ($("dlgEditar")) {
+  $("formEditar").addEventListener("submit", aoSalvarEdicao);
+  $("btnEditarCancelar").addEventListener("click", fecharEdicao);
+  $("dlgEditar").addEventListener("close", () => { emEdicao = null; });
+}

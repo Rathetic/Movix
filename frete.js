@@ -8,7 +8,7 @@
    à mão (modo manual) e o cálculo continua igual.
 
    Guarda neste aparelho (localStorage, NÃO sincroniza e NÃO entra no backup):
-     preço por km e origem padrão. Não guarda histórico de orçamentos.
+     preço por km e a última origem digitada. Não guarda histórico de orçamentos.
    Depende de script.js ($, el, linhaInfo, toast, formatarMoeda) e config.js.
    ===================================================== */
 (function () {
@@ -17,9 +17,10 @@
   const CHAVE_FRETE = "motograna:frete";
   const ORS_URL_PADRAO = "https://api.heigit.org/openrouteservice";     // rotas
   const GEOCODE_URL_PADRAO = "https://api.heigit.org/pelias/v1";        // busca de endereços (serviço separado)
-  const ORIGEM_PADRAO = "Vassouras, RJ";
+  // Até a 1.1 o app vinha com uma origem preenchida: se ela ficou gravada sem o usuário digitar, é descartada. Aqui fica só o código do texto (FNV-1a).
+  const CODIGO_ORIGEM_ANTIGA = 2259291208;
+  const codigoTexto = (t) => { let h = 0x811c9dc5; for (const c of String(t).split("")) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0; return h; };
   const PRECO_KM_PADRAO = 1;
-  const FOCO_BUSCA = { lon: -43.66, lat: -22.4 };   // prioriza resultados perto de Vassouras
   const ESPERA_BUSCA_MS = 600;                       // evita gastar a cota enquanto digita
   const TEMPO_LIMITE_MS = 12000;
 
@@ -144,18 +145,18 @@
       .filter((l) => Number.isFinite(l.lon) && Number.isFinite(l.lat));
   }
 
-  const parametrosBusca = (texto, tamanho) => ({
+  // perto: a origem já escolhida pelo usuário, se houver (prioriza resultados próximos); sem ela, busca no Brasil todo
+  const parametrosBusca = (texto, tamanho, perto) => ({
     text: texto,
     "boundary.country": "BR",
     size: String(tamanho),
-    "focus.point.lon": String(FOCO_BUSCA.lon),
-    "focus.point.lat": String(FOCO_BUSCA.lat)
+    ...(perto ? { "focus.point.lon": String(perto.lon), "focus.point.lat": String(perto.lat) } : {})
   });
 
-  const sugerirLugares = async (texto) => lerLugares(await pedirOrs("/autocomplete", parametrosBusca(texto, 5), true));
+  const sugerirLugares = async (texto, perto) => lerLugares(await pedirOrs("/autocomplete", parametrosBusca(texto, 5, perto), true));
 
-  async function resolverLugar(texto) {
-    const lugares = lerLugares(await pedirOrs("/search", parametrosBusca(texto, 1), true));
+  async function resolverLugar(texto, perto) {
+    const lugares = lerLugares(await pedirOrs("/search", parametrosBusca(texto, 1, perto), true));
     if (!lugares.length) throw erroFrete("Não encontrei o local “" + texto + "”. Tente incluir a cidade e o estado.", "sem-lugar");
     return lugares[0];
   }
@@ -208,8 +209,8 @@
     // Valores guardados neste aparelho
     const salvo = lerConfigFrete();
     campos.preco.value = Number.isFinite(lerNumero(salvo.precoKm)) && lerNumero(salvo.precoKm) > 0 ? salvo.precoKm : PRECO_KM_PADRAO;
-    const origemSalva = salvo.origem && salvo.origem.texto ? salvo.origem : null;
-    campos.origem.value = origemSalva ? origemSalva.texto : ORIGEM_PADRAO;
+    const origemSalva = salvo.origem && salvo.origem.texto && (salvo.origemDigitada || codigoTexto(salvo.origem.texto) !== CODIGO_ORIGEM_ANTIGA) ? salvo.origem : null;
+    campos.origem.value = origemSalva ? origemSalva.texto : "";
     if (origemSalva && Number.isFinite(origemSalva.lon) && Number.isFinite(origemSalva.lat)) estado.origem = origemSalva;
 
     const status = (texto, erro) => {
@@ -292,9 +293,9 @@
         // Guardamos o texto como o usuário digitou/escolheu, para não buscar o mesmo local de novo
         if (!estado.origem || estado.origem.texto !== o) {
           estado.origem = { ...(await resolverLugar(o)), texto: o };
-          salvarConfigFrete({ origem: estado.origem });
+          salvarConfigFrete({ origem: estado.origem, origemDigitada: true });
         }
-        if (!estado.destino || estado.destino.texto !== d) estado.destino = { ...(await resolverLugar(d)), texto: d };
+        if (!estado.destino || estado.destino.texto !== d) estado.destino = { ...(await resolverLugar(d, estado.origem)), texto: d };
         const km = await distanciaPorEstrada(estado.origem, estado.destino);
         estado.distancia = { km, origem: o, destino: d };
         status("Distância calculada pelo OpenRouteService.", false);
@@ -320,7 +321,7 @@
       campo.addEventListener("input", () => {
         // Editou o texto: a escolha anterior e a distância deixam de valer
         if (estado[chaveEstado] && estado[chaveEstado].texto !== campo.value.trim()) estado[chaveEstado] = null;
-        if (chaveEstado === "origem") salvarConfigFrete({ origem: { texto: campo.value.trim() } });
+        if (chaveEstado === "origem") salvarConfigFrete({ origem: { texto: campo.value.trim() }, origemDigitada: true });
         if (estado.modo === "auto") status("");   // some o aviso do cálculo anterior
         renderizar();
         clearTimeout(timer);
@@ -329,8 +330,9 @@
         timer = setTimeout(async () => {
           const meu = ++pedido;
           try {
-            let lugares = cacheBusca.get(texto.toLowerCase());
-            if (!lugares) { lugares = await sugerirLugares(texto); cacheBusca.set(texto.toLowerCase(), lugares); }
+            const perto = chaveEstado === "destino" ? estado.origem : null, chaveBusca = texto.toLowerCase() + (perto ? "|" + perto.lon + "," + perto.lat : "");
+            let lugares = cacheBusca.get(chaveBusca);
+            if (!lugares) { lugares = await sugerirLugares(texto, perto); cacheBusca.set(chaveBusca, lugares); }
             if (meu !== pedido || campo.value.trim() !== texto) return;   // chegou atrasada
             lista.innerHTML = "";
             lugares.forEach((lugar) => {
@@ -340,7 +342,7 @@
               b.addEventListener("click", () => {
                 campo.value = lugar.texto;
                 estado[chaveEstado] = lugar;
-                if (chaveEstado === "origem") salvarConfigFrete({ origem: lugar });
+                if (chaveEstado === "origem") salvarConfigFrete({ origem: lugar, origemDigitada: true });
                 fechar();
                 renderizar();
               });

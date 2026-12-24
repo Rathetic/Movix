@@ -1,0 +1,38 @@
+    <!-- Formulário da página de exclusão (anexado pelo gerador ao texto de docs/legal/exclusao-de-conta.md).
+         Comportamento em excluir-conta.js. Nada é guardado neste navegador: a sessão fica só na memória da página. -->
+    <section id="pedido" class="pedido" aria-labelledby="tituloPedido">
+      <h2 id="tituloPedido">Pedir a exclusão por esta página</h2>
+
+      <div id="blocoSemServico" class="cartao alerta" role="status" hidden>
+        <p id="textoSemServico">A exclusão automática ainda não está disponível. Peça a exclusão por e-mail, a partir do e-mail da conta.</p>
+        <a id="linkSemServico" class="botao botao-principal" href="mailto:movix.privacidade@gmail.com">Pedir a exclusão por e-mail</a>
+      </div>
+
+      <form id="formEntrar" class="cartao" novalidate>
+        <h3>Entre com a conta que quer excluir</h3>
+        <label for="email">E-mail</label>
+        <input type="email" id="email" autocomplete="email" inputmode="email" maxlength="254">
+        <label for="senha">Senha</label>
+        <input type="password" id="senha" autocomplete="current-password" maxlength="200">
+        <p id="mensagemEntrar" class="aviso" role="alert"></p>
+        <button type="submit" id="btnEntrar" class="botao botao-principal">Continuar</button>
+      </form>
+
+      <form id="formConfirmar" class="cartao" hidden novalidate>
+        <h3>Confirmar a exclusão</h3>
+        <p id="contaConfirmar"></p>
+        <label class="check"><input type="checkbox" id="confirma"> Entendi que a conta é bloqueada agora e que os dados dela serão apagados do servidor em 30 dias, sem volta</label>
+        <p id="mensagemConfirmar" class="aviso" role="alert"></p>
+        <button type="submit" id="btnExcluir" class="botao botao-perigo">Excluir minha conta</button>
+        <button type="button" id="btnVoltar" class="botao botao-secundario">Voltar</button>
+      </form>
+
+      <div id="blocoPendente" class="cartao" hidden>
+        <h3>Exclusão agendada</h3>
+        <p id="textoPendente"></p>
+        <p id="mensagemPendente" class="aviso" role="alert"></p>
+        <button type="button" id="btnDesistir" class="botao botao-secundario">Desistir da exclusão</button>
+      </div>
+
+      <div id="blocoFeito" class="cartao sucesso" role="status" hidden></div>
+    </section>

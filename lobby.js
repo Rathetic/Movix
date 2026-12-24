@@ -47,8 +47,18 @@ function voltarParaLobby() {
 }
 
 function usarSemConta() {
+  const dlg = $("dlgIdade");
+  if (!maioridadeDeclarada()) {
+    if (typeof dlg.showModal !== "function") { if (!confirm("Você tem 18 anos ou mais?")) return; declararMaioridade(); }
+    else { $("avisoDlgIdade").textContent = ""; dlg.showModal(); return; }
+  }
   definirModoLocal(true);
   aplicarTela("app");
+}
+function aoConfirmarIdade() {
+  declararMaioridade();
+  $("dlgIdade").close();
+  usarSemConta();
 }
 
 function aoVoltarNoNavegador() {
@@ -57,7 +67,7 @@ function aoVoltarNoNavegador() {
 }
 
 // auth.js avisa quando entra ou sai uma sessão (login, logout, sessão expirada)
-function aoMudarSessao(ev) {
+function aoMudarSessaoNoLobby(ev) {
   if (ev.detail.logado) {
     definirModoLocal(false);
     if (history.state && history.state.movix === "auth") history.replaceState(null, "");
@@ -72,8 +82,11 @@ function iniciarLobby() {
   $("lobbyEntrar").addEventListener("click", () => abrirAuth("entrar"));
   $("lobbyCriar").addEventListener("click", () => abrirAuth("criar"));
   $("lobbyLocal").addEventListener("click", usarSemConta);
+  $("btnDlgIdadeSim").addEventListener("click", aoConfirmarIdade);
+  $("btnDlgIdadeNao").addEventListener("click", () => { $("avisoDlgIdade").textContent = "O Movix é destinado a pessoas com 18 anos ou mais."; });
+  $("btnDlgIdadeVoltar").addEventListener("click", () => $("dlgIdade").close());
   $("authVoltar").addEventListener("click", voltarParaLobby);
-  document.addEventListener("movix:auth", aoMudarSessao);
+  document.addEventListener("movix:auth", aoMudarSessaoNoLobby);
   window.addEventListener("popstate", aoVoltarNoNavegador);
   aplicarTela(telaInicial());
 }

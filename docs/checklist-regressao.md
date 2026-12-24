@@ -23,6 +23,14 @@ Teste em dois tamanhos: celular (≤ 700 px) e computador (≥ 900 px). Dica: fa
 - [ ] Central de alertas, Resumo de hoje e Desempenho preenchidos
 - [ ] Palavra de incentivo: "Outra frase" troca o texto
 
+## C2. Versão 1.2.0
+- [ ] Serviços: dois toques rápidos em "Registrar atendimento" gravam um só; "Registrar outro igual" libera mais um
+- [ ] Jornada: o aviso de localização aparece antes do pedido do sistema; "Agora não" mantém o turno e o km manual
+- [ ] Celular com Jornada, Frete e Serviços ligados: menu inferior em uma linha
+- [ ] Clientes, Serviços e Recebimentos com nomes longos: nenhuma palavra partida, rótulos e números separados
+- [ ] Frete: origem vazia no primeiro uso
+- [ ] APK: `npm test` e `NODE_PATH=$(npm root -g) node testes/android_chromium.js` antes de gerar; roteiro em aparelho em `docs/VERSAO-1.2.0.md`
+
 ## D. Gráficos
 - [ ] As 4 abas (Ganhos x Despesas, Lucro, Evolução, Despesas por categoria) trocam o gráfico
 - [ ] Filtros Período e Agrupar redesenham

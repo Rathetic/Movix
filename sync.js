@@ -6,8 +6,9 @@
 
    Como funciona (resumo):
    1. ENVIAR: compara cada registro local com a "foto" da última sincronização
-      (snapshot). Novos/alterados viram upsert; o que sumiu do aparelho vira
-      exclusão lógica (deleted_at) na nuvem. A ordem respeita as chaves
+      (snapshot). Novos/alterados viram upsert; o que o usuário EXCLUIU (marca de
+      exclusão, ver script.js) vira exclusão lógica (deleted_at) na nuvem. Registro
+      que apenas sumiu da lista é buscado de volta. A ordem respeita as chaves
       estrangeiras: veículos -> abastecimentos/manutenções -> movimentações.
    2. RECEBER: busca na nuvem o que mudou desde a última vez (updated_at) e
       aplica no aparelho. Exclusões de outros aparelhos chegam via deleted_at.
@@ -28,6 +29,10 @@
      devolve as linhas realmente atualizadas.
    • Cada ciclo pertence a UMA conta: troca de conta/logout/pausa cancela o ciclo
      e descarta respostas atrasadas.
+   • App fechado no meio do ciclo: o estado é gravado a cada lote e a cada página. ANTES de enviar, fica anotado o que vai
+     ser enviado (E.enviando) e, ANTES de aplicar uma página, o que vai ser aplicado (E.aplicando). Ao reabrir, a nuvem
+     é consultada antes de reenviar: se o envio já tinha chegado e outro aparelho mudou o registro depois, vale a nuvem.
+   • Várias abas: só uma sincroniza por vez (Web Lock) e o estado gravado por outra aba é relido no início do ciclo.
    Organização: 1 Estado • 2 Tabelas • 3 API REST • 4 Enviar • 5 Receber
                 • 6 Orquestração • 7 Ativação • 8 Tela • 9 Inicialização
    ===================================================== */
@@ -36,16 +41,29 @@ const SYNC_CHAVE = "movix:sync";               // estado da sincronização (nã
 const BACKUP_PREVENTIVO_CHAVE = "movix:backup-preventivo";
 const LOTE = 200, ESPERA_MS = 2500, JANELA_SEGURANCA_MS = 10000, LIMITE_PAGINA = 1000;
 const ESPERA_BACKUP_MS = 2000, ESPERA_BACKUP_MAX_MS = 30000;   // nova consulta à autorização do backup (recuo progressivo)
+const ESPERAS_RETRY_MS = [2000, 5000, 15000, 30000];   // novas tentativas após falha temporária; depois, só os gatilhos normais (60 s)
+// Limites de cada requisição. Inatividade: 30 s sem chegar nada. Absoluto: 180 s mesmo com dados chegando; uma página de 1000
+// registros (~343 KB sem compressão) cabe nele a partir de ~16 kbit/s, e uma conexão que "pinga" para sempre não prende o ciclo.
+const INATIVIDADE_MS = 30000, LIMITE_TOTAL_MS = 180000;
 // Chaves do LocalStorage que representam dados sincronizáveis. As demais chaves "motograna:" (veiculoAtivo, frete,
 // turnoAtual, turnoEncerrado) são preferências/estado do aparelho: gravá-las não dispara envio.
 const CHAVES_DADOS = ["motograna:movimentacoes", "motograna:combustivel", "motograna:manutencoes", "motograna:turnos", "motograna:objetivos",
   "motograna:veiculos", "motograna:metaSemanal", "motograna:metaMensal", "motograna:remuneracao", "motograna:perfil"];
 
-let estadoSync = null;      // { ativo, usuario, ultimoPull:{}, snapshot:{}, ultimaSync }
+const TRAVA_SYNC = "movix-sync", ESTADO_V = 2;
+let textoEstado = null;     // o estado como esta aba o leu ou gravou pela última vez (diferente do gravado = outra aba mexeu)
+let aplicacaoAoLer = false; // o estado lido tinha uma página pela metade: precisa ser relido depois das listas
+let estadoSync = null;      // { v, ativo, usuario, ultimoPull:{}, snapshot:{}, enviando:{}, aplicando, ultimaSync }
 let sincronizando = false, refazer = false, timerSync = null, aplicandoRemoto = false;
 let ultimoErroAvisado = "";
+let falhasSeguidas = 0;       // falhas temporárias consecutivas (posição em ESPERAS_RETRY_MS)
 let cicloAtual = null;       // { estado, usuario, ctrl, cancelado } do ciclo em andamento (um por vez)
+const ESPERA_OUTRA_ABA_MS = 8000;
+let timerOutraAba = null;
 let timerBackup = null, tentativasBackup = 0, usuarioVisto = null, ativando = false;
+// Última página já aplicada de uma tabela que falhou no meio, para a tentativa seguinte continuar dali. A chave é o próprio
+// objeto ultimoPull: ativação, restauração e recarga criam outro objeto e, com isso, recomeçam do cursor gravado.
+const paginasAplicadas = new WeakMap();   // ultimoPull -> { [tabela]: { ultima, maior, mudou } }
 let resultadoSync = { erro: "", offline: false, rejeitados: [], descartados: [], enviados: {}, recebidos: {} };
 
 /* ---------- 1. Estado ---------- */
@@ -58,11 +76,57 @@ const kmValido = (v) => (typeof v === "number" && isFinite(v) && v >= 0 ? v : nu
 const maiorKmValido = (...valores) => { const ok = valores.map(kmValido).filter((v) => v !== null); return ok.length ? Math.max(...ok) : null; };
 
 function carregarEstadoSync() {
-  try { estadoSync = JSON.parse(localStorage.getItem(SYNC_CHAVE)); } catch (erro) { estadoSync = null; }
-  if (!estadoSync || typeof estadoSync.usuario !== "string") estadoSync = null;
+  try { textoEstado = localStorage.getItem(SYNC_CHAVE); estadoSync = JSON.parse(textoEstado); } catch (erro) { estadoSync = null; }
+  if (!estadoSync || typeof estadoSync.usuario !== "string") { estadoSync = null; return; }
+  estadoSync.snapshot = estadoSync.snapshot || {}; estadoSync.ultimoPull = estadoSync.ultimoPull || {}; estadoSync.enviando = estadoSync.enviando || {};
+  if (estadoSync.v !== ESTADO_V) adotarEstadoAntigo(estadoSync);
+  aplicacaoAoLer = Boolean(estadoSync.aplicando);
+  concluirAplicacao(estadoSync);
 }
+const outraAbaMudouEstado = () => { try { return localStorage.getItem(SYNC_CHAVE) !== textoEstado; } catch (erro) { return false; } };
+// Sempre depois de reler as listas: concluirAplicacao confere o que a outra aba chegou a gravar nelas
+function atualizarEstadoDeOutraAba() { if (outraAbaMudouEstado() || aplicacaoAoLer) carregarEstadoSync(); }
 function salvarEstadoSync() {
-  try { if (estadoSync) localStorage.setItem(SYNC_CHAVE, JSON.stringify(estadoSync)); } catch (erro) { /* ignora */ }
+  if (!estadoSync) return false;
+  try { const texto = JSON.stringify(estadoSync); localStorage.setItem(SYNC_CHAVE, texto); MovixRegistro.anotar([], [[SYNC_CHAVE, texto]]); textoEstado = texto; aplicacaoAoLer = false; return true; } catch (erro) { return false; }
+}
+// Grava o andamento do ciclo. Sem gravar não é seguro continuar: ao reabrir, o app não saberia o que já foi feito.
+function gravarProgresso(E) {
+  if (estadoSync !== E) throw erroInterrompido("sessao_ou_estado");
+  if (outraAbaMudouEstado()) { if (cicloAtual) cicloAtual.cancelado = "outra_aba"; refazer = true; throw erroInterrompido("outra_aba"); }
+  if (!salvarEstadoSync()) throw erroSemEspaco();
+}
+// O que já foi anotado está mesmo no registro? Antes de falar com a nuvem e antes de dizer "sincronizado"
+async function confirmarNoAparelho() { try { await MovixRegistro.confirmado(); } catch (erro) { throw erroSemEspaco(erro); } checar(); }
+const erroSemEspaco = (causa) => { const e = new Error("não gravou no aparelho"); e.semEspaco = true; e.causa = causa; return e; };
+
+// Estado gravado por versões anteriores (sem marcas de exclusão nem anotações de envio):
+// • o que estava na foto e não está na lista era uma exclusão pendente;
+// • registro sem foto numa tabela já recebida: ou é novo daqui (não existe na nuvem) ou veio da nuvem e o app fechou antes de
+//   anotar. Fica como "envio incerto": se a nuvem tiver outra versão, vale a da nuvem.
+function adotarEstadoAntigo(E) {
+  TABELAS.forEach((t) => {
+    const snap = E.snapshot[t.nome] || {}, ids = new Set(t.lista().map((i) => i.id));
+    // lista ausente, ilegível ou ainda não carregada não é exclusão: nesse caso os registros voltam da nuvem
+    if (listaLegivel(t.local)) Object.keys(snap).forEach((id) => { if (!ids.has(id)) { try { marcarExclusao(t.local, id); } catch (erro) { /* sem espaço: o registro volta da nuvem */ } } });
+    if (!E.ultimoPull[t.nome]) return;
+    const env = (E.enviando[t.nome] = E.enviando[t.nome] || {});
+    t.lista().forEach((i) => { if (snap[i.id] === undefined) env[i.id] = { h: hashLinha(t, i) }; });
+  });
+  E.v = ESTADO_V;
+}
+
+// Página que estava sendo aplicada quando o app fechou: o que chegou a ser gravado na lista entra na foto; o resto volta a ser recebido
+function concluirAplicacao(E) {
+  const a = E.aplicando, t = a && TABELAS.find((x) => x.nome === a.tabela);
+  delete E.aplicando;
+  if (!t || !Array.isArray(a.marcas)) return;
+  const snap = (E.snapshot[t.nome] = E.snapshot[t.nome] || {}), mapa = new Map(t.lista().map((i) => [i.id, i]));
+  a.marcas.forEach(([id, h]) => {
+    const local = mapa.get(id);
+    if (h === null) { if (!local) delete snap[id]; }
+    else if (local && hashLinha(t, local) === h) snap[id] = h;
+  });
 }
 const usuarioAtual = () => (typeof sessao !== "undefined" && sessao ? sessao.user.id : null);
 // Conta com exclusão pendente (planos.js, Etapa 9): o banco recusa gravações dessa conta até ela desistir. A sync fica
@@ -75,29 +139,29 @@ const podeSincronizar = () => Boolean(estadoSync && estadoSync.ativo && usuarioA
 // paraLocal: banco -> local.  Ordem importa por causa das chaves estrangeiras
 // (turnos vem ANTES de movimentacoes: o ganho do turno aponta para o turno por turno_id).
 const TABELAS = [
-  { nome: "veiculos", lista: () => extras.veiculos, gravar: (l) => { extras.veiculos = l; salvarExtras("veiculos"); },
+  { nome: "veiculos", local: "veiculos", lista: () => extras.veiculos, gravar: (l, daNuvem) => { extras.veiculos = l; return salvarExtras("veiculos", daNuvem); },
     validar: (i) => itemExtraValido("veiculos", i),
     paraLinha: (v) => ({ id: v.id, tipo: v.tipo, marca: v.marca || "", modelo: v.modelo || "", ano: v.ano ? Number(v.ano) : null, placa: v.placa || null, apelido: v.apelido, km_atual: v.kmAtual }),
     paraLocal: (r) => ({ id: r.id, tipo: r.tipo, marca: r.marca, modelo: r.modelo, ano: r.ano == null ? "" : String(r.ano), placa: r.placa || "", apelido: r.apelido, kmAtual: Number(r.km_atual) }) },
-  { nome: "abastecimentos", lista: () => extras.combustivel, gravar: (l) => { extras.combustivel = l; salvarExtras("combustivel"); },
+  { nome: "abastecimentos", local: "combustivel", lista: () => extras.combustivel, gravar: (l, daNuvem) => { extras.combustivel = l; return salvarExtras("combustivel", daNuvem); },
     validar: (i) => itemExtraValido("combustivel", i),
     paraLinha: (c) => ({ id: c.id, veiculo_id: c.veiculoId, data: c.data, km_inicial: c.kmInicial, km_final: c.kmFinal, consumo_km_l: Math.round(c.consumo * 100) / 100, preco_litro: Math.round(c.preco * 1000) / 1000 }),
     paraLocal: (r) => ({ id: r.id, data: r.data, veiculoId: r.veiculo_id, kmInicial: Number(r.km_inicial), kmFinal: Number(r.km_final), consumo: Number(r.consumo_km_l), preco: Number(r.preco_litro), distancia: Number(r.distancia), litros: Number(r.litros), custo: Number(r.custo) }) },
-  { nome: "manutencoes", lista: () => extras.manutencoes, gravar: (l) => { extras.manutencoes = l; salvarExtras("manutencoes"); },
+  { nome: "manutencoes", local: "manutencoes", lista: () => extras.manutencoes, gravar: (l, daNuvem) => { extras.manutencoes = l; return salvarExtras("manutencoes", daNuvem); },
     validar: (i) => itemExtraValido("manutencoes", i),
     paraLinha: (m) => ({ id: m.id, veiculo_id: m.veiculoId, tipo: String(m.tipo).slice(0, 40), descricao: String(m.descricao).trim().slice(0, 60) || String(m.tipo).slice(0, 40), valor: m.valor, km: m.km, data: m.data, prox_km: numOuNulo(m.proxKm), prox_data: m.proxData || null }),
     paraLocal: (r) => { const m = { id: r.id, tipo: r.tipo, descricao: r.descricao, valor: Number(r.valor), km: Number(r.km), data: r.data, veiculoId: r.veiculo_id }; if (r.prox_km != null) m.proxKm = Number(r.prox_km); if (r.prox_data) m.proxData = r.prox_data; return m; } },
-  { nome: "turnos", lista: () => extras.turnos, gravar: (l) => { extras.turnos = l; salvarExtras("turnos"); },
+  { nome: "turnos", local: "turnos", lista: () => extras.turnos, gravar: (l, daNuvem) => { extras.turnos = l; return salvarExtras("turnos", daNuvem); },
     validar: (i) => itemExtraValido("turnos", i),
     paraLinha: (t) => ({ id: t.id, data: t.data, inicio: t.inicio, fim: t.fim, minutos: t.minutos, ganhos: t.ganhos, entregas: t.entregas, pausa_min: t.pausaMin || 0, registro: t.registro === "automático" ? "automatico" : "manual", km: numOuNulo(t.km), veiculo_id: typeof t.veiculoId === "string" && t.veiculoId ? t.veiculoId : null }),
     paraLocal: (r) => { const t = { id: r.id, data: r.data, inicio: String(r.inicio).slice(0, 5), fim: String(r.fim).slice(0, 5), minutos: Number(r.minutos), ganhos: Number(r.ganhos), entregas: Number(r.entregas), pausaMin: Number(r.pausa_min), registro: r.registro === "automatico" ? "automático" : "manual", veiculoId: r.veiculo_id || null }; if (r.km != null) t.km = Number(r.km); return t; } },
-  { nome: "movimentacoes", lista: () => movimentacoes, gravar: (l) => { movimentacoes = l; salvarDados(); },
+  { nome: "movimentacoes", local: "movimentacoes", lista: () => movimentacoes, gravar: (l, daNuvem) => { movimentacoes = l; return salvarDados(daNuvem); },
     validar: (i) => registroValido(i),
     paraLinha: (m) => ({ id: m.id, descricao: String(m.descricao).trim().slice(0, 60) || "Sem descrição", tipo: m.tipo, categoria: String(m.categoria).slice(0, 40), valor: m.valor, data: m.data,
       abastecimento_id: m.origem && m.origem.tipo === "combustivel" ? m.origem.id : null, manutencao_id: m.origem && m.origem.tipo === "manutencao" ? m.origem.id : null,
       turno_id: m.origem && m.origem.tipo === "turno" ? m.origem.id : null }),
     paraLocal: (r) => { const m = { id: r.id, descricao: r.descricao, tipo: r.tipo, categoria: r.categoria, valor: Number(r.valor), data: r.data }; if (r.abastecimento_id) m.origem = { tipo: "combustivel", id: r.abastecimento_id }; else if (r.manutencao_id) m.origem = { tipo: "manutencao", id: r.manutencao_id }; else if (r.turno_id) m.origem = { tipo: "turno", id: r.turno_id }; return m; } },
-  { nome: "objetivos", lista: () => extras.objetivos, gravar: (l) => { extras.objetivos = l; salvarExtras("objetivos"); },
+  { nome: "objetivos", local: "objetivos", lista: () => extras.objetivos, gravar: (l, daNuvem) => { extras.objetivos = l; return salvarExtras("objetivos", daNuvem); },
     validar: (i) => itemExtraValido("objetivos", i),
     paraLinha: (o) => ({ id: o.id, nome: String(o.nome).slice(0, 40), meta: o.meta, guardado: o.guardado }),
     paraLocal: (r) => ({ id: r.id, nome: r.nome, meta: Number(r.meta), guardado: Number(r.guardado) }) }
@@ -132,7 +196,7 @@ async function restFetch(caminho, { metodo = "GET", corpo, prefer, usuario, fora
   const ciclo = foraDoCiclo ? null : cicloAtual;
   const dono = usuario || (ciclo && ciclo.usuario) || usuarioAtual();
   if (dono && usuarioAtual() !== dono) throw erroInterrompido("sessao_mudou");
-  const cfg = lerConfiguracao(), token = await obterTokenValido();
+  const cfg = lerConfiguracao(), token = await obterTokenValido(ciclo && ciclo.ctrl.signal);
   // A renovação do token pode demorar. Nesse intervalo o usuário pode pausar a sync,
   // sair da conta ou o backup pode perder autorização. Revalidar ANTES de criar/enviar
   // a requisição impede que uma escrita atrasada chegue à nuvem depois do cancelamento.
@@ -143,35 +207,29 @@ async function restFetch(caminho, { metodo = "GET", corpo, prefer, usuario, fora
   if (ciclo) checar();
   else if (!backupAutoriza()) throw erroInterrompido("backup"); // inclui o registro da migração na ativação manual
   if (dono && usuarioAtual() !== dono) throw erroInterrompido("sessao_mudou");
-  const ctrl = new AbortController(), limite = setTimeout(() => ctrl.abort(), 30000);
-  const aoCancelar = () => ctrl.abort(), sinalCiclo = ciclo && ciclo.ctrl.signal;
-  if (sinalCiclo) {
-    if (sinalCiclo.aborted) ctrl.abort();
-    else sinalCiclo.addEventListener("abort", aoCancelar, { once: true });
-  }
-  if (ctrl.signal.aborted) { clearTimeout(limite); throw erroInterrompido((ciclo && ciclo.cancelado) || "ciclo_cancelado"); }
-  let resp;
+  let resp, dados, completo;
   try {
-    resp = await fetch(cfg.url + "/rest/v1/" + caminho, {
-      method: metodo, signal: ctrl.signal,
+    ({ resp, dados, completo } = await buscarJson(cfg.url + "/rest/v1/" + caminho, {
+      method: metodo,
       headers: { apikey: cfg.chave, Authorization: "Bearer " + token, "Content-Type": "application/json", ...(prefer ? { Prefer: prefer } : {}) },
       body: corpo ? JSON.stringify(corpo) : undefined
-    });
+    }, { sinal: ciclo && ciclo.ctrl.signal, inatividadeMs: INATIVIDADE_MS, totalMs: LIMITE_TOTAL_MS }));
+    if (metodo === "GET" && resp.ok && !completo) throw new Error("resposta incompleta");   // leitura sempre traz JSON: não é uma página vazia
   } catch (erro) {
     if (ciclo && ciclo.cancelado) throw erroInterrompido(ciclo.cancelado);
     const e = new Error("rede"); e.rede = true; throw e;
-  } finally { clearTimeout(limite); if (sinalCiclo) sinalCiclo.removeEventListener("abort", aoCancelar); }
-  let dados = null;
-  try { dados = await resp.json(); } catch (erro) { /* resposta vazia */ }
+  }
   if ((dono && usuarioAtual() !== dono) || (ciclo && ciclo.cancelado)) throw erroInterrompido((ciclo && ciclo.cancelado) || "sessao_mudou");   // resposta atrasada: descartada
   if (resp.status === 401 && repetir) {
     // Se outra chamada já renovou a sessão enquanto esta resposta chegava,
     // basta repetir com o token novo; caso contrário, compartilha o refresh.
     const tokenJaRenovado = Boolean(sessao && sessao.access_token !== token);
-    const renovou = tokenJaRenovado || await renovarSessao();
+    const renovou = tokenJaRenovado || await renovarSessao(ciclo && ciclo.ctrl.signal);
     if ((dono && usuarioAtual() !== dono) || (ciclo && ciclo.cancelado))
       throw erroInterrompido((ciclo && ciclo.cancelado) || "sessao_mudou");
     if (renovou) return restFetch(caminho, { metodo, corpo, prefer, usuario, foraDoCiclo }, false);
+    // A sessão continua guardada (recusa definitiva a teria encerrado, acima): a renovação falhou por ora. Não é pedido de login.
+    const e = new Error("Sessão não renovada."); e.status = 401; e.semSessao = true; throw e;
   }
   if (!resp.ok) {
     const e = new Error((dados && (dados.message || dados.hint)) || "erro " + resp.status);
@@ -183,22 +241,56 @@ async function restFetch(caminho, { metodo = "GET", corpo, prefer, usuario, fora
 }
 
 /* ---------- 4. Enviar (local -> nuvem) ---------- */
-async function enviarLote(t, lote, snap) {
+async function enviarLote(t, lote, E) {
+  const snap = E.snapshot[t.nome], env = E.enviando[t.nome];
   try {
     await restFetch(t.nome + "?on_conflict=user_id,id", { metodo: "POST", prefer: "resolution=merge-duplicates,return=minimal", corpo: lote.map((x) => ({ ...x.linha, deleted_at: null })) });
     checar();
-    lote.forEach((x) => { snap[x.linha.id] = x.h; });
+    lote.forEach((x) => { snap[x.linha.id] = x.h; delete env[x.linha.id]; });
     contar("enviados", t.nome, lote.length);
   } catch (e) {
-    if (!e.rejeicao) throw e;
-    if (lote.length > 1) { for (const x of lote) await enviarLote(t, [x], snap); return; } // isola o registro problemático
+    if (!e.rejeicao) {   // recusado antes de gravar: não é um envio incerto (rede, 408 e 5xx são)
+      if (e.semSessao || (e.status >= 400 && e.status < 500 && e.status !== 408)) lote.forEach((x) => { delete env[x.linha.id]; });
+      throw e;
+    }
+    if (lote.length > 1) { for (const x of lote) await enviarLote(t, [x], E); return; } // isola o registro problemático
+    delete env[lote[0].linha.id];
     resultadoSync.rejeitados.push({ tabela: t.nome, id: lote[0].linha.id, motivo: e.message, tipo: "envio" });
   }
 }
 
+// Situação atual destes registros na nuvem: Map(id -> linha)
+async function lerDaNuvem(t, ids) {
+  const mapa = new Map();
+  for (let k = 0; k < ids.length; k += 100) {
+    const linhas = await restFetch(t.nome + "?select=*&id=in." + listaFiltro(ids.slice(k, k + 100)));
+    if (!Array.isArray(linhas)) throw new Error("resposta inesperada do servidor ao conferir " + t.nome);
+    linhas.forEach((r) => { if (r && typeof r.id === "string") mapa.set(r.id, r); });
+  }
+  checar();
+  return mapa;
+}
+const linhaDaNuvem = (t, r) => { try { const i = t.paraLocal(r); return i && t.validar(i) ? t.paraLinha(i) : null; } catch (erro) { return null; } };
+
+// Um envio anterior ficou sem resposta. Ele chegou à nuvem e alguém mudou o registro DEPOIS dele? (então vale a nuvem)
+// anotado: { h, v, b } = o que foi enviado, a versão (updated_at) e a linha que a nuvem tinha antes.
+function envioChegouEMudou(anotado, nossa, h, r, naNuvem) {
+  if (!anotado || anotado.h !== h) return false;            // nada incerto, ou houve nova edição aqui: a alteração local continua pendente
+  if (anotado.v !== undefined && r.updated_at === anotado.v) return false;   // a nuvem não mudou desde antes do envio
+  if (!anotado.b || !naNuvem) return true;                  // não existia lá: se existe agora, foi este envio que chegou
+  const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b), mudados = Object.keys(nossa).filter((c) => !igual(nossa[c], anotado.b[c]));
+  return mudados.length > 0 && !mudados.some((c) => igual(naNuvem[c], anotado.b[c]));   // algum campo nosso ainda está como antes = não chegou
+}
+
+function confirmarExclusao(t, id, snap, env) {
+  delete snap[id]; delete env[id];
+  try { marcarExclusao(t.local, id, true); } catch (erro) { /* a marca pendente continua: será confirmada de novo */ }
+}
+
 // Exclusão lógica CONFIRMADA: o PATCH devolve as linhas realmente atualizadas (RLS pode filtrar linhas em silêncio).
 // Só o que a nuvem confirma (ou já tinha como excluído) sai do snapshot; o resto continua pendente e é reportado.
-async function excluirLogicamente(t, ids, snap) {
+async function excluirLogicamente(t, ids, E) {
+  const snap = E.snapshot[t.nome], env = E.enviando[t.nome];
   const atualizadas = await restFetch(t.nome + "?select=id&deleted_at=is.null&id=in." + listaFiltro(ids),
     { metodo: "PATCH", prefer: "return=representation", corpo: { deleted_at: new Date().toISOString() } });
   const feitos = new Set(Array.isArray(atualizadas) ? atualizadas.map((r) => String(r.id)) : []);
@@ -210,17 +302,17 @@ async function excluirLogicamente(t, ids, snap) {
   }
   checar();
   ids.forEach((id) => {
-    if (feitos.has(id) || jaExcluidos.has(id)) { delete snap[id]; return; }
+    if (feitos.has(id) || jaExcluidos.has(id)) { confirmarExclusao(t, id, snap, env); return; }
     resultadoSync.rejeitados.push({ tabela: t.nome, id, motivo: "exclusão não confirmada pela nuvem", tipo: "exclusao" });
   });
 }
 
 // Aparelho com cópia antiga não derruba o hodômetro da nuvem: antes do upsert, lê o km_atual que a nuvem já tem para os
 // veículos que serão enviados e, se ele for maior que o local, adota o maior (aqui e na linha enviada). Só o km muda.
-async function protegerKmAntesDeEnviar(t, sujos) {
-  const remotos = new Map();
-  for (let k = 0; k < sujos.length; k += 100) {
-    const ids = sujos.slice(k, k + 100).map((x) => x.linha.id);
+async function protegerKmAntesDeEnviar(t, sujos, nuvem) {
+  const remotos = new Map([...nuvem].map(([id, r]) => [id, Number(r.km_atual)])), faltam = sujos.map((x) => x.linha.id).filter((id) => !remotos.has(id));
+  for (let k = 0; k < faltam.length; k += 100) {
+    const ids = faltam.slice(k, k + 100);
     const linhas = await restFetch(t.nome + "?select=id,km_atual&id=in." + listaFiltro(ids));
     (Array.isArray(linhas) ? linhas : []).forEach((r) => { if (r && typeof r.id === "string") remotos.set(r.id, Number(r.km_atual)); });
   }
@@ -237,15 +329,50 @@ async function protegerKmAntesDeEnviar(t, sujos) {
   if (mudou) { aplicandoRemoto = true; try { t.gravar(t.lista()); } finally { aplicandoRemoto = false; } }
 }
 
+// Devolve true se algo daqui mudou (registro que valeu o da nuvem ou que tinha sumido da lista)
 async function enviarTabela(t, E) {
-  const snap = (E.snapshot[t.nome] = E.snapshot[t.nome] || {});
-  const locais = t.lista(), ids = new Set(), sujos = [];
-  locais.forEach((i) => { ids.add(i.id); const linha = t.paraLinha(i), h = hashTexto(JSON.stringify(linha)); if (snap[i.id] !== h) sujos.push({ linha, h }); });
-  if (t.nome === "veiculos" && sujos.length) await protegerKmAntesDeEnviar(t, sujos);
-  for (let k = 0; k < sujos.length; k += LOTE) await enviarLote(t, sujos.slice(k, k + LOTE), snap);
+  const snap = (E.snapshot[t.nome] = E.snapshot[t.nome] || {}), env = (E.enviando[t.nome] = E.enviando[t.nome] || {});
+  const ids = new Set(), sujos = [], trazer = [];
+  t.lista().forEach((i) => { ids.add(i.id); const linha = t.paraLinha(i), h = hashTexto(JSON.stringify(linha)); if (snap[i.id] !== h) sujos.push({ linha, h }); else delete env[i.id]; });
+  const marcas = new Map(listarMarcas(t.local).filter((m) => !ids.has(m.id)).map((m) => [m.id, m]));
+  const excluir = [...marcas.values()].filter((m) => !m.nuvem).map((m) => m.id);
+  const sumidos = Object.keys(snap).filter((id) => !ids.has(id) && !(marcas.has(id) && !marcas.get(id).nuvem));   // sem exclusão pendente do usuário
 
-  const apagados = Object.keys(snap).filter((id) => !ids.has(id)); // existiam e sumiram daqui
-  for (let k = 0; k < apagados.length; k += 100) await excluirLogicamente(t, apagados.slice(k, k + 100), snap);
+  // Confere a nuvem antes de enviar ou excluir. Primeiro envio de uma tabela, sem nada incerto: não há o que conferir.
+  const conferir = sujos.map((x) => x.linha.id).filter((id) => env[id] || snap[id] !== undefined || E.ultimoPull[t.nome]).concat(excluir, sumidos);
+  const nuvem = conferir.length ? await lerDaNuvem(t, conferir) : new Map();
+
+  sumidos.forEach((id) => { delete snap[id]; delete env[id]; const r = nuvem.get(id); if (r && !r.deleted_at) trazer.push(r); });
+  let enviar = [];
+  sujos.forEach((x) => {
+    const id = x.linha.id, r = nuvem.get(id), naNuvem = r ? linhaDaNuvem(t, r) : null;
+    if (naNuvem && !r.deleted_at && hashTexto(JSON.stringify(naNuvem)) === x.h) { snap[id] = x.h; delete env[id]; return; }   // já está lá, igual
+    if (r && envioChegouEMudou(env[id], x.linha, x.h, r, naNuvem)) { snap[id] = x.h; delete env[id]; trazer.push(r); return; }
+    enviar.push({ ...x, v: r ? r.updated_at : undefined, b: naNuvem });
+  });
+  const excluirNaNuvem = excluir.filter((id) => {
+    const r = nuvem.get(id);
+    if (!r || r.deleted_at) { confirmarExclusao(t, id, snap, env); return false; }
+    const naNuvem = linhaDaNuvem(t, r), h = naNuvem && hashTexto(JSON.stringify(naNuvem)), conhecida = snap[id] !== undefined ? snap[id] : env[id] && env[id].h;
+    if (h === null || conhecida === undefined || h === conhecida || (env[id] && h === env[id].h)) return true;
+    // outro aparelho editou o registro sem este aparelho ter visto: a edição vence a exclusão
+    try { desmarcarExclusao(t.local, id); } catch (erro) { /* ignora */ }
+    delete snap[id]; delete env[id]; trazer.push(r);
+    return false;
+  });
+  const mudou = trazer.length ? aplicarLinhas(t, trazer, E) : false;
+  if (conferir.length) gravarProgresso(E);
+
+  if (t.nome === "veiculos" && enviar.length) await protegerKmAntesDeEnviar(t, enviar, nuvem);
+  for (let k = 0; k < enviar.length; k += LOTE) {
+    const lote = enviar.slice(k, k + LOTE);
+    lote.forEach((x) => { env[x.linha.id] = { h: x.h, ...(x.v !== undefined ? { v: x.v } : {}), ...(x.b ? { b: x.b } : {}) }; });
+    gravarProgresso(E);                                   // anotado ANTES de enviar
+    await confirmarNoAparelho();
+    try { await enviarLote(t, lote, E); } finally { if (estadoSync === E && !outraAbaMudouEstado()) salvarEstadoSync(); }
+  }
+  for (let k = 0; k < excluirNaNuvem.length; k += 100) { await excluirLogicamente(t, excluirNaNuvem.slice(k, k + 100), E); gravarProgresso(E); }
+  return mudou;
 }
 
 // Metas ficam na tabela configuracoes (1 linha por usuário)
@@ -271,18 +398,30 @@ async function enviarConfig(E) {
   const sujo = snap.hash === undefined ? Object.values(l).some((v) => v !== null) : snap.hash !== h;
   snap.sujo = sujo;
   if (!sujo) return;
+  // Envio anterior sem resposta e a nuvem mudou depois dele: vale a nuvem (receberConfig a traz). Mesma regra dos registros.
+  const env = E.enviando, anterior = env.configuracoes;
+  const simples = (o) => ["meta_semanal", "meta_mensal", "ganho_fixo_turno", "valor_por_entrega"].reduce((r, c) => { if (l[c] !== undefined) r[c] = Number(o[c]) > 0 ? Number(o[c]) : null; return r; }, {});
+  let v, b = null;
+  if (anterior || snap.hash !== undefined) {
+    const linhas = await restFetch("configuracoes?select=*&user_id=eq." + encodeURIComponent(E.usuario));
+    checar();
+    if (Array.isArray(linhas) && linhas.length) { v = linhas[0].updated_at; b = simples(linhas[0]); }
+    if (b && envioChegouEMudou(anterior, simples(l), h, { updated_at: v }, b)) { snap.hash = h; snap.sujo = false; delete env.configuracoes; gravarProgresso(E); return; }
+  }
+  env.configuracoes = { h, ...(v !== undefined ? { v } : {}), ...(b ? { b } : {}) };
+  gravarProgresso(E);
   const enviar = (campos) => restFetch("configuracoes?on_conflict=user_id", { metodo: "POST", prefer: "resolution=merge-duplicates,return=minimal", corpo: { user_id: E.usuario, ...campos } });
   try {
     await enviar(l);
     checar();
-    snap.hash = h;
+    snap.hash = h; delete env.configuracoes; gravarProgresso(E);
   } catch (e) {
     if (!colunasRemuneracao || !erroColunaRemuneracao(e)) throw e;
     colunasRemuneracao = false;               // colunas ainda não existem: segue só com as metas
     const base = linhaConfig();
     await enviar(base);
     checar();
-    snap.hash = hashTexto(JSON.stringify(base));
+    snap.hash = hashTexto(JSON.stringify(base)); delete env.configuracoes; gravarProgresso(E);
   }
 }
 
@@ -305,10 +444,12 @@ async function enviarVeiculoAtivo(E) {
 
 /* ---------- 5. Receber (nuvem -> local) ---------- */
 // Aplica UMA página de linhas, de forma síncrona (nada do usuário pode se intercalar) e idempotente (mapa por id).
-// O snapshot só é atualizado depois que os dados foram gravados.
+// O que vai ser aplicado é anotado (E.aplicando) antes de gravar os dados e entra no snapshot, também gravado, logo depois.
 function aplicarLinhas(t, linhas, E) {
   const snap = (E.snapshot[t.nome] = E.snapshot[t.nome] || {});
+  atualizarDeOutrasAbas(t.local);          // parte do que as outras abas já gravaram
   const mapa = new Map(t.lista().map((i) => [i.id, i]));
+  const ganhos = [];                       // [antes, depois] de ganhos de atendimento que a nuvem mudou
   const marcas = [];                       // [id, hash | null]: aplicadas ao snapshot só depois de gravar
   let mudou = false;
   linhas.forEach((r) => {
@@ -325,7 +466,7 @@ function aplicarLinhas(t, linhas, E) {
     if (!novo || !t.validar(novo)) { resultadoSync.descartados.push({ tabela: t.nome, id: r.id, motivo: "registro da nuvem em formato inválido" }); return; }
     // ganho de um atendimento (origem "servico", MOVIX 2.0 etapa 4): o servidor ainda não tem a coluna (migration 009),
     // então a linha volta sem origem; o vínculo local é mantido para excluir atendimento e ganho juntos.
-    if (t.nome === "movimentacoes" && !novo.origem && local && local.origem && local.origem.tipo === "servico") novo.origem = { ...local.origem };
+    if (t.nome === "movimentacoes" && !novo.origem && local && local.origem && ["servico", "estimativa"].includes(local.origem.tipo)) novo.origem = { ...local.origem };
     const h = hashLinha(t, novo);
     const ehVeiculo = t.nome === "veiculos" && local;
     const kmMaior = ehVeiculo ? maiorKmValido(novo.kmAtual, local.kmAtual) : null;
@@ -333,7 +474,8 @@ function aplicarLinhas(t, linhas, E) {
       if (kmMaior !== null && kmMaior !== local.kmAtual) { mapa.set(r.id, { ...local, kmAtual: kmMaior }); mudou = true; refazer = true; }   // ...mas o km nunca diminui
       return;
     }
-    if (!local && snap[r.id] !== undefined) return;                              // exclusão local ainda não confirmada na nuvem: não ressuscita
+    const marca = local ? null : marcaExclusao(t.local, r.id);
+    if (marca && !marca.nuvem) return;                                           // exclusão local ainda não confirmada na nuvem: não ressuscita
     if (kmMaior !== null && kmMaior !== novo.kmAtual) {                          // nuvem com km menor (ex.: aparelho com cópia antiga)
       const corrigido = { ...novo, kmAtual: kmMaior };                           // demais campos vêm da nuvem; o km local maior é mantido
       if (hashLocal !== hashLinha(t, corrigido)) { mapa.set(r.id, corrigido); mudou = true; }
@@ -341,22 +483,51 @@ function aplicarLinhas(t, linhas, E) {
       refazer = true;
       return;
     }
-    if (!local || hashLocal !== h) { mapa.set(r.id, novo); mudou = true; if (!local) contar("recebidos", t.nome, 1); }
+    if (!local || hashLocal !== h) { mapa.set(r.id, novo); mudou = true; if (!local) contar("recebidos", t.nome, 1); else if (novo.origem && novo.origem.tipo === "servico") ganhos.push([local, novo]); }
     marcas.push([r.id, h]);
   });
-  if (mudou) { aplicandoRemoto = true; try { t.gravar([...mapa.values()]); } finally { aplicandoRemoto = false; } }
-  marcas.forEach(([id, h]) => { if (h === null) delete snap[id]; else snap[id] = h; });
+  if (mudou) {
+    E.aplicando = { tabela: t.nome, marcas };
+    gravarProgresso(E);
+    aplicandoRemoto = true;
+    try { acertarAtendimentos(ganhos); if (!t.gravar([...mapa.values()], true)) throw erroSemEspaco(); } finally { aplicandoRemoto = false; }
+  }
+  const env = E.enviando[t.nome] || {};
+  marcas.forEach(([id, h]) => { if (h === null) delete snap[id]; else snap[id] = h; delete env[id]; });
+  delete E.aplicando;
+  if (marcas.length) gravarProgresso(E);
   return mudou;
+}
+
+// O atendimento fica só neste aparelho, mas o ganho dele sincroniza e pode ter sido editado em outro: o atendimento acompanha.
+// Só muda o que a nuvem mudou. Vai antes do ganho: se o app fechar entre os dois, a página é aplicada de novo e dá no mesmo.
+function acertarAtendimentos(ganhos) {
+  if (!ganhos.length) return;
+  atualizarDeOutrasAbas("atendimentos");
+  let mudou = false;
+  ganhos.forEach(([antes, depois]) => {
+    const a = extras.atendimentos.find((x) => x.id === depois.origem.id);
+    if (!a) return;
+    const texto = JSON.stringify(a);
+    if (depois.valor !== antes.valor && !a.brinde) { a.valor = depois.valor; a.desconto = arred(Math.max(0, a.precoTabela - a.valor)); }
+    if (depois.data !== antes.data) a.data = depois.data;
+    if (depois.descricao !== antes.descricao && antes.descricao === a.nome) a.nome = depois.descricao;
+    if (JSON.stringify(a) !== texto) mudou = true;
+  });
+  if (mudou && !salvarExtras("atendimentos", true)) throw erroSemEspaco();
 }
 
 // Paginação por (updated_at, id): ordem total e determinística. Com mais de LIMITE_PAGINA registros no mesmo
 // updated_at a próxima página começa DEPOIS do último (updated_at, id) recebido, sem repetir nem pular nada.
 // O cursor gravado (ultimoPull) só avança quando a tabela inteira foi lida e aplicada; falha = nada avança.
+// As páginas já aplicadas não são baixadas de novo: a tentativa seguinte continua da última (ver paginasAplicadas).
 async function receberTabela(t, E) {
   const ultimo = E.ultimoPull[t.nome] || "1970-01-01T00:00:00.000Z";
   // Recua alguns segundos: transações que terminaram depois não ficam para trás. Reaplicar é seguro (idempotente).
   const inicio = new Date(Math.max(0, tsParaMs(ultimo) - JANELA_SEGURANCA_MS)).toISOString();
-  let ultima = null, mudou = false, maior = ultimo;
+  const cursores = E.ultimoPull, parciais = paginasAplicadas.get(cursores) || {};
+  paginasAplicadas.set(cursores, parciais);
+  let { ultima, mudou, maior } = parciais[t.nome] || { ultima: null, mudou: false, maior: ultimo };
   for (;;) {
     checar();
     const filtro = ultima
@@ -372,9 +543,12 @@ async function receberTabela(t, E) {
     if (ultima) { const c = compararTs(fim.updated_at, ultima.updated_at); if (c < 0 || (c === 0 && !(fim.id > ultima.id))) throw new Error("paginação não avançou em " + t.nome); }
     ultima = { updated_at: fim.updated_at, id: fim.id };
     if (compararTs(fim.updated_at, maior) > 0) maior = fim.updated_at;
+    parciais[t.nome] = { ultima, mudou, maior };
     if (linhas.length < LIMITE_PAGINA) break;
   }
+  delete parciais[t.nome];
   E.ultimoPull[t.nome] = maior;
+  gravarProgresso(E);
   return mudou;
 }
 
@@ -400,8 +574,8 @@ async function receberConfig(E) {
   let mudou = false;
   aplicandoRemoto = true;
   try {
-    if (sem !== metaSemanal) { metaSemanal = sem; sem ? localStorage.setItem(CHAVE_META, String(sem)) : localStorage.removeItem(CHAVE_META); $("campoMeta").value = sem || ""; mudou = true; }
-    if (men !== metaMensal) { metaMensal = men; men ? localStorage.setItem(CHAVE_META_MENSAL, String(men)) : localStorage.removeItem(CHAVE_META_MENSAL); $("campoMetaMensal").value = men || ""; mudou = true; }
+    if (sem !== metaSemanal) { metaSemanal = sem; gravarPreferencia(CHAVE_META, sem ? String(sem) : null); $("campoMeta").value = sem || ""; mudou = true; }
+    if (men !== metaMensal) { metaMensal = men; gravarPreferencia(CHAVE_META_MENSAL, men ? String(men) : null); $("campoMetaMensal").value = men || ""; mudou = true; }
     // perfil profissional da nuvem: vale o mais recente (atualizadoEm); aparelho sem perfil adota o da nuvem
     const prefs = colunasRemuneracao && linhas[0].preferencias && typeof linhas[0].preferencias === "object" && !Array.isArray(linhas[0].preferencias) ? linhas[0].preferencias : null;
     if (prefs) {
@@ -413,19 +587,20 @@ async function receberConfig(E) {
     }
     if (fixo !== remuneracao.fixo || porEntrega !== remuneracao.porEntrega) {   // vale só para turnos futuros; turnos antigos não são tocados
       remuneracao = { fixo, porEntrega };
-      remuneracaoAtiva() ? localStorage.setItem(CHAVE_REMUNERACAO, JSON.stringify(remuneracao)) : localStorage.removeItem(CHAVE_REMUNERACAO);
+      gravarPreferencia(CHAVE_REMUNERACAO, remuneracaoAtiva() ? JSON.stringify(remuneracao) : null);
       $("ganhoFixoTurno").value = fixo || ""; $("valorEntregaTurno").value = porEntrega || "";
       mudou = true;
     }
   } finally { aplicandoRemoto = false; }
   snap.hash = hashTexto(JSON.stringify(linhaConfigCompleta()));
+  gravarProgresso(E);
   return mudou;
 }
 
 // O veículo padrão vazio criado em cada aparelho novo some quando a nuvem já tem veículos de verdade
 function removerVeiculoPadraoVazio() {
   if (extras.veiculos.length < 2) return false;
-  const usado = (v) => extras.combustivel.some((c) => c.veiculoId === v.id) || extras.manutencoes.some((m) => m.veiculoId === v.id);
+  const usado = (v) => extras.combustivel.some((c) => c.veiculoId === v.id) || extras.estimativas.some((c) => c.veiculoId === v.id) || extras.manutencoes.some((m) => m.veiculoId === v.id);
   const sobra = extras.veiculos.find((v) => v.apelido === "Minha moto" && !v.marca && !v.modelo && !v.placa && v.kmAtual === 0 && !usado(v));
   if (!sobra) return false;
   extras.veiculos = extras.veiculos.filter((v) => v.id !== sobra.id);
@@ -434,9 +609,13 @@ function removerVeiculoPadraoVazio() {
 }
 
 /* ---------- 6. Orquestração ---------- */
+const CAUSAS_SYNC = { [ERRO_ESPACO]: "Sem espaço neste aparelho para salvar com segurança.", [ERRO_DEMORA]: "O aparelho demorou demais para salvar.",
+  [ERRO_INDISPONIVEL]: "O armazenamento do app não está disponível.", [ERRO_VERSAO]: "Esta janela está desatualizada: atualize a página.", [ERRO_RESTAURANDO]: "Um backup está sendo restaurado." };
 function traduzirErroSync(e) {
+  if (e.semEspaco) return (CAUSAS_SYNC[mensagemDaFalha(e.causa)] || (e.causa ? "Não foi possível salvar neste aparelho com segurança." : CAUSAS_SYNC[ERRO_ESPACO]))
+    + " A sincronização parou; nada foi apagado da nuvem.";
   if (e.rede) return "";
-  if (e.semSessao) return "Sessão indisponível. Entre novamente.";
+  if (e.semSessao) return usuarioAtual() ? "Não foi possível renovar a sessão agora. O app tenta de novo sozinho." : "Sessão indisponível. Entre novamente.";
   if (e.status === 401) return "O servidor não reconheceu a sessão. Entre novamente.";
   if (e.status === 403) return "O servidor negou o acesso (RLS). Confira se o SQL da etapa 3.1 foi executado inteiro.";
   if (e.status === 404) return "Tabela não encontrada no Supabase. Execute o SQL da etapa 3.1.";
@@ -448,6 +627,18 @@ function traduzirErroSync(e) {
 function backupAutoriza() {
   try { return typeof MovixBackup !== "undefined" && Boolean(MovixBackup) && typeof MovixBackup.syncAutorizada === "function" && MovixBackup.syncAutorizada() === true; }
   catch (erro) { return false; }
+}
+
+// Só vale repetir o que pode se resolver sozinho. semSessao com sessão ainda guardada = a renovação do token teve uma falha temporária.
+const erroTemporario = (e) => Boolean(e.rede) || [408, 425, 429].includes(e.status) || e.status >= 500 || Boolean(e.semSessao && usuarioAtual());
+
+// Usa o MESMO timer do agendar(): no máximo uma tentativa futura. Devolve false quando não agendou.
+function agendarNovaTentativa() {
+  if (!podeSincronizar() || !navigator.onLine || falhasSeguidas >= ESPERAS_RETRY_MS.length) return false;
+  const espera = ESPERAS_RETRY_MS[falhasSeguidas++] * (0.8 + Math.random() * 0.4);
+  clearTimeout(timerSync);
+  timerSync = setTimeout(() => { timerSync = null; if (!document.hidden) sincronizar(); }, espera);   // em 2º plano, espera a retomada
+  return true;
 }
 
 // Sincronização bloqueada pelo backup: consulta de novo (recuo progressivo) e retoma sozinha quando a autorização volta
@@ -476,35 +667,68 @@ function checar() {
   if (!backupAutoriza()) { c.cancelado = "backup"; throw erroInterrompido("backup"); }
 }
 
+// Uma aba por vez. Se outra estiver sincronizando, esta não espera nem perde nada: as mudanças daqui já estão gravadas no
+// aparelho (a outra aba as recebe pelo evento "storage") e, enquanto houver pendência, esta tenta de novo.
+async function comTravaDeAbas(rodar) {
+  if (typeof navigator === "undefined" || !navigator.locks || typeof navigator.locks.request !== "function") { await rodar(); return true; }
+  let entrou = false, livre = true;
+  try { await navigator.locks.request(TRAVA_SYNC, { ifAvailable: true }, async (trava) => { livre = Boolean(trava); if (trava) { entrou = true; await rodar(); } }); }
+  catch (erro) { if (entrou) throw erro; await rodar(); return true; }   // trava indisponível neste navegador
+  return livre;
+}
+
 async function sincronizar() {
   if (!podeSincronizar()) return;
   if (!backupAutoriza()) { aguardarBackup(); renderizarSync(); return; }   // nunca contorna a proteção (eventos, timers, botão, auth)
+  clearTimeout(timerBackup); timerBackup = null; tentativasBackup = 0;   // autorizada: a reconsulta pendente não é mais necessária
+  clearTimeout(timerSync); timerSync = null;                              // este ciclo substitui qualquer tentativa agendada
   if (sincronizando) { refazer = true; return; }
   if (!navigator.onLine) { resultadoSync.offline = true; renderizarSync(); return; }
+  sincronizando = true;
+  let rodou = false;
+  try { rodou = await comTravaDeAbas(executarCiclo); }
+  finally {
+    if (!rodou) {
+      sincronizando = false; cicloAtual = null;
+      const repetir = refazer; refazer = false;
+      if (repetir || contarPendencias() > 0) agendar();
+      renderizarSync();
+    }
+  }
+}
+
+async function executarCiclo() {
+  const mudouEmOutraAba = atualizarTudoDeOutrasAbas();
+  atualizarEstadoDeOutraAba();
+  if (!podeSincronizar()) { sincronizando = false; refazer = false; renderizarSync(); return; }   // pausada ou trocada de conta em outra aba
   const E = estadoSync, ciclo = { estado: E, usuario: usuarioAtual(), ctrl: new AbortController(), cancelado: "" };
-  cicloAtual = ciclo; sincronizando = true;
+  cicloAtual = ciclo;
+  let temporario = false;
   resultadoSync = { erro: "", offline: false, rejeitados: [], descartados: [], enviados: {}, recebidos: {} };
   renderizarSync();
   try {
-    for (const t of TABELAS) { checar(); await enviarTabela(t, E); }
+    let mudou = mudouEmOutraAba;
+    for (const t of TABELAS) { checar(); mudou = (await enviarTabela(t, E)) || mudou; }
     checar(); await enviarConfig(E);
     checar(); await enviarVeiculoAtivo(E);
-    let mudou = false;
     for (const t of TABELAS) mudou = (await receberTabela(t, E)) || mudou;
     checar(); mudou = (await receberConfig(E)) || mudou;
     checar(); if (removerVeiculoPadraoVazio()) mudou = true;
+    await confirmarNoAparelho();
     E.ultimaSync = Date.now();
     if (mudou) { prepararVeiculos(); atualizarTela(); }
     acumularMigracao(E);
     checar(); await concluirMigracao(E);
+    falhasSeguidas = 0;
   } catch (e) {
+    temporario = !e.interrompido && erroTemporario(e);
     acumularMigracao(E);
     if (e.interrompido) { /* conta trocada, pausa ou backup revogado: não é erro; nada foi aplicado depois da interrupção */ }
     else if (e.rede) resultadoSync.offline = true;
     else { resultadoSync.erro = traduzirErroSync(e); await marcarMigracaoFalha(E, e); }
   } finally {
     sincronizando = false; cicloAtual = null;
-    const vigente = estadoSync === E;
+    const vigente = estadoSync === E && !outraAbaMudouEstado();
     if (vigente) {
       if (resultadoSync.erro && resultadoSync.erro !== ultimoErroAvisado) toast("Sincronização com problema. Veja os detalhes na seção Conta.", true);
       ultimoErroAvisado = resultadoSync.erro;
@@ -512,7 +736,8 @@ async function sincronizar() {
     }
     renderizarSync();
     if (ciclo.cancelado === "backup") aguardarBackup();
-    if (refazer) { refazer = false; agendar(); }
+    const reagendou = temporario && !ciclo.cancelado && vigente && agendarNovaTentativa();
+    if (refazer) { refazer = false; if (!reagendou) agendar(); }
   }
 }
 
@@ -560,14 +785,21 @@ async function garantirBackupAtivacao() {
 async function ativarSincronizacao() {
   const uid = usuarioAtual();
   if (!uid || ativando) return;
+  if (outraAbaMudouEstado()) {
+    carregarEstadoSync();
+    if (podeSincronizar()) { renderizarSync(); sincronizar(); return; }   // acabou de ser ativada em outra aba
+  }
   if (contaEmExclusao()) { toast("Esta conta tem exclusão agendada. Cancele a exclusão para sincronizar.", true); return; }
+  if (typeof registrosSumidos === "function" && registrosSumidos().length) { toast("Antes de ativar, responda o que fazer com os registros que sumiram.", true); abrirSumidos(); return; }
   ativando = true;
   try {
     const email = sessao.user.email, outraConta = Boolean(estadoSync) && estadoSync.usuario !== uid;
+    const voltou = Boolean(estadoSync) && !outraConta && estadoSync.outraConta === true;
     const mensagem = "Ativar a sincronização?\n\n"
       + "• Antes de tudo, será criada uma cópia de segurança independente deste aparelho (e um arquivo, se o navegador permitir).\n"
       + "• Os dados deste aparelho serão ENVIADOS para a conta " + email + ".\n"
       + "• Os dados que já estiverem nessa conta serão TRAZIDOS para cá.\n"
+      + (voltou ? "\n⚠️ Outra conta foi usada neste aparelho depois da sua. O que foi editado ou excluído nesse período não muda o que está na sua nuvem, mas o que foi criado aqui será enviado para a sua conta. Continue só se forem seus dados.\n" : "")
       + (outraConta ? "\n⚠️ Este aparelho estava sincronizado com OUTRA conta. Os dados que estão aqui serão enviados para ESTA conta (" + email + "). Continue só se forem seus dados.\n" : "")
       + "\nNada é apagado deste aparelho.";
     if (!confirm(mensagem)) return;
@@ -587,13 +819,82 @@ async function ativarSincronizacao() {
       else migracao.id = reg.id;
     } catch (e) { /* tenta de novo depois */ }
     if (usuarioAtual() !== uid) { toast("A conta mudou durante a ativação. Nada foi enviado.", true); return; }
-    estadoSync = { ativo: true, usuario: uid, ultimoPull: {}, snapshot: {}, ultimaSync: null, migracao };
+    if (temHistoricoDaConta(uid)) { estadoSync.ativo = true; estadoSync.migracao = migracao; }   // continua de onde parou
+    else {
+      const anterior = estadoSync && estadoSync.usuario === uid ? estadoSync : {}, confirmadas = Array.isArray(anterior.exclusoes) ? anterior.exclusoes : [];
+      limparMarcas();                       // começa do zero: nada excluído antes da ativação é excluído na nuvem...
+      estadoSync = { v: ESTADO_V, ativo: true, usuario: uid, ultimoPull: {}, snapshot: {}, enviando: {}, ultimaSync: null, migracao };
+      retomarExclusoes(confirmadas);        // ...a não ser o que a pessoa confirmou uma a uma (script.js, registros que sumiram)
+      if (anterior.outraConta) retomarEdicoes(anterior.pendentes);
+    }
     salvarEstadoSync();
     await sincronizar();
   } finally { ativando = false; }
 }
 
+/* Reativar a MESMA conta continua do histórico guardado (o que este aparelho já enviou e recebeu): sem ele, o que foi excluído durante a
+   pausa, aqui ou em outro aparelho, voltaria. Conta trocada (mesmo que a primeira volte depois), backup restaurado ou histórico ausente: recomeça do zero, reunindo tudo. */
+function temHistoricoDaConta(uid) {
+  const E = estadoSync, objeto = (o) => Boolean(o) && typeof o === "object" && !Array.isArray(o);
+  return Boolean(E) && !E.outraConta && E.usuario === uid && E.v === ESTADO_V && objeto(E.snapshot) && objeto(E.ultimoPull) && Object.keys(E.ultimoPull).length > 0;
+}
+// Exclusões escolhidas pela pessoa quando não havia histórico: { tabela, id, h }. A nuvem só exclui se o registro lá ainda for o mesmo (h)
+function anotarExclusoesConfirmadas(itens) {
+  if (!estadoSync || temHistoricoDaConta(estadoSync.usuario)) return;           // com histórico, as marcas de exclusão bastam
+  const novas = itens.map(({ nome, item }) => { const t = TABELAS.find((x) => x.local === nome); return t && { tabela: t.nome, id: item.id, h: hashLinha(t, item) }; }).filter(Boolean);
+  if (!novas.length) return;
+  estadoSync.exclusoes = (Array.isArray(estadoSync.exclusoes) ? estadoSync.exclusoes : []).concat(novas);
+  salvarEstadoSync();
+}
+function retomarExclusoes(lista) {
+  lista.forEach((x) => {
+    const t = x && TABELAS.find((y) => y.nome === x.tabela);
+    if (!t || typeof x.id !== "string" || t.lista().some((i) => i.id === x.id)) return;       // criado de novo depois: vale o que está aqui
+    try { marcarExclusao(t.local, x.id); } catch (erro) { return; }
+    (estadoSync.snapshot[t.nome] = estadoSync.snapshot[t.nome] || {})[x.id] = x.h;
+  });
+}
+
+/* Outra conta entrou neste aparelho: o que ela mudar aqui não pode ir para a nuvem da conta anterior. A sincronização da anterior para e
+   só volta quando ela ativar de novo, reunindo tudo do zero: na dúvida vale a nuvem, e nada é excluído lá.
+   "presenciou": a troca aconteceu agora, então o que está pendente ainda é da conta anterior e fica anotado para ela. */
+function separarDeOutraConta(presenciou) {
+  const uid = usuarioAtual();
+  if (!uid) return;
+  atualizarEstadoDeOutraAba();
+  const E = estadoSync;
+  if (!E || E.usuario === uid || E.outraConta) return;
+  if (presenciou && temHistoricoDaConta(E.usuario)) {
+    const exclusoes = [], edicoes = [];
+    TABELAS.forEach((t) => {
+      const snap = E.snapshot[t.nome] || {}, ids = new Set();
+      t.lista().forEach((i) => { ids.add(i.id); const h = hashLinha(t, i); if (snap[i.id] !== undefined && snap[i.id] !== h) edicoes.push({ tabela: t.nome, id: i.id, h, base: snap[i.id] }); });
+      Object.keys(snap).forEach((id) => { const m = ids.has(id) ? null : marcaExclusao(t.local, id); if (m && !m.nuvem) exclusoes.push({ tabela: t.nome, id, h: snap[id] }); });
+    });
+    E.exclusoes = (Array.isArray(E.exclusoes) ? E.exclusoes : []).concat(exclusoes);
+    E.pendentes = { edicoes, config: { h: hashTexto(JSON.stringify(linhaConfigCompleta())), base: (E.snapshot.configuracoes || {}).hash } };
+  }
+  E.outraConta = true; E.ativo = false;
+  salvarEstadoSync();
+}
+// A conta anterior voltou: suas edições pendentes continuam valendo se ninguém mexeu nelas; metas mudadas nesse meio-tempo cedem à nuvem
+function retomarEdicoes(p) {
+  const snap = estadoSync.snapshot, env = estadoSync.enviando, agora = hashTexto(JSON.stringify(linhaConfigCompleta()));
+  TABELAS.forEach((t) => {
+    const minhas = new Map(((p && p.edicoes) || []).filter((x) => x.tabela === t.nome).map((x) => [x.id, x]));
+    t.lista().forEach((i) => {
+      const h = hashLinha(t, i), x = minhas.get(i.id);
+      if (x && x.h === h) (snap[t.nome] = snap[t.nome] || {})[i.id] = x.base;
+      else (env[t.nome] = env[t.nome] || {})[i.id] = { h };        // "envio incerto": se já existe na nuvem, vale o que está lá; se não, é enviado
+    });
+  });
+  const c = p && p.config;
+  if (!c || c.h !== agora) snap.configuracoes = { hash: agora };
+  else if (c.base !== undefined) snap.configuracoes = { hash: c.base };
+}
+
 function pausarSincronizacao() {
+  if (!sincronizando) atualizarEstadoDeOutraAba();   // não grava por cima do progresso de outra aba
   if (!estadoSync) return;
   estadoSync.ativo = false;
   cancelarCiclo("pausada");
@@ -611,6 +912,8 @@ function contarPendencias() {
     const snap = estadoSync.snapshot[t.nome] || {}, ids = new Set();
     t.lista().forEach((i) => { ids.add(i.id); if (snap[i.id] !== hashLinha(t, i)) n++; });
     Object.keys(snap).forEach((id) => { if (!ids.has(id)) n++; });
+    const env = (estadoSync.enviando || {})[t.nome] || {};       // enviado sem resposta e excluído em seguida
+    Object.keys(env).forEach((id) => { if (!ids.has(id) && snap[id] === undefined) n++; });
   });
   return n;
 }
@@ -646,6 +949,7 @@ function renderizarSync() {
     status.append(linhaInfo("Alterações pendentes", String(p), p > 0 ? "d" : "g"));
   }
   if (!ativo) status.append(el("p", "dica", "⚠️ Seus dados ainda NÃO estão na nuvem. Toque em \"Ativar sincronização\" para enviá-los."));
+  if (!ativo && estadoSync && !outraConta && estadoSync.outraConta) status.append(el("p", "dica", "Outra conta foi usada neste aparelho, por isso a sincronização da sua foi pausada. Confira se os dados daqui são seus antes de ativar."));
   if (outraConta) status.append(el("p", "dica", "Este aparelho estava sincronizado com outra conta. Ao ativar, os dados que estão aqui serão enviados para esta conta."));
   const rej = resultadoSync.rejeitados, desc = resultadoSync.descartados || [];
   $("erroSync").textContent = resultadoSync.erro || (rej.length ? rej.length + " registro(s) não aceito(s) ou não confirmado(s) pelo servidor (ficam salvos aqui). Primeiro motivo: " + rej[0].motivo
@@ -744,7 +1048,7 @@ async function concluirMigracao(E) {
     m.situacaoRemota = rel.situacao;
   }
   if (rel.situacao !== "parcial") E.migracao = null;   // parcial: segue acompanhando as rejeições
-  salvarEstadoSync();
+  gravarProgresso(E);
 }
 
 async function marcarMigracaoFalha(E, e) {
@@ -780,8 +1084,11 @@ async function removerCopias(grupo) {
   if (!confirm("Remover " + n + " cópia(s) e manter 1?\n\nSe forem lançamentos legítimos repetidos, cancele.")) return;
   if (!(await protegerAntes("pre_remocao_copias", "remoção de cópias duplicadas"))) return;
   const remover = new Set(grupo.itens.slice(1).map((i) => i.id));
-  if (grupo.tabela === "movimentacoes") { movimentacoes = movimentacoes.filter((m) => !remover.has(m.id)); salvarDados(); }
-  else { extras.turnos = extras.turnos.filter((t) => !remover.has(t.id)); salvarExtras("turnos"); }
+  const erro = await gravarOuDesfazer(() => {
+    if (grupo.tabela === "movimentacoes") { movimentacoes = movimentacoes.filter((m) => !remover.has(m.id)); salvarDados(); }
+    else { extras.turnos = extras.turnos.filter((t) => !remover.has(t.id)); salvarExtras("turnos"); }
+  });
+  if (erro) return toast(erro, true);
   atualizarTela();
   mostrarDuplicatas();
   toast("Cópias removidas.");
@@ -818,26 +1125,29 @@ async function restaurarBackupPreventivo() {
     baixarJson("movix-backup-antes-da-restauracao-" + dataParaTexto(new Date()) + ".json", atual);
   } catch (e) { toast("Não foi possível salvar o estado atual. Nada foi alterado.", true); return; }
 
-  if (estadoSync) { estadoSync.ativo = false; cancelarCiclo("restauracao"); estadoSync.snapshot = {}; estadoSync.ultimoPull = {}; estadoSync.migracao = null; salvarEstadoSync(); }
+  if (estadoSync) { estadoSync.ativo = false; cancelarCiclo("restauracao"); estadoSync.snapshot = {}; estadoSync.ultimoPull = {}; estadoSync.enviando = {}; estadoSync.migracao = null; salvarEstadoSync(); }
   const p = b.pacote;
   // Hodômetro: o km nunca diminui e veículos que só existem aqui são mantidos (capturado ANTES de substituir os dados)
   const atualKm = { veiculos: extras.veiculos.slice(), combustivel: extras.combustivel.slice(), manutencoes: extras.manutencoes.slice() };
+  const erro = await gravarOuDesfazer(() => {
   movimentacoes = (Array.isArray(p.movimentacoes) ? p.movimentacoes : []).filter(registroValido);
   salvarDados();
   Object.keys(extras).forEach((nome) => {
     const lista = nome === "veiculos" ? mesclarVeiculosRestaurados(p, atualKm) : Array.isArray(p[nome]) ? p[nome] : [];
     extras[nome] = lista.filter((i) => itemExtraValido(nome, i)); salvarExtras(nome);
   });
+  });
+  if (erro) { atualizarTela(); renderizarSync(); return toast(erro + " A sincronização ficou pausada.", true); }
   metaSemanal = Number(p.metaSemanal) > 0 ? Number(p.metaSemanal) : 0;
   metaMensal = Number(p.metaMensal) > 0 ? Number(p.metaMensal) : 0;
-  metaSemanal ? localStorage.setItem(CHAVE_META, String(metaSemanal)) : localStorage.removeItem(CHAVE_META);
-  metaMensal ? localStorage.setItem(CHAVE_META_MENSAL, String(metaMensal)) : localStorage.removeItem(CHAVE_META_MENSAL);
+  gravarPreferencia(CHAVE_META, metaSemanal ? String(metaSemanal) : null);
+  gravarPreferencia(CHAVE_META_MENSAL, metaMensal ? String(metaMensal) : null);
   $("campoMeta").value = metaSemanal || "";
   $("campoMetaMensal").value = metaMensal || "";
   prepararVeiculos();
   atualizarTela();
   renderizarSync();
-  toast("Backup restaurado. Sincronização pausada neste aparelho.");
+  toast(await gravacaoConfirmada() ? "Backup restaurado. Sincronização pausada neste aparelho." : ERRO_PENDENTE);
 }
 
 /* --- Relatório da migração --- */
@@ -878,23 +1188,28 @@ function instalarObservadorStorage() {
 // Renovação de token da MESMA conta não é mudança de usuário.
 function aoMudarSessao() {
   const atual = usuarioAtual();
-  if (atual !== usuarioVisto) {
+  const trocou = atual !== usuarioVisto;
+  if (trocou) {
     usuarioVisto = atual;
     cancelarCiclo("conta_mudou");
     clearTimeout(timerSync); timerSync = null; clearTimeout(timerBackup); timerBackup = null; tentativasBackup = 0;
-    refazer = false; ultimoErroAvisado = "";
+    refazer = false; ultimoErroAvisado = ""; falhasSeguidas = 0;
+    separarDeOutraConta(true);
+    if (atual && estadoSync && estadoSync.usuario === atual && estadoSync.outraConta) toast("Outra conta foi usada neste aparelho. A sincronização da sua está pausada: veja em Conta.", true);
   }
   renderizarSync();
-  if (podeSincronizar()) sincronizar();
+  if (podeSincronizar() && (trocou || !sincronizando)) sincronizar();   // renovação de token durante o ciclo não pede outro
 }
 
 function iniciarSync() {
   carregarEstadoSync();
   instalarObservadorStorage();
   usuarioVisto = usuarioAtual();
+  separarDeOutraConta(false);
+  if (MovixRegistro.syncPausadaPorVersaoAntiga()) toast("Uma versão antiga do Movix sincronizou este aparelho. Por segurança, a sincronização foi pausada: ative de novo na seção Conta para conferir tudo.", true);
 
   $("btnSyncAtivar").addEventListener("click", ativarSincronizacao);
-  $("btnSyncAgora").addEventListener("click", () => sincronizar());
+  $("btnSyncAgora").addEventListener("click", () => { falhasSeguidas = 0; sincronizar(); });
   $("btnSyncPausar").addEventListener("click", pausarSincronizacao);
   // plano/exclusão atualizados pelo servidor: exclusão agendada para a sync; cancelada, ela volta
   // (só reage quando a situação da exclusão muda: as consultas normais do plano não disparam sincronização)
@@ -922,8 +1237,19 @@ function iniciarSync() {
     } catch (e) { /* registro é opcional */ }
   });
   document.addEventListener("movix:auth", aoMudarSessao);
-  window.addEventListener("online", () => sincronizar());
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) sincronizar(); });
+  // Outra aba gravou o estado (progresso, pausa, ativação) ou os dados
+  window.addEventListener("storage", (ev) => {
+    if (ev.storageArea !== localStorage || !ev.key) return;
+    if (ev.key === SYNC_CHAVE && outraAbaMudouEstado()) {
+      if (cicloAtual) { cancelarCiclo("outra_aba"); refazer = true; }
+      carregarEstadoSync();
+      renderizarSync();
+    }
+    // Quem gravou envia. Se aquela aba fechar antes, esta envia o que tiver sobrado.
+    if (CHAVES_DADOS.includes(ev.key)) { clearTimeout(timerOutraAba); timerOutraAba = setTimeout(() => { if (podeSincronizar() && contarPendencias() > 0) agendar(); }, ESPERA_OUTRA_ABA_MS); }
+  });
+  window.addEventListener("online", () => { falhasSeguidas = 0; sincronizar(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { falhasSeguidas = 0; sincronizar(); } });
   setInterval(() => { if (!document.hidden) sincronizar(); }, 60000);
 
   renderizarSync();

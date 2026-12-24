@@ -99,23 +99,332 @@ function tipoSelecionado() {
 
 /* ---------- 3. Persistência ---------- */
 
-function salvarDados() {
-  try {
-    localStorage.setItem(CHAVE_STORAGE, JSON.stringify(movimentacoes));
-  } catch (erro) {
-    mostrarErro("Não foi possível salvar os dados neste navegador.");
+/* A verdade é o registro de operações (registro.js, IndexedDB); as listas no localStorage são o espelho dele.
+   Várias abas abertas: cada uma tem a sua cópia das listas em memória e nenhuma enxerga na hora o que a outra gravou. Por isso nenhuma
+   grava a lista "por cima": junta, registro a registro, o que as duas sabem (regras no começo do registro.js). Nada depende do relógio.
+   • Ação do usuário: gravarOuDesfazer(). Primeiro o registro confirma, depois a mudança aparece na tela e no espelho.
+   • Mudança do próprio app ou da sincronização: gravarLista(). Vai para o espelho e, em seguida, para o registro (MovixRegistro.confirmado()).
+   Sumir da lista não é excluir: toda exclusão deixa uma marca (uma chave por registro) com o que ela viu.
+   A sincronização (sync.js) só exclui na nuvem o que tem marca. */
+const MAX_MARCAS_ANTIGAS = 500;
+const estados = {};          // nome -> Map(id -> { c, s }): tudo o que esta aba sabe da lista
+const textosLidos = {};      // nome -> texto da lista gravada que já está em "estados"
+const chaveDaLista = (nome) => (nome === "movimentacoes" ? CHAVE_STORAGE : CHAVES_EXTRAS[nome]);
+const listaDaMemoria = (nome) => (nome === "movimentacoes" ? movimentacoes : extras[nome]);
+const definirLista = (nome, lista) => { if (nome === "movimentacoes") movimentacoes = lista; else extras[nome] = lista; };
+const itemValido = (nome) => (i) => (nome === "movimentacoes" ? registroValido(i) : itemExtraValido(nome, i));
+const lerListaGravada = (nome, texto) => lerListaValida(texto, itemValido(nome));
+const lerEstados = (nome, texto) => estadosDoTexto(texto, itemValido(nome));
+const lerChave = (chave) => { try { return localStorage.getItem(chave); } catch (erro) { return null; } };
+const NOMES_LISTAS = () => ["movimentacoes", ...Object.keys(CHAVES_EXTRAS)];
+
+const chaveDaMarca = (nome, id) => MARCA_EXCLUSAO + nome + ":" + id;
+function marcaExclusao(nome, id) { try { return lerMarca(localStorage.getItem(chaveDaMarca(nome, id))); } catch (erro) { return null; } }
+const gravarMarca = (nome, id, c, nuvem) => localStorage.setItem(chaveDaMarca(nome, id), JSON.stringify({ em: Date.now(), c, ...(nuvem ? { nuvem: true } : {}) }));
+// Para a sincronização: anotar uma exclusão (se ainda não houver) ou confirmar que ela já está na nuvem
+function marcarExclusao(nome, id, nuvem) {
+  const atual = marcaExclusao(nome, id), e = estados[nome] && estados[nome].get(id);
+  if (atual ? atual.nuvem || !nuvem : e && e.s.length) return;
+  const c = atual ? atual.c : e ? e.c : operar({ c: {}, s: [] }, null).c;
+  if (!e && estados[nome]) estados[nome].set(id, { c, s: [] });
+  MovixRegistro.anotar([{ nome, id, c, s: [], nuvem: Boolean(nuvem) }]);
+  gravarMarca(nome, id, c, nuvem);
+}
+function desmarcarExclusao(nome, id) {
+  if (!marcaExclusao(nome, id)) return;
+  localStorage.removeItem(chaveDaMarca(nome, id));
+  MovixRegistro.anotar([{ nome, id, c: {}, s: [], esquecer: true }]);
+}
+function listarMarcas(nome) {      // sem nome: todas
+  const prefixo = MARCA_EXCLUSAO + (nome ? nome + ":" : ""), lista = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k || !k.startsWith(prefixo)) continue;
+    const [tabela, ...resto] = k.slice(MARCA_EXCLUSAO.length).split(":"), m = marcaExclusao(tabela, resto.join(":"));
+    if (m) lista.push({ ...m, nome: tabela, id: resto.join(":") });
   }
+  return lista;
+}
+
+// A lista gravada pôde ser lida por inteiro e é a que esta aba tem em memória?
+function listaLegivel(nome) {
+  try {
+    const texto = localStorage.getItem(chaveDaLista(nome)), lista = lerListaGravada(nome, texto);
+    return Boolean(lista) && textosLidos[nome] === texto && JSON.parse(texto).length === lista.length;
+  } catch (erro) { return false; }
+}
+
+// O que está no espelho agora. itens null = ilegível, ou (sem "inteiro") a mesma lista que já está em "estados"
+function lerAparelho(nome, inteiro) {
+  const texto = localStorage.getItem(chaveDaLista(nome));
+  return { texto, itens: inteiro || texto !== textosLidos[nome] ? lerEstados(nome, texto) : null, marcas: new Map(listarMarcas(nome).map((m) => [m.id, m])) };
+}
+const estadoNoAparelho = (ap, id) => { const m = ap.marcas.get(id); return unir(ap.itens && ap.itens.get(id), m && { c: m.c, s: [] }); };
+// Devolve os ids que uma versão antiga do app mudou (viram operação desta aba: ver unirComEspelho)
+function juntarAparelho(E, ap) {
+  const alheios = [];
+  if (ap.itens) ap.itens.forEach((e, id) => juntarLido(E, id, e, alheios));
+  ap.marcas.forEach((m, id) => { if (Object.keys(m.c).length) E.set(id, unir(E.get(id), { c: m.c, s: [] })); });
+  return alheios;
+}
+function juntarLido(E, id, e, alheios) {
+  const atual = E.get(id);
+  if (atual && e.s.some((x) => atual.s.some((y) => y.d === x.d && y.v !== x.v))) alheios.push(id);
+  E.set(id, unirComEspelho(atual, e));
+}
+
+// Transforma em operações o que mudou na memória desta aba. Devolve os ids { mudados, excluidos (também em mudados) }.
+function registrarMudancas(nome, E, ap, m) {
+  const presentes = new Set(), mudados = [], excluidos = [], piso = (id) => { const g = estadoNoAparelho(ap, id); return g ? maiorNumero(g.c) : 0; };
+  listaDaMemoria(nome).forEach((item) => {
+    presentes.add(item.id);
+    const v = JSON.stringify(item), e = E.get(item.id), k = valorAtual(e);
+    if (k && k.v === v) return;
+    mudados.push(item.id);
+    // registro novo não precisa de versão; se o aparelho já conhece o id (excluído e criado de novo), precisa
+    E.set(item.id, e || estadoNoAparelho(ap, item.id) ? operar(e || { c: {}, s: [] }, v, m, piso(item.id)) : { c: {}, s: [{ d: "", v }] });
+  });
+  E.forEach((e, id) => { if (e.s.length && !presentes.has(id)) { mudados.push(id); excluidos.push(id); E.set(id, operar(e, null, m, piso(id))); } });
+  return { mudados, excluidos };
+}
+const itensPara = (nome, E, ids, nuvem) => [...new Set(ids)].map((id) => ({ nome, id, c: E.get(id).c, s: E.get(id).s, ...(nuvem ? { nuvem: true } : {}) }));
+
+// Grava a lista completa no espelho e confere
+function gravarEstados(nome, E) {
+  const ordem = new Set(listaDaMemoria(nome).map((i) => i.id)), partes = [];
+  E.forEach((e, id) => ordem.add(id));
+  ordem.forEach((id) => { const e = E.get(id); if (e && e.s.length) partes.push(textoDoEstado(e)); });
+  const texto = "[" + partes.join(",") + "]";
+  localStorage.setItem(chaveDaLista(nome), texto);
+  if (localStorage.getItem(chaveDaLista(nome)) !== texto) throw new Error("não gravou");
+  textosLidos[nome] = texto;
+  MovixRegistro.marcarLista(nome, texto);
+}
+// Passa o estado para a memória, mantendo os objetos que não mudaram. Devolve true se algo mudou na lista.
+function mostrarEstados(nome, E) {
+  estados[nome] = E;
+  const vistos = new Set(), lista = [];
+  let mudou = false;
+  listaDaMemoria(nome).forEach((item) => {
+    const k = vistos.has(item.id) ? null : valorAtual(E.get(item.id));
+    vistos.add(item.id);
+    if (k && k.v === JSON.stringify(item)) lista.push(item); else { mudou = true; if (k) lista.push(JSON.parse(k.v)); }
+  });
+  E.forEach((e, id) => { if (e.s.length && !vistos.has(id)) { mudou = true; lista.push(JSON.parse(valorAtual(e).v)); } });
+  if (mudou) definirLista(nome, lista);
+  return mudou;
+}
+
+function abrirLista(nome) {          // só itens com formato válido (protege contra dados corrompidos); os outros ficam guardados no registro
+  const E = new Map();
+  MovixRegistro.estados(nome).forEach((e, id) => { if (!e.s.length || itemValido(nome)(JSON.parse(valorAtual(e).v))) E.set(id, e); });
+  textosLidos[nome] = lerChave(chaveDaLista(nome));
+  definirLista(nome, []);
+  mostrarEstados(nome, E);
+}
+
+// Grava uma mudança do próprio app ou da sincronização (daNuvem). Dentro de gravarOuDesfazer, só anota a lista. Devolve false se não coube.
+function gravarLista(nome, daNuvem) {
+  if (operacaoEmCurso) { operacaoEmCurso.listas.set(nome, daNuvem); return true; }
+  if (MovixRegistro.parada()) return false;             // restauração em andamento ou janela desatualizada
+  try {
+    const E = new Map(estados[nome]), ap = lerAparelho(nome), { mudados, excluidos } = registrarMudancas(nome, E, ap, daNuvem ? 1 : 0);   // primeiro o que mudou aqui...
+    const alheios = juntarAparelho(E, ap);                                                                               // ...depois o que outra aba gravou
+    const marcar = (id) => { const e = E.get(id); if (!e.s.length) gravarMarca(nome, id, e.c, daNuvem); }, semMarca = [];
+    excluidos.forEach((id) => { try { marcar(id); } catch (erro) { semMarca.push(id); } });   // marca ANTES da lista
+    gravarEstados(nome, E);
+    mostrarEstados(nome, E);
+    semMarca.forEach((id) => { try { marcar(id); } catch (erro) { MovixRegistro.espelhoAtrasado.add(nome); } });
+    MovixRegistro.anotar(itensPara(nome, E, mudados.concat(alheios), daNuvem));
+    return true;
+  } catch (erro) { return false; }
+}
+
+/* Traz para a memória o que o registro confirmou ou outra aba gravou. Devolve true se algo mudou aqui.
+   texto: a lista que a outra aba gravou (evento "storage"), mesmo que já coberta por outra gravação; marca: { id, c } de uma exclusão;
+   confirmados: registros lidos do registro de operações. Só regrava o espelho se ele ficou sem algo que esta aba sabe. Como juntar nunca
+   desfaz o que já foi juntado, isso acaba sozinho. */
+function atualizarDeOutrasAbas(nome, texto, marca, confirmados) {
+  if (MovixRegistro.parada()) return false;
+  try {
+    const recebido = typeof texto === "string" ? lerEstados(nome, texto) : null, ap = lerAparelho(nome, Boolean(recebido || marca || confirmados));
+    const E = new Map(estados[nome]), { mudados, excluidos } = registrarMudancas(nome, E, ap), alheios = [];        // o que mudou aqui e ainda não foi gravado
+    if (confirmados) confirmados.forEach((r) => {
+      if (r.fora) { const e = E.get(r.id); if (e && !e.s.length) E.delete(r.id); return; }
+      if (r.s.length && !itemValido(nome)(JSON.parse(valorAtual(r).v))) return;
+      E.set(r.id, unir(E.get(r.id), { c: r.c, s: r.s }));
+    });
+    if (recebido) recebido.forEach((e, id) => juntarLido(E, id, e, alheios));
+    if (marca) E.set(marca.id, unir(E.get(marca.id), { c: marca.c, s: [] }));
+    alheios.push(...juntarAparelho(E, ap));
+    if (confirmados && !ap.itens) ap.itens = new Map();             // espelho vazio ou ilegível: refaz
+    if (ap.itens) {
+      let regravar = mudados.length > 0;
+      const remarcar = [];
+      E.forEach((e, id) => {
+        const g = estadoNoAparelho(ap, id), igual = Boolean(g) && mesmoEstado(e, g);
+        if (e.s.length) { if (!igual || foraDeOrdem(e, ap.itens.get(id))) regravar = true; return; }
+        if (!ap.itens.has(id) && !ap.marcas.has(id) && !excluidos.includes(id)) return;   // exclusão antiga, já esquecida pelo aparelho
+        if (!igual) remarcar.push(id);
+        if (ap.itens.has(id) && !marca) regravar = true;                                           // o excluído ainda está no texto da lista
+      });
+      MovixRegistro.espelhoAtrasado.delete(nome);
+      const tentar = (f) => { try { f(); } catch (erro) { MovixRegistro.espelhoAtrasado.add(nome); } };      // sem espaço: tenta de novo na próxima; o registro tem tudo
+      remarcar.forEach((id) => tentar(() => gravarMarca(nome, id, E.get(id).c)));
+      if (regravar || remarcar.some((id) => ap.itens.has(id))) tentar(() => gravarEstados(nome, E));
+      else textosLidos[nome] = ap.texto;
+    }
+    const mudou = mostrarEstados(nome, E);
+    MovixRegistro.anotar(itensPara(nome, E, mudados.concat(alheios)));
+    return mudou;
+  } catch (erro) { return false; }
+}
+// Evento "storage" de uma lista ou de uma marca de exclusão. Devolve undefined se a chave não é de nenhuma delas.
+function aoMudarEmOutraAba(chave, valor) {
+  const nome = NOMES_LISTAS().find((n) => chaveDaLista(n) === chave);
+  if (nome) return atualizarDeOutrasAbas(nome, valor);
+  if (!chave.startsWith(MARCA_EXCLUSAO)) return undefined;
+  const [tabela, ...resto] = chave.slice(MARCA_EXCLUSAO.length).split(":"), id = resto.join(":"), E = estados[tabela];
+  if (!E) return false;
+  if (valor === null) { const e = E.get(id); if (e && !e.s.length) E.delete(id); return false; }       // a exclusão foi esquecida de propósito
+  const m = lerMarca(valor);
+  return m && Object.keys(m.c).length ? atualizarDeOutrasAbas(tabela, null, { id, c: m.c }) : false;
+}
+function aplicarConfirmados(registros) {
+  const por = new Map();
+  registros.forEach((r) => { if (chaveDaLista(r.nome)) por.set(r.nome, [...(por.get(r.nome) || []), r]); });
+  return [...por].map(([nome, l]) => atualizarDeOutrasAbas(nome, null, null, l)).some(Boolean);
+}
+
+/* Operação do usuário: ou o registro confirma TUDO o que ela grava (todas as listas, numa transação), ou nada muda.
+   Uso: const erro = await gravarOuDesfazer(() => { ...altera as listas e chama salvarDados/salvarExtras... }); if (erro) mostra o erro.
+   Devolve "" só depois da confirmação. Enquanto espera, nem a memória, nem o espelho, nem as outras abas veem a mudança. */
+const ERRO_GRAVACAO = "Não foi possível salvar neste aparelho. Nada foi alterado. Tente de novo.";
+const ERRO_ESPACO = "Não foi possível salvar: o armazenamento deste aparelho está cheio. Nada foi alterado. Libere espaço e tente de novo.";
+const ERRO_DEMORA = "Não foi possível salvar: o aparelho demorou demais para responder. Nada foi alterado. Tente de novo.";
+const ERRO_INDISPONIVEL = "Não foi possível salvar: o armazenamento do app não está disponível. Nada foi alterado. Feche o app, abra de novo e repita.";
+const ERRO_PENDENTE = "A mudança ainda não foi confirmada neste aparelho. O app continua tentando: espere um instante antes de fechar.";
+const ERRO_OCUPADO = "A gravação anterior ainda está terminando. Espere um instante e confira a lista antes de repetir.";
+const ERRO_RESTAURANDO = "Não foi possível salvar: um backup está sendo restaurado nesta janela. Nada foi alterado.";
+const ERRO_VERSAO = "Não foi possível salvar: esta janela está desatualizada. Atualize a página. Nada foi alterado.";
+// Causa da falha: código do registro.js ou, sem ele, nome do erro do navegador. Causa desconhecida não vira palpite.
+const MENSAGENS_FALHA = { versao_antiga: ERRO_VERSAO, restaurando: ERRO_RESTAURANDO, tempo_esgotado: ERRO_DEMORA, banco_nao_respondeu: ERRO_DEMORA,
+  sem_espaco: ERRO_ESPACO, QuotaExceededError: ERRO_ESPACO, NS_ERROR_DOM_QUOTA_REACHED: ERRO_ESPACO,
+  sem_indexeddb: ERRO_INDISPONIVEL, SecurityError: ERRO_INDISPONIVEL, InvalidStateError: ERRO_INDISPONIVEL };
+const mensagemDaFalha = (erro) => (erro && (MENSAGENS_FALHA[erro.codigo] || MENSAGENS_FALHA[erro.name])) || ERRO_GRAVACAO;
+let operacaoEmCurso = null, gravacaoEsperando = false;
+async function gravarOuDesfazer(acao) {
+  if (operacaoEmCurso) { acao(); return ""; }         // dentro de outra operação: quem decide é a de fora
+  if (gravacaoEsperando) return ERRO_OCUPADO;         // toque duplo: não registra duas vezes
+  const antes = NOMES_LISTAS().map((nome) => ({ nome, memoria: JSON.stringify(listaDaMemoria(nome)) }));
+  const op = operacaoEmCurso = { listas: new Map(), prefs: new Map() }, itens = [];
+  let cresce = false, coube = true, motivo = null;
+  try {
+    acao();
+    try { localStorage.getItem(CHAVE_STORAGE); } catch (erro) { return mensagemDaFalha(erro); }     // bloqueado até para leitura
+    op.listas.forEach((daNuvem, nome) => {
+      const E = new Map(estados[nome]), { mudados } = registrarMudancas(nome, E, lerAparelho(nome), daNuvem ? 1 : 0);
+      itens.push(...itensPara(nome, E, mudados, daNuvem));
+    });
+    const tamanho = (nome) => JSON.stringify(listaDaMemoria(nome)).length, falta = antes.reduce((s, a) => s + (op.listas.has(a.nome) ? tamanho(a.nome) - a.memoria.length : 0), 0);
+    cresce = falta > 0;
+    // o espelho aceita gravação? (regrava o mesmo texto, não muda nada). O espaço para crescer é reservado pela caixa de saída.
+    try { op.listas.forEach((x, nome) => { const texto = localStorage.getItem(chaveDaLista(nome)); localStorage.setItem(chaveDaLista(nome), texto === null ? "[]" : texto); if (texto === null) localStorage.removeItem(chaveDaLista(nome)); }); } catch (erro) { coube = false; motivo = erro; }
+  } finally {
+    operacaoEmCurso = null;
+    antes.forEach((a) => { if (JSON.stringify(listaDaMemoria(a.nome)) !== a.memoria) definirLista(a.nome, JSON.parse(a.memoria)); });
+  }
+  if (!coube) return mensagemDaFalha(motivo);
+  if (!itens.length && !op.prefs.size) return "";
+  gravacaoEsperando = true;
+  try {
+    const r = await MovixRegistro.gravar(itens, [...op.prefs], cresce);
+    op.prefs.forEach((texto, chave) => { try { if (texto === null) localStorage.removeItem(chave); else localStorage.setItem(chave, texto); MovixRegistro.marcar(chave, texto); } catch (erro) { MovixRegistro.espelhoAtrasado.add(chave); } });
+    aplicarConfirmados(r.registros);
+    return "";
+  } catch (erro) { return mensagemDaFalha(erro); } finally { gravacaoEsperando = false; }
+}
+/* Configuração de uma chave só (metas, remuneração, programa, turno em andamento): texto null = remover. Devolve false se não gravou.
+   Entra no registro em seguida (ou junto com a operação em curso). Para dizer "salvo" ao usuário: salvarPreferencia.
+   falhaPreferencia: o erro da última recusa, para explicar a causa (ler logo depois do false). */
+let falhaPreferencia = null;
+function gravarPreferencia(chave, texto) {
+  falhaPreferencia = null;
+  const por = (t) => { if (t === null) localStorage.removeItem(chave); else localStorage.setItem(chave, t); };
+  try {
+    const antes = localStorage.getItem(chave);
+    por(texto);
+    if (localStorage.getItem(chave) !== texto) return false;
+    if (operacaoEmCurso) { por(antes); operacaoEmCurso.prefs.set(chave, texto); return true; }      // cabe; só aparece depois de confirmada
+  } catch (erro) { falhaPreferencia = erro; return false; }
+  MovixRegistro.anotar([], [[chave, texto]]);
+  return true;
+}
+const gravacaoConfirmada = () => MovixRegistro.confirmado().then(() => true, () => false);
+// Como gravarOuDesfazer: devolve "" só depois da confirmação; senão, a mensagem da causa, com o valor anterior de volta
+async function salvarPreferencia(chave, texto) {
+  const antes = lerChave(chave);
+  if (!gravarPreferencia(chave, texto)) return mensagemDaFalha(falhaPreferencia);
+  try { await MovixRegistro.confirmado(); return ""; } catch (erro) { gravarPreferencia(chave, antes); return mensagemDaFalha(erro); }
+}
+const atualizarTudoDeOutrasAbas = () => NOMES_LISTAS().map((nome) => atualizarDeOutrasAbas(nome)).some(Boolean);
+
+// Metas, remuneração e perfil: vale a última gravação; o campo que o usuário está digitando não é trocado
+function atualizarPreferencia(chave) {
+  const campo = (id, v) => { const c = $(id); if (c && c !== document.activeElement) c.value = v || ""; };
+  if (chave === CHAVE_META) { carregarMeta(); campo("campoMeta", metaSemanal); }
+  else if (chave === CHAVE_META_MENSAL) { carregarMetaMensal(); campo("campoMetaMensal", metaMensal); }
+  else if (chave === CHAVE_REMUNERACAO) { carregarRemuneracao(); campo("ganhoFixoTurno", remuneracao.fixo); campo("valorEntregaTurno", remuneracao.porEntrega); }
+  else if (chave === CHAVE_PERFIL) { carregarPerfil(); aplicarModulos(); }
+  else return false;
+  return true;
+}
+
+let timerTelaAbas = null;
+function redesenharDepoisDeOutraAba() {
+  clearTimeout(timerTelaAbas);
+  timerTelaAbas = setTimeout(() => { prepararVeiculos(); atualizarTela(); }, 50);
+}
+function observarOutrasAbas() {
+  window.addEventListener("storage", (ev) => {
+    if (ev.storageArea !== localStorage || !ev.key) return;
+    const mudou = aoMudarEmOutraAba(ev.key, ev.newValue);
+    if (mudou === undefined ? atualizarPreferencia(ev.key) : mudou) redesenharDepoisDeOutraAba();
+  });
+  MovixRegistro.definirReceptor((registros, prefs) => {       // confirmado por esta ou por outra aba
+    const listas = aplicarConfirmados(registros), outras = prefs.filter((p) => lerChave(p.chave) !== p.texto && !(p.chave === CHAVE_TURNO || p.chave === CHAVE_TURNO_ENCERRADO));
+    outras.forEach((p) => { try { if (p.texto === null) localStorage.removeItem(p.chave); else localStorage.setItem(p.chave, p.texto); MovixRegistro.marcar(p.chave, p.texto, p.v); atualizarPreferencia(p.chave); } catch (erro) { /* o registro tem */ } });
+    if (listas || outras.length) redesenharDepoisDeOutraAba();
+  });
+  const aoVoltar = () => { if (!document.hidden && atualizarTudoDeOutrasAbas()) redesenharDepoisDeOutraAba(); };   // aba que ficou congelada
+  document.addEventListener("visibilitychange", aoVoltar);
+  window.addEventListener("pageshow", aoVoltar);
+}
+
+/* Na abertura: tira do texto das listas o que já estava excluído e descarta marcas que não têm mais uso. Uma exclusão ainda não
+   enviada nunca é descartada; das outras ficam as últimas (a hora serve só para ordenar, nunca para decidir um conflito). */
+function revisarMarcas() {
+  try {
+    NOMES_LISTAS().forEach((nome) => { textosLidos[nome] = undefined; atualizarDeOutrasAbas(nome); });     // confere tudo com o aparelho
+    const semSync = localStorage.getItem("movix:sync") === null;       // sem sincronização não há exclusão a enviar: as marcas só servem às outras abas
+    listarMarcas().filter((m) => m.nuvem || semSync).sort((a, b) => b.em - a.em).slice(MAX_MARCAS_ANTIGAS).forEach(esquecerMarca);
+  } catch (erro) { /* ignora */ }
+}
+function esquecerMarca(m) {
+  desmarcarExclusao(m.nome, m.id);
+  const E = estados[m.nome], e = E && E.get(m.id);
+  if (e && !e.s.length) E.delete(m.id);
+}
+const limparMarcas = () => { try { listarMarcas().forEach(esquecerMarca); } catch (erro) { /* ignora */ } };
+
+function salvarDados(daNuvem) {
+  if (gravarLista("movimentacoes", daNuvem === true)) return true;
+  mostrarErro("Não foi possível salvar os dados neste navegador.");
+  return false;
 }
 
 function carregarDados() {
-  try {
-    const texto = localStorage.getItem(CHAVE_STORAGE);
-    const dados = texto ? JSON.parse(texto) : [];
-    // Mantém apenas itens com formato válido (protege contra dados corrompidos)
-    movimentacoes = Array.isArray(dados) ? dados.filter(registroValido) : [];
-  } catch (erro) {
-    movimentacoes = [];
-  }
+  abrirLista("movimentacoes");                        // só itens com formato válido (protege contra dados corrompidos)
 }
 
 function registroValido(item) {
@@ -200,7 +509,7 @@ function validarFormulario() {
   if (descricao === "") return "Informe uma descrição.";
   if (tipoSelecionado() === "despesa" && CATEGORIAS_VEICULO.includes(campoCategoria.value)) return "Despesas do veículo são registradas na Garagem.";
   if (!CATEGORIAS[tipoSelecionado()].includes(campoCategoria.value)) return "Escolha uma categoria.";
-  if (!isFinite(valor) || valor <= 0) return "Informe um valor maior que zero.";
+  if (!isFinite(valor) || !(arred(valor) > 0)) return "Informe um valor maior que zero.";
   if (campoData.value === "" || isNaN(new Date(campoData.value + "T00:00:00"))) return "Informe uma data válida.";
   return "";
 }
@@ -250,9 +559,20 @@ function atualizarKmInicialAbastecimento() {
   }
 }
 
+// Abastecimento do veículo com o menor KM acima de km (exceto o registro "menos")
+const proximoAbastecimento = (vid, km, menos) => extras.combustivel.filter((c) => c.veiculoId === vid && c.id !== menos && c.kmFinal > km).sort((a, b) => a.kmFinal - b.kmFinal)[0] || null;
+// Um abastecimento entrou ou mudou no meio: o trecho seguinte passa a começar nele. Litros e valor pago não mudam
+function mudarInicioDoTrecho(c, km) {
+  const medida = medidaCombustivel(c);
+  c.kmInicial = km;
+  if (c.distancia !== undefined) c.distancia = arred(c.kmFinal - km);
+  if (medida) c.consumo = arred((c.kmFinal - km) / medida.litros);
+}
 function obterKmInicialAbastecimento(kmFinal) {
   const anteriores = extras.combustivel.filter((c) => c.veiculoId === veiculoAtivo && c.kmFinal < kmFinal);
-  if (anteriores.length) return Math.max(...anteriores.map((c) => c.kmFinal));
+  const seguinte = proximoAbastecimento(veiculoAtivo, kmFinal), base = seguinte && seguinte.kmInicial < kmFinal ? seguinte.kmInicial : null;   // esquecido: cai dentro do trecho seguinte
+  if (anteriores.length) return Math.max(...anteriores.map((c) => c.kmFinal), base === null ? 0 : base);
+  if (base !== null) return base;
   const kmVeiculo = extras.veiculos.find((v) => v.id === veiculoAtivo)?.kmAtual || 0;
   if (kmVeiculo > 0 && kmVeiculo < kmFinal) return kmVeiculo;
   const informado = Number($("kmInicialCombDespesa")?.value);
@@ -266,6 +586,11 @@ function renderizarDashboard() {
   document.getElementById("totalDespesas").textContent = formatarMoeda(total.despesas);
   document.getElementById("totalLucro").textContent = formatarMoeda(total.lucro);
   document.querySelector(".card-lucro").classList.toggle("negativo", total.lucro < 0);
+  const r = situacaoDosGanhos(total.ganhos);
+  $("totalRecebido").textContent = formatarMoeda(r.recebido);
+  $("totalPendente").textContent = formatarMoeda(r.aReceber);
+  $("notaRecebido").textContent = "Recebido e a receber são partes dos ganhos: o lucro produzido conta os dois, mesmo antes de o dinheiro entrar."
+    + (r.desativadas > 0 ? " Há ainda " + formatarMoeda(r.desativadas) + " de saldo em fonte desativada, fora dos dois valores." : "");
   const pessoal = document.getElementById("resumoPessoal");          // só aparece quando há despesas pessoais
   if (pessoal) {
     pessoal.hidden = !(total.pessoais > 0);
@@ -298,15 +623,26 @@ function renderizarRelatorio() {
       titulo,
       criarLinhaRelatorio("g", "Ganhos", totais.ganhos),
       criarLinhaRelatorio("d", "Despesas", totais.despesas),
-      criarLinhaRelatorio("l", "Lucro", totais.lucro)
+      criarLinhaRelatorio("l", "Lucro produzido", totais.lucro)
     );
     if (totais.pessoais > 0) bloco.append(criarLinhaRelatorio("d", "Despesas pessoais", totais.pessoais), criarLinhaRelatorio("l", "Sobra", totais.saldo));
     areaRelatorio.appendChild(bloco);
   });
 }
 
-// Desenha a lista de movimentações (mais recentes primeiro)
+// Desenha a lista de movimentações (mais recentes primeiro), em partes: o app abre rápido mesmo com milhares de registros
+const HISTORICO_PARTE = 50;
+let historicoVisivel = HISTORICO_PARTE;
+function mostrarMaisHistorico() {
+  const antes = historicoVisivel;
+  historicoVisivel += HISTORICO_PARTE;
+  renderizarHistorico();
+  const primeiro = listaHistorico.children[antes] && listaHistorico.children[antes].querySelector("button");
+  if (primeiro) primeiro.focus();                      // quem usa teclado ou leitor de tela continua de onde estava
+}
 function renderizarHistorico() {
+  $("maisHistorico").hidden = movimentacoes.length <= historicoVisivel;
+  $("contagemHistorico").textContent = "Mostrando " + Math.min(historicoVisivel, movimentacoes.length) + " de " + movimentacoes.length + " movimentações.";
   listaHistorico.innerHTML = "";
 
   if (movimentacoes.length === 0) {
@@ -321,7 +657,7 @@ function renderizarHistorico() {
     return b.data.localeCompare(a.data) || b.id.localeCompare(a.id);
   });
 
-  ordenadas.forEach(function (m) {
+  ordenadas.slice(0, historicoVisivel).forEach(function (m) {
     const item = document.createElement("li");
     item.className = "item " + m.tipo;
 
@@ -345,6 +681,14 @@ function renderizarHistorico() {
     botao.dataset.id = m.id;
 
     item.append(info, valor, botao);
+    if (!m.origem || m.origem.tipo !== "estimativa") {
+      const editar = el("button", "btn-editar", "Editar");
+      editar.type = "button";
+      editar.setAttribute("aria-label", "Editar " + m.descricao);
+      editar.addEventListener("click", () => editarMovimentacao(m.id));
+      item.classList.add("tem-editar");
+      item.insertBefore(editar, botao);
+    }
     listaHistorico.appendChild(item);
   });
 }
@@ -372,7 +716,7 @@ function carregarMeta() {
   }
 }
 
-function aoSalvarMeta() {
+async function aoSalvarMeta() {
   const campo = document.getElementById("campoMeta");
   const aviso = document.getElementById("mensagemMeta");
   const texto = campo.value.trim();
@@ -384,15 +728,15 @@ function aoSalvarMeta() {
     return;
   }
 
-  metaSemanal = Math.round(valor * 100) / 100;
-  try {
-    if (metaSemanal > 0) localStorage.setItem(CHAVE_META, String(metaSemanal));
-    else localStorage.removeItem(CHAVE_META);
-  } catch (erro) {
-    aviso.textContent = "Não foi possível salvar a meta neste navegador.";
+  const nova = Math.round(valor * 100) / 100;
+  const falha = await salvarPreferencia(CHAVE_META, nova > 0 ? String(nova) : null);
+  if (falha) {
+    aviso.textContent = falha;
     aviso.classList.add("erro-msg");
+    toast(falha, true);
     return;
   }
+  metaSemanal = nova;
 
   aviso.classList.remove("erro-msg");
   aviso.textContent = metaSemanal > 0 ? "Meta salva!" : "Meta removida.";
@@ -483,7 +827,7 @@ function mostrarAvisoBackup(texto, ehErro) {
 function montarPacoteBackup() {
   // Remuneração é uma configuração local (não altera turnos antigos), mas precisa
   // acompanhar o backup exportado para não se perder ao trocar/restaurar aparelho.
-  return { app: "Movix", versao: 2, movimentacoes, metaSemanal, combustivel: extras.combustivel, manutencoes: extras.manutencoes, turnos: extras.turnos, objetivos: extras.objetivos, veiculos: extras.veiculos, servicos: extras.servicos, atendimentos: extras.atendimentos, clientes: extras.clientes, fontes: extras.fontes, turnoFontes: extras.turnoFontes, pagamentosFonte: extras.pagamentosFonte, fidelidade: programaSalvo ? { ...programaFidelidade } : null, metaMensal, remuneracao: { ...remuneracao }, perfil: perfilProfissional ? { ...perfilProfissional, modulos: { ...perfilProfissional.modulos } } : null };
+  return { app: "Movix", versao: 2, movimentacoes, metaSemanal, combustivel: extras.combustivel, estimativas: extras.estimativas, manutencoes: extras.manutencoes, turnos: extras.turnos, objetivos: extras.objetivos, veiculos: extras.veiculos, servicos: extras.servicos, atendimentos: extras.atendimentos, clientes: extras.clientes, fontes: extras.fontes, turnoFontes: extras.turnoFontes, pagamentosFonte: extras.pagamentosFonte, fidelidade: programaSalvo ? { ...programaFidelidade } : null, metaMensal, remuneracao: { ...remuneracao }, perfil: perfilProfissional ? { ...perfilProfissional, modulos: { ...perfilProfissional.modulos } } : null };
 }
 
 // Baixa um arquivo .json com todas as movimentações
@@ -574,22 +918,22 @@ function importarBackup(arquivo) {
     }
     dados = pacote.movimentacoes;
     if (!(await protegerAntes("pre_importacao", "importação de backup"))) { mostrarAvisoBackup("Importação cancelada. Nada foi alterado.", true); return; }
+    const preferencias = [CHAVE_META, CHAVE_META_MENSAL, CHAVE_REMUNERACAO, CHAVE_PERFIL, CHAVE_FIDELIDADE, CHAVE_VEICULO_ATIVO].map((c) => [c, lerChave(c)]);
+    const antesDaImportacao = { metaSemanal, metaMensal, remuneracao, perfilProfissional, programaFidelidade, programaSalvo, veiculoAtivo };
+    let falhaRemuneracao = false, adicionados = 0, ignorados = 0;
+    const erroGravacao = await gravarOuDesfazer(() => {
     importarExtras(pacote);
     // perfil profissional (etapa 2): só preenche se este aparelho ainda não tem um (importação aditiva)
     if (!perfilProfissional && normalizarPerfil(pacote.perfil)) definirPerfil(normalizarPerfil(pacote.perfil), { manterData: true });
 
     // Mantém a regra de importação aditiva: só preenche a remuneração quando este
     // aparelho ainda não tem uma configuração ativa. Backups antigos sem o campo seguem válidos.
-    let falhaRemuneracao = false;
     if (!remuneracaoAtiva() && pacote.remuneracao && typeof pacote.remuneracao === "object") {
       const fixo = pacote.remuneracao.fixo, porEntrega = pacote.remuneracao.porEntrega;
       if ([fixo, porEntrega].every((v) => typeof v === "number" && isFinite(v) && v >= 0)) {
         const remuneracaoAnterior = remuneracao;
         remuneracao = { fixo: arred(fixo), porEntrega: arred(porEntrega) };
-        try {
-          if (remuneracaoAtiva()) localStorage.setItem(CHAVE_REMUNERACAO, JSON.stringify(remuneracao));
-          else localStorage.removeItem(CHAVE_REMUNERACAO);
-        } catch (erro) { remuneracao = remuneracaoAnterior; falhaRemuneracao = true; }
+        if (!gravarPreferencia(CHAVE_REMUNERACAO, remuneracaoAtiva() ? JSON.stringify(remuneracao) : null)) { remuneracao = remuneracaoAnterior; falhaRemuneracao = true; }
         if (!falhaRemuneracao) {
           if ($("ganhoFixoTurno")) $("ganhoFixoTurno").value = remuneracao.fixo;
           if ($("valorEntregaTurno")) $("valorEntregaTurno").value = remuneracao.porEntrega;
@@ -598,8 +942,6 @@ function importarBackup(arquivo) {
     }
 
     const idsExistentes = new Set(movimentacoes.map(function (m) { return m.id; }));
-    let adicionados = 0;
-    let ignorados = 0;
 
     dados.forEach(function (item) {
       if (registroValido(item) && !idsExistentes.has(item.id)) {
@@ -620,6 +962,16 @@ function importarBackup(arquivo) {
     });
 
     salvarDados();
+    });
+    if (erroGravacao) {                                // volta também as preferências que a importação tenha preenchido
+      ({ metaSemanal, metaMensal, remuneracao, perfilProfissional, programaFidelidade, programaSalvo, veiculoAtivo } = antesDaImportacao);
+      preferencias.forEach(([c, texto]) => { if (lerChave(c) !== texto) gravarPreferencia(c, texto); });
+      $("campoMeta").value = metaSemanal || ""; $("campoMetaMensal").value = metaMensal || "";
+      aplicarModulos();
+      atualizarTela();
+      mostrarAvisoBackup(erroGravacao.replace("salvar", "importar o backup"), true);
+      return;
+    }
     atualizarTela();
     document.dispatchEvent(new CustomEvent("movix:backup-importado", { detail: { texto: leitor.result, adicionados, ignorados } }));
     mostrarAvisoBackup(
@@ -638,7 +990,8 @@ function importarBackup(arquivo) {
    (chave "motograna:movimentacoes") continuam exatamente como antes. */
 
 const CHAVES_EXTRAS = {
-  combustivel: "motograna:combustivel",
+  combustivel: "motograna:combustivel",      // abastecimentos (o que foi pago)
+  estimativas: "motograna:estimativas",      // cálculos de trajeto (22/12/2026): não são abastecimento nem gasto; ficam neste aparelho e no backup
   manutencoes: "motograna:manutencoes",
   turnos: "motograna:turnos",
   objetivos: "motograna:objetivos",
@@ -653,6 +1006,7 @@ const CHAVES_EXTRAS = {
 // Campos numéricos obrigatórios de cada tipo (valida dados salvos e importados)
 const CAMPOS_NUM = {
   combustivel: ["kmInicial", "kmFinal", "consumo", "preco", "custo"],
+  estimativas: ["kmInicial", "kmFinal", "consumo", "preco", "custo"],
   manutencoes: ["valor", "km"],
   turnos: ["minutos", "ganhos", "entregas"],
   objetivos: ["meta", "guardado"],
@@ -665,7 +1019,7 @@ const CAMPOS_NUM = {
   pagamentosFonte: ["valor"]
 };
 const TIPOS_MANUTENCAO = ["Troca de óleo", "Pneus", "Kit relação", "Freios", "Corrente", "Outra"];
-const extras = { combustivel: [], manutencoes: [], turnos: [], objetivos: [], veiculos: [], servicos: [], atendimentos: [], clientes: [], fontes: [], turnoFontes: [], pagamentosFonte: [] };
+const extras = { combustivel: [], estimativas: [], manutencoes: [], turnos: [], objetivos: [], veiculos: [], servicos: [], atendimentos: [], clientes: [], fontes: [], turnoFontes: [], pagamentosFonte: [] };
 
 const COR_VERDE = "#34d399", COR_VERMELHO = "#f87171", COR_VIOLETA = "#a78bfa", COR_TEXTO = "#a79fc2", COR_GRADE = "#2b2050";
 let tipoGrafico = "barras";
@@ -712,7 +1066,7 @@ function limiteDoPlano(recurso, total) {
 // Mostra o aviso do limite com o caminho para conhecer o Premium. Devolve false (para "return avisoLimite(...)").
 function avisoLimite(id, r) {
   aviso(id, r.mensagem, true);
-  const a = el("a", "link-premium", "Conhecer o Premium");
+  const a = el("a", "link-premium", "Conhecer o PRO");
   a.href = "#/planos";
   $(id).append(" ", a);
   return false;
@@ -725,7 +1079,7 @@ const ganhosDoDia = (data) => (data ? calcularTotais(data, data).ganhos : 0);
    UMA movimentação, ligada por origem { tipo, id }; excluir o registro remove essa movimentação. turno, combustivel e
    manutencao têm coluna no servidor; "servico" (atendimento, etapa 4) só terá depois da migration 009 em produção: até
    lá a sincronização envia esse ganho como um ganho comum e o vínculo fica neste aparelho (sync.js preserva). */
-const TIPOS_ORIGEM = Object.freeze(["turno", "combustivel", "manutencao", "servico"]);
+const TIPOS_ORIGEM = Object.freeze(["turno", "combustivel", "manutencao", "servico", "estimativa"]);
 const movimentacaoDaOrigem = (tipo, id) => movimentacoes.find((m) => m.origem && m.origem.tipo === tipo && m.origem.id === id);
 
 // dados: { descricao, tipo: "ganho"|"despesa", categoria, valor, data }. Devolve "criado", "existente" ou "sem_valor"
@@ -781,15 +1135,14 @@ function carregarRemuneracao() {
   } catch (erro) { remuneracao = { fixo: 0, porEntrega: 0 }; }
 }
 
-function aoSalvarRemuneracao() {
+async function aoSalvarRemuneracao() {
   const ler = (id) => ($(id).value.trim() === "" ? 0 : parseFloat($(id).value));
   const fixo = ler("ganhoFixoTurno"), porEntrega = ler("valorEntregaTurno");
   if (!isFinite(fixo) || fixo < 0 || !isFinite(porEntrega) || porEntrega < 0) return aviso("mensagemRemuneracao", "Informe valores válidos (zero ou maiores).", true);
-  remuneracao = { fixo: arred(fixo), porEntrega: arred(porEntrega) };
-  try {
-    if (remuneracaoAtiva()) localStorage.setItem(CHAVE_REMUNERACAO, JSON.stringify(remuneracao));
-    else localStorage.removeItem(CHAVE_REMUNERACAO);
-  } catch (erro) { return aviso("mensagemRemuneracao", "Não foi possível salvar neste navegador.", true); }
+  const nova = { fixo: arred(fixo), porEntrega: arred(porEntrega) };
+  const falha = await salvarPreferencia(CHAVE_REMUNERACAO, nova.fixo > 0 || nova.porEntrega > 0 ? JSON.stringify(nova) : null);
+  if (falha) return aviso("mensagemRemuneracao", falha, true);
+  remuneracao = nova;
   aviso("mensagemRemuneracao", remuneracaoAtiva() ? "Remuneração salva! Vale para os próximos turnos." : "Remuneração removida. Os ganhos voltam a ser digitados à mão.", false);
 }
 
@@ -839,17 +1192,25 @@ function confirmarPossivelDuplicidade(turno) {
 
 // Linha "rótulo ........ valor" dentro de um bloco .periodo
 function linhaInfo(rotulo, texto, classe) {
-  const p = el("p", classe);
+  const p = el("p", "linha-info" + (classe ? " " + classe : ""));
   p.append(el("span", "", rotulo), el("span", "", texto));
   return p;
 }
 
 // Item de lista no mesmo estilo do histórico principal
-function criarItem(classe, titulo, detalhe, direita, aoExcluir, perguntaExcluir = "Excluir este registro?") {
+function criarItem(classe, titulo, detalhe, direita, aoExcluir, perguntaExcluir = "Excluir este registro?", aoEditar) {
   const li = el("li", "item " + classe);
   const info = el("div", "info");
   info.append(el("strong", "", titulo), el("small", "", detalhe));
   li.append(info, el("span", "valor", direita));
+  if (aoEditar) {
+    const b = el("button", "btn-editar", "Editar");
+    b.type = "button";
+    b.setAttribute("aria-label", "Editar " + titulo);
+    b.addEventListener("click", aoEditar);
+    li.classList.add("tem-editar");
+    li.append(b);
+  }
   if (aoExcluir) {
     const b = el("button", "btn-excluir", "Excluir");
     b.type = "button";
@@ -881,31 +1242,24 @@ function itemExtraValido(nome, i) {
 }
 
 function carregarExtras() {
-  Object.keys(CHAVES_EXTRAS).forEach((nome) => {
-    try {
-      const dados = JSON.parse(localStorage.getItem(CHAVES_EXTRAS[nome]));
-      extras[nome] = Array.isArray(dados) ? dados.filter((i) => itemExtraValido(nome, i)) : [];
-    } catch (erro) {
-      extras[nome] = [];
-    }
-  });
+  Object.keys(CHAVES_EXTRAS).forEach(abrirLista);
 }
 
-function salvarExtras(nome) {
-  try { localStorage.setItem(CHAVES_EXTRAS[nome], JSON.stringify(extras[nome])); }
-  catch (erro) { /* sem espaço ou bloqueado: o app continua funcionando em memória */ }
-}
+const salvarExtras = (nome, daNuvem) => gravarLista(nome, daNuvem === true);   // sem espaço ou bloqueado: devolve false e o app continua em memória
 
-function removerExtra(nome, id) {
+async function removerExtra(nome, id) {
+  const erro = await gravarOuDesfazer(() => removerExtraDasListas(nome, id));
+  if (erro) return toast(erro, true);
+  atualizarTela();
+  toast("Registro excluído.");
+}
+function removerExtraDasListas(nome, id) {
   extras[nome] = extras[nome].filter((i) => i.id !== id);
   salvarExtras(nome);
   // apaga SOMENTE o lançamento ligado a este registro (despesa do abastecimento/manutenção ou ganho do turno)
-  const tipoOrigem = { combustivel: "combustivel", manutencoes: "manutencao", turnos: "turno", atendimentos: "servico" }[nome];
+  const tipoOrigem = { combustivel: "combustivel", manutencoes: "manutencao", turnos: "turno", atendimentos: "servico", estimativas: "estimativa" }[nome];
   if (tipoOrigem) removerMovimentacaoDaOrigem(tipoOrigem, id);
   if (nome === "turnos") soltarTurnoDaFonte(id);   // etapa 3b: a ligação com a fonte (e a atividade) sai junto
-  salvarDados();
-  atualizarTela();
-  toast("Registro excluído.");
 }
 
 /* --- 1. Combustível --- */
@@ -937,22 +1291,32 @@ function renderizarResultadoCombustivel() {
   );
 }
 
-function aoSalvarCombustivel(ev) {
+// Estimativa e abastecimento falam do mesmo combustível? Mesmo veículo e mesmo dia, ou trechos de km que se cruzam
+const mesmoCombustivel = (a, b) => a.veiculoId === b.veiculoId && (a.data === b.data || (a.kmInicial < b.kmFinal && b.kmInicial < a.kmFinal));
+async function aoSalvarCombustivel(ev) {
   ev.preventDefault();
   const r = calcularCombustivel(), data = $("dataCombustivel").value;
   if (!r || !data) {
     aviso("mensagemCombustivel", "Confira os campos: o km final deve ser maior que o inicial e os demais valores devem ser positivos.", true);
     return;
   }
-  const id = gerarId();
-  extras.combustivel.push({ id, data, veiculoId: veiculoAtivo, ...r });
-  salvarExtras("combustivel");
-  if ($("lancarCombustivel").checked) {
-    lancarDespesa("Combustível • " + formatarNumero(r.distancia) + " km • " + nomeVeiculo(), "Combustível", r.custo, data, { tipo: "combustivel", id });
+  const id = gerarId(), estimativa = { id, data, veiculoId: veiculoAtivo, ...r }, lancar = $("lancarCombustivel").checked;
+  if (lancar) {                                        // o mesmo combustível já foi pago num abastecimento?
+    const pagos = extras.combustivel.filter((c) => mesmoCombustivel(c, estimativa));
+    if (pagos.length && !confirm("Já existe abastecimento registrado para este veículo no mesmo dia ou trecho (" + formatarMoeda(arred(pagos.reduce((s, c) => s + c.custo, 0)))
+      + "). Lançar também a estimativa de " + formatarMoeda(r.custo) + " pode contar o mesmo combustível duas vezes. Lançar mesmo assim?")) return;
   }
+  const erro = await gravarOuDesfazer(() => {
+    extras.estimativas.push(estimativa);
+    salvarExtras("estimativas");
+    if (lancar) lancarDespesa("Combustível (estimado) • " + formatarNumero(r.distancia) + " km • " + nomeVeiculo(), "Combustível", r.custo, data, { tipo: "estimativa", id });
+  });
+  if (erro) return aviso("mensagemCombustivel", erro, true);
+  $("lancarCombustivel").checked = false;              // cada lançamento é uma escolha
   $("kmInicial").value = r.kmFinal; // o próximo trajeto começa onde este terminou
   $("kmFinal").value = "";
-  aviso("mensagemCombustivel", "Cálculo salvo!", false);
+  aviso("mensagemCombustivel", lancar ? "Estimativa salva e " + formatarMoeda(r.custo) + " lançados nas despesas. Ao registrar o abastecimento deste trecho, o app avisa para não contar duas vezes."
+    : "Estimativa salva (nada foi lançado nas despesas).", false);
   atualizarTela();
 }
 
@@ -963,40 +1327,57 @@ function validarAbastecimento(valor, data) {
   if (!veiculoAtivo) return "Cadastre ou selecione um veículo na Garagem antes de registrar o abastecimento.";
   if ($("kmCombDespesa").value.trim() === "" || !Number.isFinite(km) || km <= 0) return "Informe o KM atual do veículo.";
   if (!Number.isFinite(litros) || litros <= 0) return "Informe a quantidade de litros abastecidos.";
-  if ($("kmInicialCombDespesa").value.trim() !== "") {
+  if (extras.combustivel.some((c) => c.veiculoId === veiculoAtivo && c.kmFinal === km)) return "Já existe um abastecimento com este KM neste veículo.";
+  const campoInicial = $("kmInicialCombDespesa");
+  if (campoInicial.readOnly && Number(campoInicial.value) >= km) {     // esquecido, de antes do último KM: a referência preenchida pelo app não serve
+    if (obterKmInicialAbastecimento(km) === null) { campoInicial.value = ""; campoInicial.readOnly = false; campoInicial.closest("div").hidden = false; }
+  } else if (campoInicial.value.trim() !== "") {
     const inicial = Number($("kmInicialCombDespesa").value);
-    if (!Number.isFinite(inicial) || inicial < 0 || inicial >= km) return "O KM inicial deve ser menor que o KM atual.";
+    if (!Number.isFinite(inicial) || inicial < 0) return "O KM inicial não pode ser negativo.";
+    if (inicial >= km) return "O KM inicial deve ser menor que o KM atual.";
   }
-  if (!obterKmInicialAbastecimento(km)) return "Informe o KM inicial de referência para o primeiro abastecimento.";
+  if (obterKmInicialAbastecimento(km) === null) return "Informe o KM inicial de referência para o primeiro abastecimento.";
   if (obterKmInicialAbastecimento(km) >= km) return "O KM atual deve ser maior que o último KM registrado.";
   if (!Number.isFinite(valor) || valor <= 0) return "Informe o valor pago.";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return "Informe a data do abastecimento.";
   return "";
 }
-function aoRegistrarAbastecimento(ev) {
+async function aoRegistrarAbastecimento(ev) {
   ev.preventDefault();
   const valor = arred(parseFloat($("valorAbastecimento").value)), data = $("dataAbastecimento").value;
   const erro = validarAbastecimento(valor, data);
   if (erro) return aviso("mensagemAbastecimento", erro, true);
   const id = gerarId(), kmFinal = Number($("kmCombDespesa").value), kmInicial = obterKmInicialAbastecimento(kmFinal);
   const litros = Number($("litrosCombDespesa").value), distancia = arred(kmFinal - kmInicial);
-  extras.combustivel.push({ id, data, veiculoId: veiculoAtivo, kmInicial, kmFinal, consumo: arred(distancia / litros), preco: arred(valor / litros),
-    distancia, litros: arred(litros), custo: valor });
-  salvarExtras("combustivel");
-  lancarDespesa("Combustível • " + formatarNumero(litros) + " L • " + nomeVeiculo(), "Combustível", valor, data, { tipo: "combustivel", id });
+  const seguinte = proximoAbastecimento(veiculoAtivo, kmFinal), noMeio = seguinte && seguinte.kmInicial < kmFinal;
+  if (kmFinal < kmAtual() && !confirm(formatarNumero(kmFinal) + " km é menor que o último KM deste veículo (" + formatarNumero(kmAtual()) + " km). É um abastecimento que você esqueceu de registrar?"
+    + (noMeio ? " O trecho do abastecimento seguinte, de " + formatarData(seguinte.data) + ", passa a começar em " + formatarNumero(kmFinal) + " km." : ""))) return;
+  const abastecimento = { id, data, veiculoId: veiculoAtivo, kmInicial, kmFinal, consumo: arred(distancia / litros), preco: arred(valor / litros),
+    distancia, litros: arred(litros), custo: valor };
+  const lancadas = extras.estimativas.map((e) => mesmoCombustivel(e, abastecimento) && movimentacaoDaOrigem("estimativa", e.id)).filter(Boolean);
+  if (lancadas.length && !confirm("Você já lançou " + formatarMoeda(arred(lancadas.reduce((s, m) => s + m.valor, 0))) + " de combustível ESTIMADO deste veículo no mesmo dia ou trecho. "
+    + "Registrar também este abastecimento de " + formatarMoeda(valor) + " pode contar o mesmo combustível duas vezes. Se for o mesmo, cancele e exclua antes a estimativa em Cálculos de trajeto. Registrar mesmo assim?")) return;
+  const falha = await gravarOuDesfazer(() => {
+    if (noMeio) mudarInicioDoTrecho(seguinte, kmFinal);
+    extras.combustivel.push(abastecimento);
+    salvarExtras("combustivel");
+    lancarDespesa("Combustível • " + formatarNumero(litros) + " L • " + nomeVeiculo(), "Combustível", valor, data, { tipo: "combustivel", id });
+  });
+  if (falha) return aviso("mensagemAbastecimento", falha, true);
   ["kmCombDespesa", "litrosCombDespesa", "valorAbastecimento"].forEach((c) => { $(c).value = ""; });
   aviso("mensagemAbastecimento", "Abastecimento registrado! " + formatarMoeda(valor) + " lançados no Financeiro.", false);
   atualizarTela();
 }
 // Outras despesas do veículo (aluguel, pedágio, documentação/IPVA, multa): lançamento simples no Financeiro
-function aoRegistrarDespesaVeiculo(ev) {
+async function aoRegistrarDespesaVeiculo(ev) {
   ev.preventDefault();
   const categoria = $("despVeicCategoria").value, valor = parseFloat($("despVeicValor").value), data = $("despVeicData").value;
   if (!CATEGORIAS_OUTRAS_VEICULO.includes(categoria)) return aviso("mensagemDespesaVeiculo", "Escolha a categoria.", true);
-  if (!Number.isFinite(valor) || valor <= 0) return aviso("mensagemDespesaVeiculo", "Informe um valor maior que zero.", true);
+  if (!Number.isFinite(valor) || !(arred(valor) > 0)) return aviso("mensagemDespesaVeiculo", "Informe um valor maior que zero.", true);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return aviso("mensagemDespesaVeiculo", "Informe a data.", true);
   const descricao = $("despVeicDescricao").value.trim() || categoria + (extras.veiculos.length ? " • " + nomeVeiculo() : "");
-  lancarDespesa(descricao, categoria, valor, data);
+  const erro = await gravarOuDesfazer(() => lancarDespesa(descricao, categoria, valor, data));
+  if (erro) return aviso("mensagemDespesaVeiculo", erro, true);
   $("despVeicValor").value = ""; $("despVeicDescricao").value = "";
   aviso("mensagemDespesaVeiculo", "Despesa registrada! " + formatarMoeda(arred(valor)) + " lançados no Financeiro.", false);
   atualizarTela();
@@ -1007,12 +1388,12 @@ function renderizarDespesasVeiculo() {
   ul.innerHTML = "";
   const lista = maisRecentes(movimentacoes.filter((m) => m.tipo === "despesa" && CATEGORIAS_OUTRAS_VEICULO.includes(m.categoria))).slice(0, 10);
   if (!lista.length) return listaVazia(ul, "Nenhuma outra despesa do veículo registrada.");
-  lista.forEach((m) => ul.append(criarItem("despesa", m.descricao, formatarData(m.data) + " • " + m.categoria, formatarMoeda(m.valor), () => {
-    movimentacoes = movimentacoes.filter((x) => x.id !== m.id);
-    salvarDados();
+  lista.forEach((m) => ul.append(criarItem("despesa", m.descricao, formatarData(m.data) + " • " + m.categoria, formatarMoeda(m.valor), async () => {
+    const erro = await gravarOuDesfazer(() => { movimentacoes = movimentacoes.filter((x) => x.id !== m.id); salvarDados(); });
+    if (erro) return toast(erro, true);
     atualizarTela();
     toast("Despesa excluída.");
-  }, "Excluir esta despesa? Ela sai também do Financeiro.")));
+  }, "Excluir esta despesa? Ela sai também do Financeiro.", () => editarMovimentacao(m.id))));
 }
 
 function renderizarListaCombustivel() {
@@ -1021,6 +1402,7 @@ function renderizarListaCombustivel() {
   const doVeiculo = extras.combustivel.filter((c) => c.veiculoId === veiculoAtivo);
   atualizarKmInicialAbastecimento();
   renderizarDespesasVeiculo();
+  renderizarEstimativas();
   if (!doVeiculo.length) return listaVazia(ul, "Nenhum abastecimento deste veículo ainda.");
   maisRecentes(doVeiculo).forEach((c) => {
     // Registros antigos podem não ter distancia/litros: mostra só o que foi gravado (nada é inventado nem salvo)
@@ -1030,8 +1412,27 @@ function renderizarListaCombustivel() {
       formatarData(c.data) + " • " + (distancia !== null ? formatarNumero(distancia) + " km" : "km " + formatarNumero(c.kmInicial) + " → " + formatarNumero(c.kmFinal)),
       (litros !== null ? formatarNumero(litros) + " L a " : "") + formatarMoeda(c.preco) + "/L • " + formatarNumero(c.consumo) + " km/L",
       formatarMoeda(c.custo),
-      () => removerExtra("combustivel", c.id)
+      () => removerExtra("combustivel", c.id),
+      perguntaExcluirComDespesa("este abastecimento", "combustivel", c.id), () => editarRegistro("combustivel", c.id)
     ));
+  });
+}
+// Pergunta de exclusão de um registro que pode ter despesa ligada no Financeiro
+function perguntaExcluirComDespesa(oque, tipo, id) {
+  const m = movimentacaoDaOrigem(tipo, id);
+  return "Excluir " + oque + "?" + (m ? " A despesa de " + formatarMoeda(m.valor) + " lançada por ele no Financeiro também será excluída." : "");
+}
+function renderizarEstimativas() {
+  const ul = $("listaEstimativas");
+  if (!ul) return;
+  ul.innerHTML = "";
+  const lista = extras.estimativas.filter((e) => e.veiculoId === veiculoAtivo);
+  if (!lista.length) return listaVazia(ul, "Nenhum cálculo de trajeto salvo.");
+  maisRecentes(lista).forEach((e) => {
+    const lancada = Boolean(movimentacaoDaOrigem("estimativa", e.id));
+    ul.append(criarItem("neutro", formatarData(e.data) + " • " + formatarNumero(arred(e.kmFinal - e.kmInicial)) + " km",
+      (lancada ? "Estimativa lançada nas despesas" : "Estimativa • não lançada nas despesas") + " • " + formatarNumero(e.consumo) + " km/L",
+      "≈ " + formatarMoeda(e.custo), () => removerExtra("estimativas", e.id), perguntaExcluirComDespesa("este cálculo", "estimativa", e.id)));
   });
 }
 
@@ -1039,7 +1440,7 @@ function renderizarListaCombustivel() {
 // Maior quilometragem já registrada (abastecimentos e manutenções)
 // (kmAtual agora é calculado por veículo, na seção 6.3)
 
-function aoSalvarManutencao(ev) {
+async function aoSalvarManutencao(ev) {
   ev.preventDefault();
   const tipo = $("tipoManut").value, desc = $("descManut").value.trim();
   const valor = num("valorManut"), km = num("kmManut"), data = $("dataManut").value;
@@ -1054,9 +1455,12 @@ function aoSalvarManutencao(ev) {
   if (isFinite(intervaloKm) && intervaloKm > 0) item.proxKm = km + intervaloKm;
   if (proxData) item.proxData = proxData;
 
-  extras.manutencoes.push(item);
-  salvarExtras("manutencoes");
-  if (item.valor > 0) lancarDespesa(item.descricao + " • " + nomeVeiculo(), "Manutenção veicular", item.valor, data, { tipo: "manutencao", id: item.id });
+  const erro = await gravarOuDesfazer(() => {
+    extras.manutencoes.push(item);
+    salvarExtras("manutencoes");
+    if (item.valor > 0) lancarDespesa(item.descricao + " • " + nomeVeiculo(), "Manutenção veicular", item.valor, data, { tipo: "manutencao", id: item.id });
+  });
+  if (erro) return aviso("mensagemManut", erro, true);
 
   ["descManut", "valorManut", "lembreteKm", "lembreteData"].forEach((id) => { $(id).value = ""; });
   aviso("mensagemManut", "Manutenção registrada!", false);
@@ -1128,7 +1532,7 @@ function renderizarManutencao() {
   if (!doVeiculo.length) return listaVazia(hist, "Nenhuma manutenção deste veículo ainda.");
   maisRecentes(doVeiculo).forEach((m) => hist.append(criarItem(
     "neutro", m.descricao, formatarData(m.data) + " • " + formatarNumero(m.km) + " km", formatarMoeda(m.valor),
-    () => removerExtra("manutencoes", m.id)
+    () => removerExtra("manutencoes", m.id), perguntaExcluirComDespesa("esta manutenção", "manutencao", m.id), () => editarRegistro("manutencoes", m.id)
   )));
 }
 
@@ -1295,7 +1699,7 @@ function renderizarCategorias() {
 const paraMinutos = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
 const horasTexto = (min) => Math.floor(min / 60) + "h" + String(min % 60).padStart(2, "0");
 
-function aoSalvarTurno(ev) {
+async function aoSalvarTurno(ev) {
   ev.preventDefault();
   const data = $("dataTurno").value, ini = $("inicioTurno").value, fim = $("fimTurno").value;
   const ganhos = num("ganhosTurno"), entregas = num("entregasTurno"), km = num("kmTurno");
@@ -1310,14 +1714,17 @@ function aoSalvarTurno(ev) {
 
   const automatico = prefillTurno && prefillTurno.data === data && prefillTurno.ini === ini && prefillTurno.fim === fim;
   const novoTurno = { id: gerarId(), data, inicio: ini, fim, minutos, ganhos: arred(ganhos), entregas, pausaMin: pausaPendente, registro: automatico ? "automático" : "manual", veiculoId: veiculoIdValido(prefillTurno && prefillTurno.veiculoId) || veiculoIdValido(veiculoAtivo), ...(isFinite(km) && km >= 0 ? { km } : {}) };
-  extras.turnos.push(novoTurno);
-  definirFonteDoTurno(novoTurno.id, $("fonteTurno") ? $("fonteTurno").value : "", atividadeDoSelect("fonteTurno"));   // etapa 3b + atividade
+  const erro = await gravarOuDesfazer(() => {
+    extras.turnos.push(novoTurno);
+    salvarExtras("turnos");
+    definirFonteDoTurno(novoTurno.id, $("fonteTurno") ? $("fonteTurno").value : "", atividadeDoSelect("fonteTurno"));   // etapa 3b + atividade
+  });
+  if (erro) return aviso("mensagemTurno", erro, true);
   atividadeFormTurno = undefined;
   if ($("calcTurno")) delete $("calcTurno").dataset.fonte;
   marcarPreenchidoPeloApp(CALCULADORAS.fonteTurno, false);
   pausaPendente = 0;
   prefillTurno = null;
-  salvarExtras("turnos");
   $("ganhosTurno").value = "";
   $("entregasTurno").value = "";
   $("kmTurno").value = "";
@@ -1354,7 +1761,7 @@ function renderizarTurnos() {
       (moduloAtivo("garagem") ? (veiculoIdValido(x.veiculoId) ? nomeDoVeiculo(x.veiculoId) : "Sem veículo associado") + " • " : "") + formatarMoeda(arred(x.ganhos / (x.minutos / 60))) + "/h • " + x.entregas + " " + rotuloQuantidade(x.entregas, atividadeDoTurno(x.id)) + (x.entregas > 0 ? " • " + formatarMoeda(arred(x.ganhos / x.entregas)) + "/" + rotuloQuantidade(1, atividadeDoTurno(x.id)) : "") + (fonteDoTurno(x.id) ? " • " + fonteDoTurno(x.id).nome : "") + (lancado ? " • ganho lançado" : ""),
       formatarMoeda(x.ganhos),
       () => removerExtra("turnos", x.id),
-      lancado ? "Excluir este turno? O ganho de " + formatarMoeda(ganhoLancado.valor) + " lançado por ele no Financeiro também será excluído." : undefined
+      lancado ? "Excluir este turno? O ganho de " + formatarMoeda(ganhoLancado.valor) + " lançado por ele no Financeiro também será excluído." : undefined, () => editarRegistro("turnos", x.id)
     );
     if (!lancado && x.ganhos > 0) {   // permite lançar depois (turno finalizado sem lançar)
       const b = el("button", "btn-lancar", "Lançar ganho");
@@ -1366,21 +1773,23 @@ function renderizarTurnos() {
   });
 }
 
-function lancarGanhoDoHistorico(turno) {
+async function lancarGanhoDoHistorico(turno) {
   if (!confirmarPossivelDuplicidade(turno)) return;
-  const r = sincronizarMovimentacaoDoTurno(turno, categoriaDoTurno(turno.id));   // a categoria segue a fonte e a atividade
+  let r = "";
+  const erro = await gravarOuDesfazer(() => { r = sincronizarMovimentacaoDoTurno(turno, categoriaDoTurno(turno.id)); });   // a categoria segue a fonte e a atividade
+  if (erro) return toast(erro, true);
   if (r === "criado") toast(formatarMoeda(turno.ganhos) + " lançados em " + formatarData(turno.data) + ".");
   atualizarTela();
 }
 
 /* --- 5. Cofrinho de objetivos --- */
-function aoCriarObjetivo(ev) {
+async function aoCriarObjetivo(ev) {
   ev.preventDefault();
   const nome = $("nomeObjetivo").value.trim(), meta = num("metaObjetivo");
   if (nome === "") return aviso("mensagemCofrinho", "Dê um nome ao objetivo.", true);
   if (!isFinite(meta) || meta <= 0) return aviso("mensagemCofrinho", "Informe um valor desejado maior que zero.", true);
-  extras.objetivos.push({ id: gerarId(), nome: nome.slice(0, 40), meta: arred(meta), guardado: 0 });
-  salvarExtras("objetivos");
+  const erro = await gravarOuDesfazer(() => { extras.objetivos.push({ id: gerarId(), nome: nome.slice(0, 40), meta: arred(meta), guardado: 0 }); salvarExtras("objetivos"); });
+  if (erro) return aviso("mensagemCofrinho", erro, true);
   $("nomeObjetivo").value = "";
   $("metaObjetivo").value = "";
   aviso("mensagemCofrinho", "Objetivo criado!", false);
@@ -1388,13 +1797,13 @@ function aoCriarObjetivo(ev) {
 }
 
 // sinal = 1 (guardar) ou -1 (retirar)
-function movimentarObjetivo(id, sinal, valor) {
+async function movimentarObjetivo(id, sinal, valor) {
   const o = extras.objetivos.find((x) => x.id === id);
   if (!o) return;
   if (!isFinite(valor) || valor <= 0) return aviso("mensagemCofrinho", "Informe um valor maior que zero.", true);
   if (sinal < 0 && valor > o.guardado) return aviso("mensagemCofrinho", "Você só pode retirar até " + formatarMoeda(o.guardado) + ".", true);
-  o.guardado = arred(o.guardado + sinal * valor);
-  salvarExtras("objetivos");
+  const erro = await gravarOuDesfazer(() => { o.guardado = arred(o.guardado + sinal * valor); salvarExtras("objetivos"); });
+  if (erro) return aviso("mensagemCofrinho", erro, true);
   aviso("mensagemCofrinho", "", false);
   toast(sinal > 0 ? "Valor guardado no cofrinho!" : "Valor retirado do cofrinho.");
   atualizarExtras();
@@ -1418,7 +1827,7 @@ function renderizarObjetivos() {
     [guardar, retirar, excluir].forEach((b) => { b.type = "button"; });
     guardar.onclick = () => movimentarObjetivo(o.id, 1, parseFloat(campo.value));
     retirar.onclick = () => movimentarObjetivo(o.id, -1, parseFloat(campo.value));
-    excluir.onclick = () => { if (confirm("Excluir este objetivo?")) removerExtra("objetivos", o.id); };
+    excluir.onclick = () => { if (confirm("Excluir este objetivo?" + (o.guardado > 0 ? " O registro de " + formatarMoeda(o.guardado) + " guardados nele também será apagado (seus ganhos e despesas não mudam)." : ""))) removerExtra("objetivos", o.id); };
     const acoes = el("div", "acoes-objetivo");
     acoes.append(campo, guardar, retirar, excluir);
 
@@ -1498,7 +1907,7 @@ function maioresKmPorVeiculo(...fontes) {                     // fontes: { veicu
 const comMaiorKm = (v, maiores) => ({ ...v, kmAtual: maiores.has(v.id) ? maiores.get(v.id) : 0 });
 // Veículo padrão criado automaticamente e nunca usado (mesma regra da importação e da sincronização)
 const ehVeiculoPadraoVazio = (v, ...fontes) => v.apelido === "Minha moto" && !v.marca && !v.modelo && !v.placa && !(kmCandidato(v.kmAtual) > 0)
-  && !fontes.some((f) => f && [...(Array.isArray(f.combustivel) ? f.combustivel : []), ...(Array.isArray(f.manutencoes) ? f.manutencoes : [])].some((r) => r && r.veiculoId === v.id));
+  && !fontes.some((f) => f && [...(Array.isArray(f.combustivel) ? f.combustivel : []), ...(Array.isArray(f.estimativas) ? f.estimativas : []), ...(Array.isArray(f.manutencoes) ? f.manutencoes : [])].some((r) => r && r.veiculoId === v.id));
 // Restauração (substitui o estado): veículos do backup com o maior km conhecido + veículos que só existem no estado atual.
 function mesclarVeiculosRestaurados(restaurado, atual) {      // restaurado/atual: { veiculos, combustivel, manutencoes }
   const maiores = maioresKmPorVeiculo(atual, restaurado);
@@ -1516,7 +1925,7 @@ function importarExtras(pacote) {
   // Se o app só tem o veículo padrão vazio, ele sai para dar lugar aos veículos do backup
   const padrao = extras.veiculos[0];
   if (Array.isArray(pacote.veiculos) && pacote.veiculos.length && extras.veiculos.length === 1 && padrao.apelido === "Minha moto" && !padrao.marca && padrao.kmAtual === 0
-      && !extras.combustivel.some((c) => c.veiculoId === padrao.id) && !extras.manutencoes.some((m) => m.veiculoId === padrao.id)) {
+      && !extras.combustivel.some((c) => c.veiculoId === padrao.id) && !extras.estimativas.some((c) => c.veiculoId === padrao.id) && !extras.manutencoes.some((m) => m.veiculoId === padrao.id)) {
     extras.veiculos = [];
   }
   Object.keys(extras).forEach((nome) => {
@@ -1534,15 +1943,19 @@ function importarExtras(pacote) {
   const meta = parseFloat(pacote.metaSemanal);
   if (metaSemanal <= 0 && isFinite(meta) && meta > 0) {
     metaSemanal = meta;
-    try { localStorage.setItem(CHAVE_META, String(meta)); } catch (erro) { /* ignora */ }
+    gravarPreferencia(CHAVE_META, String(meta));
     $("campoMeta").value = meta;
   }
   const prog = normalizarPrograma(pacote.fidelidade);   // etapa 7: só preenche se este aparelho ainda não tem programa
-  if (!programaSalvo && prog) salvarPrograma(prog);
+  if (prog) {                                            // os programas adicionais que faltam aqui entram (nada é trocado nem apagado)
+    const aqui = programaSalvo ? programaGravado() : null, tenho = new Set(aqui ? extrasDoPrograma(aqui).map((p) => p.id) : []);
+    const novos = extrasDoPrograma(prog).filter((p) => !tenho.has(p.id));
+    if (!aqui) salvarPrograma(prog); else if (novos.length) salvarPrograma(comExtras(aqui, [...extrasDoPrograma(aqui), ...novos]));
+  }
   const mensal = parseFloat(pacote.metaMensal);
   if (metaMensal <= 0 && isFinite(mensal) && mensal > 0) {
     metaMensal = mensal;
-    try { localStorage.setItem(CHAVE_META_MENSAL, String(mensal)); } catch (erro) { /* ignora */ }
+    gravarPreferencia(CHAVE_META_MENSAL, String(mensal));
     $("campoMetaMensal").value = mensal;
   }
   const idsVeiculos = new Set(extras.veiculos.map((v) => v.id));
@@ -1601,7 +2014,7 @@ function prepararVeiculos() {
 
 function definirVeiculoAtivo(id) {
   veiculoAtivo = id;
-  try { localStorage.setItem(CHAVE_VEICULO_ATIVO, id); } catch (erro) { /* ignora */ }
+  gravarPreferencia(CHAVE_VEICULO_ATIVO, id);
 }
 
 /* ---------- cadastro de veículo: listas de marca, modelo e ano ----------
@@ -1686,7 +2099,7 @@ function iniciarListasVeiculo() {
   $("anoSel").addEventListener("change", () => aoEscolherNaListaVeic("anoSel", "anoVeic"));
 }
 
-function aoSalvarVeiculo(ev) {
+async function aoSalvarVeiculo(ev) {
   ev.preventDefault();
   const apelido = $("apelidoVeic").value.trim(), km = num("kmVeic"), ano = $("anoVeic").value.trim();
   if (apelido === "") return aviso("mensagemVeiculo", "Dê um apelido ao veículo.", true);
@@ -1704,9 +2117,12 @@ function aoSalvarVeiculo(ev) {
     if (lim && !lim.ok) return avisoLimite("mensagemVeiculo", lim);
   }
   const v = { id: gerarId(), tipo: $("tipoVeic").value, marca: $("marcaVeic").value.trim(), modelo: $("modeloVeic").value.trim(), ano, placa: $("placaVeic").value.trim().toUpperCase(), apelido: apelido.slice(0, 30), kmAtual: isFinite(km) ? km : 0 };
-  if (substituir) extras.veiculos = extras.veiculos.filter((x) => x.id !== substituir);
-  extras.veiculos.push(v);
-  salvarExtras("veiculos");
+  const erro = await gravarOuDesfazer(() => {
+    if (substituir) extras.veiculos = extras.veiculos.filter((x) => x.id !== substituir);
+    extras.veiculos.push(v);
+    salvarExtras("veiculos");
+  });
+  if (erro) return aviso("mensagemVeiculo", erro, true);
   definirVeiculoAtivo(v.id);
   $("formVeiculo").reset();
   if (catalogoVeiculos()) atualizarListasVeiculo();                     // as listas voltam ao início para o próximo cadastro
@@ -1715,23 +2131,26 @@ function aoSalvarVeiculo(ev) {
   atualizarTela();
 }
 
-function aoExcluirVeiculo() {
+async function aoExcluirVeiculo() {
   const id = veiculoAtivo;
   if (extras.veiculos.length <= 1) return toast("Mantenha ao menos um veículo cadastrado.", true);
-  if (extras.combustivel.some((c) => c.veiculoId === id) || extras.manutencoes.some((m) => m.veiculoId === id)) {
-    return toast("Exclua antes os abastecimentos e manutenções deste veículo.", true);
+  if (["combustivel", "estimativas", "manutencoes"].some((n) => extras[n].some((r) => r.veiculoId === id))) {
+    return toast("Exclua antes os abastecimentos, cálculos de trajeto e manutenções deste veículo.", true);
   }
   if ((turnoAtual && turnoAtual.veiculoId === id) || (turnoEncerrado && turnoEncerrado.veiculoId === id)) {
     return toast("Encerre e registre o turno deste veículo antes de excluí-lo.", true);
   }
   const vinculados = extras.turnos.filter((t) => t.veiculoId === id).length;
   if (!confirm("Excluir o veículo " + nomeVeiculo() + "?" + (vinculados ? " Os " + vinculados + " turno(s) registrados com ele continuam salvos, só ficam sem veículo." : ""))) return;
-  if (vinculados) {                                  // o histórico de turnos é preservado; só o vínculo é solto
-    extras.turnos.forEach((t) => { if (t.veiculoId === id) t.veiculoId = null; });
-    salvarExtras("turnos");
-  }
-  extras.veiculos = extras.veiculos.filter((v) => v.id !== id);
-  salvarExtras("veiculos");
+  const erro = await gravarOuDesfazer(() => {
+    if (vinculados) {                                // o histórico de turnos é preservado; só o vínculo é solto
+      extras.turnos.forEach((t) => { if (t.veiculoId === id) t.veiculoId = null; });
+      salvarExtras("turnos");
+    }
+    extras.veiculos = extras.veiculos.filter((v) => v.id !== id);
+    salvarExtras("veiculos");
+  });
+  if (erro) return toast(erro, true);
   definirVeiculoAtivo(extras.veiculos[0].id);
   atualizarTela();
   toast("Veículo excluído.");
@@ -1756,7 +2175,7 @@ function custoPorKm(vid) {
 // mesmo veículo (segunda confirmação). Vale para qualquer formulário que use esta regra.
 const KM_MAXIMO = 2000000, KM_SALTO_CONFIRMAR = 10000;
 let kmAguardandoConfirmacao = null;   // { vid, km } do salto grande avisado e ainda não confirmado
-function atualizarKmDoVeiculo(vid, valor) {
+async function atualizarKmDoVeiculo(vid, valor) {
   const pendente = kmAguardandoConfirmacao;
   kmAguardandoConfirmacao = null;
   const v = extras.veiculos.find((x) => x.id === vid);
@@ -1772,8 +2191,8 @@ function atualizarKmDoVeiculo(vid, valor) {
     return { ok: false, confirmar: true, texto: formatarNumero(km) + " km fica " + formatarNumero(Math.round((km - maior) * 10) / 10) + " km acima do maior valor já registrado (" +
       formatarNumero(maior) + " km). Depois de gravado ele não pode ser reduzido: confira o número e envie de novo para confirmar." };
   }
-  v.kmAtual = km;
-  salvarExtras("veiculos");
+  const erro = await gravarOuDesfazer(() => { v.kmAtual = km; salvarExtras("veiculos"); });
+  if (erro) return { ok: false, texto: erro };
   atualizarExtras();
   return { ok: true, texto: "Quilometragem atualizada para " + formatarNumero(km) + " km." };
 }
@@ -1791,11 +2210,12 @@ function consumoMedioDoVeiculo(vid) {
   const litros = medidas.reduce((s, m) => s + m.litros, 0);
   return litros > 0 ? medidas.reduce((s, m) => s + m.dist, 0) / litros : null;
 }
-function aoAtualizarHodometro(ev) {
+async function aoAtualizarHodometro(ev) {
   ev.preventDefault();
-  const r = atualizarKmDoVeiculo(veiculoAtivo, $("kmHodometro").value);
+  const r = await atualizarKmDoVeiculo(veiculoAtivo, $("kmHodometro").value);
   $("hodometroMsg").textContent = r.texto;
   $("hodometroMsg").className = r.ok ? "aviso" : "aviso erro-msg";       // erro-msg: o vermelho de aviso do app (como nos outros formulários)
+  if (!r.ok) toast(r.texto, true);
   if (r.ok) { if (!r.igual) $("kmHodometro").value = ""; toast(r.texto); }
 }
 
@@ -2028,7 +2448,7 @@ function definirPerfil(p, opcoes = {}) {
   const novo = normalizarPerfil(p);
   if (!novo) return false;
   if (!opcoes.manterData) novo.atualizadoEm = new Date().toISOString();
-  try { localStorage.setItem(CHAVE_PERFIL, JSON.stringify(novo)); } catch (erro) { return false; }
+  if (!gravarPreferencia(CHAVE_PERFIL, JSON.stringify(novo))) return false;
   perfilProfissional = novo;
   aplicarModulos();
   return true;
@@ -2057,13 +2477,14 @@ function aoEscolherProfissao() {   // ao trocar a profissão, sugere os módulos
   const p = PROFISSOES[$("perfilProfissao").value];
   if (p) Object.keys(MODULOS).forEach((m) => { const c = $("modulo-" + m); if (c) c.checked = p.modulos[m]; });
 }
-function aoSalvarPerfil(ev) {
+async function aoSalvarPerfil(ev) {
   if (ev) ev.preventDefault();
   const profissao = $("perfilProfissao").value;
   if (!PROFISSOES[profissao]) return aviso("mensagemPerfil", "Escolha sua profissão.", true);
   const modulos = {};
   Object.keys(MODULOS).forEach((m) => { modulos[m] = Boolean($("modulo-" + m) && $("modulo-" + m).checked); });
   if (!definirPerfil({ profissao, modulos })) return aviso("mensagemPerfil", "Não foi possível salvar neste aparelho.", true);
+  if (!await gravacaoConfirmada()) return aviso("mensagemPerfil", ERRO_PENDENTE, true);
   const desligados = Object.keys(MODULOS).filter((m) => !modulos[m]);
   aviso("mensagemPerfil", "Perfil salvo!" + (desligados.length ? " Os dados dos módulos desligados continuam guardados e voltam quando você ligá-los." : ""), false);
 }
@@ -2088,7 +2509,7 @@ const valorCampo = (id) => { const t = $(id).value.trim(); return t === "" ? 0 :
 const valorValido = (v) => isFinite(v) && v >= 0 && v <= 1000000;
 const servicosAtivos = () => extras.servicos.filter((x) => x.ativo !== false).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
-function aoAdicionarServico(ev) {
+async function aoAdicionarServico(ev) {
   ev.preventDefault();
   const nome = $("servicoNome").value.trim(), preco = valorCampo("servicoPreco"), descricao = $("servicoDescricao") ? $("servicoDescricao").value.trim() : "";
   if (!nome) return aviso("mensagemServico", "Dê um nome ao serviço.", true);
@@ -2097,26 +2518,30 @@ function aoAdicionarServico(ev) {
   const lim = limiteDoPlano("servicos", extras.servicos.length);          // conta todo o catálogo (ativos e desativados)
   if (!lim.ok) return avisoLimite("mensagemServico", lim);
   const novo = { id: gerarId(), nome: nome.slice(0, 60), preco: arred(preco), ativo: true, ...(descricao ? { descricao: descricao.slice(0, 120) } : {}) };
-  extras.servicos.push(novo);
-  salvarExtras("servicos");
+  const erro = await gravarOuDesfazer(() => { extras.servicos.push(novo); salvarExtras("servicos"); });
+  if (erro) return aviso("mensagemServico", erro, true);
   $("servicoNome").value = ""; $("servicoPreco").value = ""; if ($("servicoDescricao")) $("servicoDescricao").value = "";
   aviso("mensagemServico", "Serviço adicionado!", false);
   renderizarServicos();
   $("atendServico").value = novo.id; aoEscolherServicoAtendimento();
 }
-function alternarServico(id) {             // desativar tira da lista de escolha; o histórico continua igual
+async function alternarServico(id) {             // desativar tira da lista de escolha; o histórico continua igual
   const x = extras.servicos.find((s) => s.id === id);
   if (!x) return;
-  x.ativo = x.ativo === false;
-  salvarExtras("servicos");
+  const erro = await gravarOuDesfazer(() => { x.ativo = x.ativo === false; salvarExtras("servicos"); });
+  if (erro) return toast(erro, true);
   renderizarServicos();
 }
-function excluirServico(id) {              // sai do catálogo; os atendimentos guardam nome e preço e ficam como avulsos
-  extras.servicos = extras.servicos.filter((s) => s.id !== id);
-  salvarExtras("servicos");
-  let soltos = false;
-  extras.atendimentos.forEach((a) => { if (a.servicoId === id) { a.servicoId = null; soltos = true; } });
-  if (soltos) salvarExtras("atendimentos");
+async function excluirServico(id) {              // sai do catálogo; os atendimentos guardam nome e preço e ficam como avulsos
+  if (extrasDoPrograma(programaGravado()).some((p) => p.servicoId === id)) return toast("Este serviço tem um programa de fidelidade só dele. Para não apagar os selos dos clientes, desative o serviço ou exclua o programa antes.", true);
+  const erro = await gravarOuDesfazer(() => {
+    extras.servicos = extras.servicos.filter((s) => s.id !== id);
+    salvarExtras("servicos");
+    let soltos = false;
+    extras.atendimentos.forEach((a) => { if (a.servicoId === id) { a.servicoId = null; soltos = true; } });
+    if (soltos) salvarExtras("atendimentos");
+  });
+  if (erro) return toast(erro, true);
   renderizarServicos();
   toast("Serviço excluído. Os atendimentos já registrados continuam.");
 }
@@ -2134,8 +2559,29 @@ function recalcularValorAtendimento() {    // preço - desconto (o usuário aind
   if (valorValido(preco) && valorValido(desconto)) $("atendValor").value = arred(Math.max(0, preco - desconto));
 }
 
-function aoRegistrarAtendimento(ev) {
+/* Um toque = um atendimento. "gravando" barra chamadas simultâneas. Depois da confirmação, o formulário fica com o mesmo serviço e valor:
+   "atendimentoFeito" guarda esse conteúdo, e reenviá-lo sem mudar nada (segundo toque atrasado) não grava de novo. Libera ao mudar
+   qualquer campo ou em "Registrar outro igual". Nada disso depende de tempo. */
+let atendimentoGravando = false, atendimentoFeito = null;
+const conteudoAtendimento = () => JSON.stringify([...$("formAtendimento").querySelectorAll("input, select")].map((c) => (c.type === "checkbox" ? c.checked : c.value)));
+function liberarAtendimento() {
+  if (atendimentoGravando) return;
+  atendimentoFeito = null;
+  $("btnRegistrarAtendimento").disabled = false;
+  $("btnOutroAtendimento").hidden = true;
+}
+async function aoRegistrarAtendimento(ev) {
   ev.preventDefault();
+  $("btnRegistrarAtendimento").disabled = true;
+  if (atendimentoGravando || (atendimentoFeito !== null && atendimentoFeito === conteudoAtendimento())) return;
+  atendimentoGravando = true;
+  let ok = false;
+  try { ok = await registrarAtendimento() === true; } finally { atendimentoGravando = false; if (!ok) liberarAtendimento(); }
+  if (!ok) return;
+  atendimentoFeito = conteudoAtendimento();
+  $("btnOutroAtendimento").hidden = false;
+}
+async function registrarAtendimento() {      // devolve true só depois da confirmação do registro
   const escolha = $("atendServico").value, doCatalogo = extras.servicos.find((s) => s.id === escolha);
   const nome = doCatalogo ? doCatalogo.nome : $("atendNome").value.trim();
   const precoTabela = valorCampo("atendPreco"), desconto = valorCampo("atendDesconto"), valor = valorCampo("atendValor");
@@ -2146,28 +2592,33 @@ function aoRegistrarAtendimento(ev) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return aviso("mensagemAtendimento", "Informe a data do atendimento.", true);
   const cliente = moduloAtivo("clientes") ? extras.clientes.find((c) => c.id === $("atendCliente").value) : null;
   const brinde = Boolean(cliente && fidelidadeAtiva() && $("atendBrinde").checked);   // etapa 7: brinde = valor zero, sem lançamento
-  if (brinde && saldoFidelidade(cliente.id).disponiveis < 1) return aviso("mensagemAtendimento", "Este cliente não tem brinde disponível.", true);
-  const antes = cliente && fidelidadeAtiva() ? saldoFidelidade(cliente.id).ganhos : 0;
+  const progBrinde = brinde ? programasFidelidade().find((p) => p.id === $("atendBrindePrograma").value) : null;
+  if (brinde && (!progBrinde || saldoFidelidade(cliente.id, progBrinde).disponiveis < 1)) return aviso("mensagemAtendimento", "Este cliente não tem brinde disponível.", true);
+  const ganhosDe = () => (cliente && fidelidadeAtiva() ? programasFidelidade().map((p) => saldoFidelidade(cliente.id, p).ganhos) : []), antes = ganhosDe();
   const at = { id: gerarId(), servicoId: doCatalogo ? doCatalogo.id : null, ...(cliente ? { clienteId: cliente.id } : {}), nome: nome.slice(0, 60), data,
-    precoTabela: arred(precoTabela), desconto: brinde ? 0 : arred(desconto), valor: brinde ? 0 : arred(valor), ...(brinde ? { brinde: true } : {}),
+    precoTabela: arred(precoTabela), desconto: brinde ? 0 : arred(desconto), valor: brinde ? 0 : arred(valor), ...(brinde ? { brinde: true, ...(progBrinde.id ? { programaId: progBrinde.id } : {}) } : {}),
     ...(!brinde && valor > 0 && $("atendRecebido") && !$("atendRecebido").checked ? { recebido: false } : {}),   // etapa 3b: a receber
     ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) };
-  extras.atendimentos.push(at);
-  salvarExtras("atendimentos");
-  const r = registrarMovimentacaoDeOrigem({ tipo: "servico", id: at.id }, { descricao: at.nome, tipo: "ganho", categoria: CATEGORIA_SERVICO, valor: at.valor, data: at.data });
+  let r = "";
+  const erro = await gravarOuDesfazer(() => {
+    extras.atendimentos.push(at);
+    salvarExtras("atendimentos");
+    r = registrarMovimentacaoDeOrigem({ tipo: "servico", id: at.id }, { descricao: at.nome, tipo: "ganho", categoria: CATEGORIA_SERVICO, valor: at.valor, data: at.data });
+  });
+  if (erro) return aviso("mensagemAtendimento", erro, true);
   $("atendObs").value = ""; $("atendNome").value = "";
   if ($("atendRecebido")) $("atendRecebido").checked = true;
   aoEscolherServicoAtendimento();
-  const ganhou = cliente && !brinde && fidelidadeAtiva() && saldoFidelidade(cliente.id).ganhos > antes;
+  const depois = brinde ? [] : ganhosDe(), ganhou = programasFidelidade().filter((p, i) => depois[i] > antes[i]).map((p) => p.recompensa);
   aviso("mensagemAtendimento", (brinde ? "Brinde de fidelidade registrado (nada lançado no Financeiro)."
     : r === "criado" ? "Atendimento registrado! " + formatarMoeda(at.valor) + " lançados no Financeiro" + (at.recebido === false ? " (a receber: acompanhe em Recebimentos)." : ".") : "Atendimento registrado (sem valor, nada lançado no Financeiro).")
-    + (ganhou ? " 🎁 " + cliente.nome + " completou os selos e ganhou: " + programaFidelidade.recompensa + "." : ""), false);
+    + (ganhou.length ? " 🎁 " + cliente.nome + " completou os selos e ganhou: " + ganhou.join(" e ") + "." : ""), false);
   atualizarTela();
+  return true;
 }
-function excluirAtendimento(id) {
-  extras.atendimentos = extras.atendimentos.filter((a) => a.id !== id);
-  salvarExtras("atendimentos");
-  removerMovimentacaoDaOrigem("servico", id);
+async function excluirAtendimento(id) {
+  const erro = await gravarOuDesfazer(() => removerExtraDasListas("atendimentos", id));
+  if (erro) return toast(erro, true);
   atualizarTela();
   toast("Atendimento excluído.");
 }
@@ -2222,8 +2673,8 @@ function renderizarServicos() {
   if (!extras.atendimentos.length) listaVazia(ul, "Nenhum atendimento registrado ainda.");
   maisRecentes(extras.atendimentos).slice(0, 50).forEach((a) => {
     const detalhe = [formatarData(a.data), nomeDoCliente(a.clienteId), a.brinde ? "🎁 brinde" : "", a.recebido === false ? "a receber" : "", a.desconto > 0 ? "desconto de " + formatarMoeda(a.desconto) : "", a.servicoId ? "" : "avulso", a.observacao || ""].filter(Boolean).join(" • ");
-    ul.append(criarItem("ganho", a.nome, detalhe, formatarMoeda(a.valor), () => excluirAtendimento(a.id),
-      a.valor > 0 ? "Excluir este atendimento? O ganho de " + formatarMoeda(a.valor) + " lançado por ele no Financeiro também será excluído." : undefined));
+    ul.append(criarItem("ganho com-acoes", a.nome, detalhe, formatarMoeda(a.valor), () => excluirAtendimento(a.id),
+      a.valor > 0 ? "Excluir este atendimento? O ganho de " + formatarMoeda(a.valor) + " lançado por ele no Financeiro também será excluído." : undefined, () => editarRegistro("atendimentos", a.id)));
   });
 
   const cat = $("listaServicos");
@@ -2245,6 +2696,8 @@ function iniciarServicos() {
   if (!$("formAtendimento")) return;
   $("formServico").addEventListener("submit", aoAdicionarServico);
   $("formAtendimento").addEventListener("submit", aoRegistrarAtendimento);
+  ["input", "change"].forEach((t) => $("formAtendimento").addEventListener(t, () => { if (atendimentoFeito !== null) liberarAtendimento(); }));
+  $("btnOutroAtendimento").addEventListener("click", () => { liberarAtendimento(); aviso("mensagemAtendimento", "", false); });
   $("atendServico").addEventListener("change", aoEscolherServicoAtendimento);
   $("atendCliente").addEventListener("change", atualizarBrinde);
   $("atendBrinde").addEventListener("change", aoMarcarBrinde);
@@ -2263,7 +2716,7 @@ const clientesOrdenados = () => [...extras.clientes].sort((a, b) => a.nome.local
 const nomeDoCliente = (id) => { const c = id ? extras.clientes.find((x) => x.id === id) : null; return c ? c.nome : ""; };
 let clienteAberto = null;
 
-function aoAdicionarCliente(ev) {
+async function aoAdicionarCliente(ev) {
   ev.preventDefault();
   const nome = $("clienteNome").value.trim(), telefone = $("clienteTelefone").value.trim(), observacao = $("clienteObs").value.trim();
   if (!nome) return aviso("mensagemCliente", "Informe o nome do cliente.", true);
@@ -2272,19 +2725,25 @@ function aoAdicionarCliente(ev) {
     return aviso("mensagemCliente", "Esse cliente já está cadastrado.", true);
   const lim = limiteDoPlano("clientes", extras.clientes.length);
   if (!lim.ok) return avisoLimite("mensagemCliente", lim);
-  extras.clientes.push({ id: gerarId(), nome: nome.slice(0, 60), ...(telefone ? { telefone } : {}), ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) });
-  salvarExtras("clientes");
+  const erro = await gravarOuDesfazer(() => {
+    extras.clientes.push({ id: gerarId(), nome: nome.slice(0, 60), ...(telefone ? { telefone } : {}), ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) });
+    salvarExtras("clientes");
+  });
+  if (erro) return aviso("mensagemCliente", erro, true);
   ["clienteNome", "clienteTelefone", "clienteObs"].forEach((id) => { $(id).value = ""; });
   aviso("mensagemCliente", "Cliente adicionado!", false);
   renderizarClientes();
   renderizarServicos();
 }
-function excluirCliente(id) {
-  extras.clientes = extras.clientes.filter((c) => c.id !== id);
-  salvarExtras("clientes");
-  let soltos = false;
-  extras.atendimentos.forEach((a) => { if (a.clienteId === id) { delete a.clienteId; soltos = true; } });
-  if (soltos) salvarExtras("atendimentos");
+async function excluirCliente(id) {
+  const erro = await gravarOuDesfazer(() => {
+    extras.clientes = extras.clientes.filter((c) => c.id !== id);
+    salvarExtras("clientes");
+    let soltos = false;
+    extras.atendimentos.forEach((a) => { if (a.clienteId === id) { delete a.clienteId; soltos = true; } });
+    if (soltos) salvarExtras("atendimentos");
+  });
+  if (erro) return toast(erro, true);
   if (clienteAberto === id) clienteAberto = null;
   renderizarClientes();
   renderizarServicos();
@@ -2330,7 +2789,7 @@ function renderizarClientes() {
   filtrados.forEach((c) => {
     const e = est.get(c.id);
     const detalhe = [c.telefone || "", e.qtd ? e.qtd + (e.qtd === 1 ? " atendimento" : " atendimentos") : "sem atendimentos", e.ultima ? "última visita " + formatarData(e.ultima) : "", textoFidelidade(c.id)].filter(Boolean).join(" • ");
-    const li = criarItem("cli-item", c.nome, detalhe, formatarMoeda(e.total), () => excluirCliente(c.id),
+    const li = criarItem("cli-item com-acoes", c.nome, detalhe, formatarMoeda(e.total), () => excluirCliente(c.id),
       "Excluir este cliente? Os atendimentos e os ganhos dele continuam, só sem o nome do cliente.");
     const b = el("button", "btn-ver-cliente", clienteAberto === c.id ? "Fechar" : "Histórico");
     b.type = "button";
@@ -2357,7 +2816,7 @@ function renderizarClientes() {
   const hist = $("listaHistoricoCliente");
   hist.innerHTML = "";
   if (!atend.length) listaVazia(hist, "Nenhum atendimento ligado a este cliente.");
-  atend.forEach((a) => hist.append(criarItem("ganho", a.nome, formatarData(a.data) + (a.brinde ? " • 🎁 brinde" : "") + (a.desconto > 0 ? " • desconto de " + formatarMoeda(a.desconto) : ""), formatarMoeda(a.valor))));
+  atend.forEach((a) => hist.append(criarItem("ganho com-acoes", a.nome, formatarData(a.data) + (a.brinde ? " • 🎁 brinde" : "") + (a.desconto > 0 ? " • desconto de " + formatarMoeda(a.desconto) : ""), formatarMoeda(a.valor))));
 }
 
 function iniciarClientes() {
@@ -2370,64 +2829,159 @@ function iniciarClientes() {
 /* --- Fidelidade (MOVIX 2.0, etapa 7): "a cada N atendimentos pagos, um brinde", por cliente ---
    SEM efeito financeiro: o brinde é um atendimento com valor zero e brinde: true (não lança ganho, despesa nem desconto).
    Os selos são calculados dos atendimentos (nada de saldo guardado à parte). A regra fica em "motograna:fidelidade"
-   (aparelho e backup). Depende do módulo Clientes. */
+   (aparelho e backup). Depende do módulo Clientes.
+   Programas adicionais (PRO): ficam em "extras" dentro da mesma chave, então versões antigas do app e backups antigos seguem
+   lendo o programa principal. Cada programa conta os próprios selos (todos os atendimentos ou só os de um serviço); o brinde
+   usado guarda programaId (sem programaId = principal). No Free vale o limite do planos.js, só para CRIAR: os programas que já
+   existem continuam contando selos e podem ser editados e excluídos. */
 const CHAVE_FIDELIDADE = "motograna:fidelidade";
 const PROGRAMA_PADRAO = Object.freeze({ meta: 10, recompensa: "1 atendimento grátis" });
 let programaFidelidade = { ...PROGRAMA_PADRAO };
 let programaSalvo = false;   // o usuário (ou o backup) já definiu um programa neste aparelho
+let programaEmEdicao = "";   // id do programa adicional aberto no formulário ("" = novo)
 const fidelidadeAtiva = () => moduloAtivo("fidelidade") && moduloAtivo("clientes");
 
-function normalizarPrograma(p) {
+function normalizarRegra(p) {
   if (!p || typeof p !== "object") return null;
   const meta = Number(p.meta), recompensa = typeof p.recompensa === "string" ? p.recompensa.trim() : "";
   if (!Number.isInteger(meta) || meta < 2 || meta > 50 || !recompensa) return null;
   return { meta, recompensa: recompensa.slice(0, 60) };
 }
+function normalizarPrograma(p) {
+  const regra = normalizarRegra(p);
+  if (!regra) return null;
+  const vistos = new Set(), extrasOk = [];
+  (Array.isArray(p.extras) ? p.extras : []).forEach((x) => {
+    const r = normalizarRegra(x);
+    if (!r || typeof x.id !== "string" || !x.id || vistos.has(x.id)) return;
+    vistos.add(x.id);
+    extrasOk.push({ id: x.id, ...r, ...(typeof x.servicoId === "string" && x.servicoId ? { servicoId: x.servicoId } : {}) });
+  });
+  return comExtras(regra, extrasOk);
+}
+const extrasDoPrograma = (p) => (Array.isArray(p.extras) ? p.extras : []);
+const comExtras = (p, lista) => ({ meta: p.meta, recompensa: p.recompensa, ...(lista.length ? { extras: lista } : {}) });
+// O que está gravado agora (outra aba pode ter mudado): toda alteração parte daqui, para uma aba não desfazer a outra
+function programaGravado() {
+  try { return normalizarPrograma(JSON.parse(localStorage.getItem(CHAVE_FIDELIDADE))) || programaFidelidade; } catch (erro) { return programaFidelidade; }
+}
+// todos os programas, o principal primeiro (id "")
+const programasFidelidade = () => [{ id: "", meta: programaFidelidade.meta, recompensa: programaFidelidade.recompensa }, ...extrasDoPrograma(programaFidelidade)];
+function nomeDoServicoDoPrograma(p) {
+  if (!p.servicoId) return "Todos os serviços";
+  const s = extras.servicos.find((x) => x.id === p.servicoId);
+  return s ? "Só " + s.nome : "Serviço que saiu do catálogo";
+}
 function salvarPrograma(p) {
+  if (!gravarPreferencia(CHAVE_FIDELIDADE, JSON.stringify(p))) return false;
   programaFidelidade = p; programaSalvo = true;
-  try { localStorage.setItem(CHAVE_FIDELIDADE, JSON.stringify(p)); } catch (erro) { /* ignora */ }
+  return true;
 }
 // pagos: atendimentos com valor ligados ao cliente; ganhos: brindes conquistados; disponiveis: ainda não usados
-function saldoFidelidade(clienteId) {
+function saldoFidelidade(clienteId, programa = programasFidelidade()[0]) {
   let pagos = 0, usados = 0;
   extras.atendimentos.forEach((a) => {
     if (a.clienteId !== clienteId) return;
-    if (a.brinde) usados++; else if (a.valor > 0) pagos++;
+    if (a.brinde) { if ((a.programaId || "") === programa.id) usados++; }
+    else if (a.valor > 0 && (!programa.servicoId || a.servicoId === programa.servicoId)) pagos++;
   });
-  const meta = programaFidelidade.meta, ganhos = Math.floor(pagos / meta);
+  const meta = programa.meta, ganhos = Math.floor(pagos / meta);
   return { pagos, usados, ganhos, disponiveis: Math.max(0, ganhos - usados), selos: pagos % meta, meta };
 }
 function textoFidelidade(clienteId) {
   if (!fidelidadeAtiva()) return "";
-  const s = saldoFidelidade(clienteId);
-  return s.disponiveis ? "🎁 " + s.disponiveis + (s.disponiveis === 1 ? " brinde disponível" : " brindes disponíveis") : "selos " + s.selos + "/" + s.meta;
+  const todos = programasFidelidade();
+  return todos.map((p) => {
+    const s = saldoFidelidade(clienteId, p);
+    return (todos.length > 1 ? p.recompensa + ": " : "") + (s.disponiveis ? "🎁 " + s.disponiveis + (s.disponiveis === 1 ? " brinde disponível" : " brindes disponíveis") : "selos " + s.selos + "/" + s.meta);
+  }).join(" • ");
 }
 // No atendimento: a opção de brinde só aparece para cliente com brinde disponível
 function atualizarBrinde() {
   const bloco = $("blocoBrinde");
   if (!bloco) return;
-  const id = $("atendCliente").value, s = id && fidelidadeAtiva() ? saldoFidelidade(id) : null;
-  bloco.hidden = !(s && s.disponiveis > 0);
-  $("textoBrinde").textContent = programaFidelidade.recompensa;
+  const id = $("atendCliente").value, sel = $("atendBrindePrograma"), antes = sel.value;
+  const comBrinde = id && fidelidadeAtiva() ? programasFidelidade().filter((p) => saldoFidelidade(id, p).disponiveis > 0) : [];
+  bloco.hidden = !comBrinde.length;
+  sel.innerHTML = "";
+  comBrinde.forEach((p) => { const o = el("option", "", p.recompensa); o.value = p.id; sel.append(o); });
+  if (comBrinde.some((p) => p.id === antes)) sel.value = antes;
+  $("blocoBrindePrograma").hidden = comBrinde.length < 2;
+  $("textoBrinde").textContent = comBrinde.length === 1 ? comBrinde[0].recompensa : "escolha qual";
   if (bloco.hidden && $("atendBrinde").checked) { $("atendBrinde").checked = false; aoMarcarBrinde(); }
 }
 function aoMarcarBrinde() {   // brinde: valor cobrado zero; desmarcado: volta ao preço menos desconto
   if ($("atendBrinde").checked) $("atendValor").value = 0;
   else recalcularValorAtendimento();
 }
-function aoSalvarFidelidade(ev) {
-  ev.preventDefault();
-  const p = normalizarPrograma({ meta: Number($("fidMeta").value), recompensa: $("fidRecompensa").value });
-  if (!p) return aviso("mensagemFidelidade", "Informe de 2 a 50 atendimentos e descreva o brinde.", true);
-  salvarPrograma(p);
-  aviso("mensagemFidelidade", "Programa salvo! Os selos de cada cliente foram recalculados.", false);
+// Grava e só confirma na tela depois da gravação. Devolve true se deu certo.
+async function gravarFidelidade(p, idMensagem, texto) {
+  const antes = programaFidelidade, antesSalvo = programaSalvo;
+  if (!salvarPrograma(p)) { aviso(idMensagem, mensagemDaFalha(falhaPreferencia), true); return false; }
+  if (!await gravacaoConfirmada()) { programaFidelidade = antes; programaSalvo = antesSalvo; aviso(idMensagem, ERRO_PENDENTE, true); return false; }
+  aviso(idMensagem, texto, false);
+  renderizarFidelidade();
   renderizarClientes();
   renderizarServicos();
+  return true;
+}
+async function aoSalvarFidelidade(ev) {
+  ev.preventDefault();
+  const p = normalizarRegra({ meta: Number($("fidMeta").value), recompensa: $("fidRecompensa").value });
+  if (!p) return aviso("mensagemFidelidade", "Informe de 2 a 50 atendimentos e descreva o brinde.", true);
+  await gravarFidelidade(comExtras(p, extrasDoPrograma(programaGravado())), "mensagemFidelidade", "Programa salvo! Os selos de cada cliente foram recalculados.");
+}
+async function aoSalvarProgramaExtra(ev) {
+  ev.preventDefault();
+  const atual = programaGravado(), lista = extrasDoPrograma(atual), editando = programaEmEdicao;
+  const regra = normalizarRegra({ meta: Number($("fidExtraMeta").value), recompensa: $("fidExtraRecompensa").value });
+  if (!regra) return aviso("mensagemFidelidadeExtra", "Informe de 2 a 50 atendimentos e descreva o brinde.", true);
+  if (editando && !lista.some((x) => x.id === editando)) { limparProgramaExtra(); return aviso("mensagemFidelidadeExtra", "Esse programa foi excluído em outra aba.", true); }
+  if (!editando) {
+    const lim = limiteDoPlano("fidelidade", 1 + lista.length);          // o principal sempre existe e conta como 1
+    if (!lim.ok) return avisoLimite("mensagemFidelidadeExtra", lim);
+  }
+  const servicoId = $("fidExtraServico").value, novo = { id: editando || gerarId(), ...regra, ...(servicoId ? { servicoId } : {}) };
+  const nova = editando ? lista.map((x) => (x.id === editando ? novo : x)) : [...lista, novo];
+  if (await gravarFidelidade(comExtras(atual, nova), "mensagemFidelidadeExtra", editando ? "Programa alterado! Os selos foram recalculados." : "Programa adicionado! Os atendimentos já registrados também contam.")) limparProgramaExtra();
+}
+async function excluirProgramaExtra(id) {
+  const atual = programaGravado();
+  if (await gravarFidelidade(comExtras(atual, extrasDoPrograma(atual).filter((x) => x.id !== id)), "mensagemFidelidadeExtra", "Programa excluído. Os atendimentos e brindes já registrados continuam.") && programaEmEdicao === id) limparProgramaExtra();
+}
+function limparProgramaExtra() {
+  programaEmEdicao = "";
+  $("fidExtraMeta").value = ""; $("fidExtraRecompensa").value = "";
+  preencherServicosDoPrograma("");
+  $("btnSalvarProgramaExtra").textContent = "Adicionar programa";
+  $("btnCancelarProgramaExtra").hidden = true;
+}
+function editarProgramaExtra(p) {
+  programaEmEdicao = p.id;
+  $("fidExtraMeta").value = p.meta; $("fidExtraRecompensa").value = p.recompensa;
+  preencherServicosDoPrograma(p.servicoId || "");
+  $("btnSalvarProgramaExtra").textContent = "Salvar alterações";
+  $("btnCancelarProgramaExtra").hidden = false;
+  aviso("mensagemFidelidadeExtra", "", false);
+  $("fidExtraMeta").focus();
+}
+function preencherServicosDoPrograma(escolhido) {
+  const sel = $("fidExtraServico"), opcao = (v, t) => { const o = el("option", "", t); o.value = v; sel.append(o); };
+  sel.innerHTML = "";
+  opcao("", "Todos os serviços");
+  extras.servicos.filter((s) => s.ativo !== false || s.id === escolhido).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).forEach((s) => opcao(s.id, "Só " + s.nome));
+  if (escolhido && !extras.servicos.some((s) => s.id === escolhido)) opcao(escolhido, "Serviço que saiu do catálogo");
+  sel.value = escolhido;
 }
 function renderizarFidelidade() {
   if (!$("formFidelidade")) return;
   if (document.activeElement !== $("fidMeta")) $("fidMeta").value = programaFidelidade.meta;
   if (document.activeElement !== $("fidRecompensa")) $("fidRecompensa").value = programaFidelidade.recompensa;
+  const ul = $("listaProgramasFidelidade");
+  ul.innerHTML = "";
+  extrasDoPrograma(programaFidelidade).forEach((p) => ul.append(criarItem("com-acoes", p.recompensa, "A cada " + p.meta + " atendimentos • " + nomeDoServicoDoPrograma(p), "", () => excluirProgramaExtra(p.id),
+    "Excluir este programa de fidelidade? Os selos dele deixam de contar. Os atendimentos continuam.", () => editarProgramaExtra(p))));
+  if (document.activeElement !== $("fidExtraServico")) preencherServicosDoPrograma($("fidExtraServico").value);
 }
 function iniciarFidelidade() {
   try {
@@ -2436,6 +2990,8 @@ function iniciarFidelidade() {
   } catch (erro) { /* programa padrão */ }
   if (!$("formFidelidade")) return;
   $("formFidelidade").addEventListener("submit", aoSalvarFidelidade);
+  $("formProgramaExtra").addEventListener("submit", aoSalvarProgramaExtra);
+  $("btnCancelarProgramaExtra").addEventListener("click", () => { limparProgramaExtra(); aviso("mensagemFidelidadeExtra", "", false); });
   renderizarFidelidade();
   renderizarClientes();
   renderizarServicos();
@@ -2446,13 +3002,7 @@ function iniciarFidelidade() {
    indicadores são novos e usam só dados do aparelho: o plano vem do planos.js e serve só para exibir (não há nada a proteger
    no servidor). Sem conta, ou com o plano não confirmado, a pessoa vê o que o recurso mostra, sem números. Cada indicador
    aparece só com o módulo dele ligado. Período: do dia 1º do mês até hoje. */
-function planoPremiumAtivo() {
-  try {
-    const p = window.MovixPlanos && typeof window.MovixPlanos.atual === "function" ? window.MovixPlanos.atual() : null;
-    if (!p || p.plano !== "premium") return false;
-    return p.origem === "vitalicio" || (typeof p.valido_ate === "string" && Date.parse(p.valido_ate) > Date.now());
-  } catch (erro) { return false; }
-}
+const recursoLiberado = (nome) => Boolean(window.MovixPlanos && typeof window.MovixPlanos.liberado === "function" && window.MovixPlanos.liberado(nome));
 function indicadoresDoMes(hoje = new Date()) {
   const ini = dataParaTexto(new Date(hoje.getFullYear(), hoje.getMonth(), 1)), fim = dataParaTexto(hoje), noMes = (d) => d >= ini && d <= fim;
   const t = calcularTotais(ini, fim);
@@ -2488,11 +3038,11 @@ function renderizarIndicadores() {
   if (!box) return;
   box.innerHTML = "";
   const nomes = indicadoresDisponiveis();
-  if (!planoPremiumAtivo()) {
-    box.append(el("p", "dica", "Recurso Premium: veja quanto o seu trabalho rende de verdade neste mês."));
+  if (!recursoLiberado("indicadores")) {
+    box.append(el("p", "dica", "Recurso PRO: veja quanto o seu trabalho rende de verdade neste mês."));
     const ul = el("ul", "ind-lista");
     nomes.forEach((n) => ul.append(el("li", "", n)));
-    const a = el("a", "btn-secundario", "Conhecer o Premium");
+    const a = el("a", "btn-secundario", "Conhecer o PRO");
     a.href = "#/planos";
     box.append(ul, a);
     return;
@@ -2530,10 +3080,7 @@ function carregarTurnoAtual() {
   } catch (erro) { turnoAtual = null; }
 }
 function salvarTurnoAtual() {
-  try {
-    if (turnoAtual) localStorage.setItem(CHAVE_TURNO, JSON.stringify(turnoAtual));
-    else localStorage.removeItem(CHAVE_TURNO);
-  } catch (erro) { /* ignora */ }
+  return gravarPreferencia(CHAVE_TURNO, turnoAtual ? JSON.stringify(turnoAtual) : null);
 }
 const emPausa = () => Boolean(turnoAtual) && turnoAtual.pausas.some((p) => p.ate === null);
 const msPausado = (agora) => turnoAtual.pausas.reduce((s, p) => s + ((p.ate === null ? agora : p.ate) - p.de), 0);
@@ -2541,6 +3088,7 @@ const horaLocal = (ms) => { const d = new Date(ms); return String(d.getHours()).
 const formatarCrono = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((n) => String(n).padStart(2, "0")).join(":"); };
 
 function renderizarTurnoAtual() {
+  protegerSaidaNoTurno();
   const agora = Date.now(), principal = $("btnTurnoPrincipal"), pausa = $("btnTurnoPausa");
   $("btnResumoTurno").hidden = Boolean(turnoAtual) || !turnoEncerrado;
   renderizarKmAoVivo();
@@ -2559,10 +3107,7 @@ function renderizarTurnoAtual() {
 }
 
 function salvarTurnoEncerrado() {
-  try {
-    if (turnoEncerrado) localStorage.setItem(CHAVE_TURNO_ENCERRADO, JSON.stringify(turnoEncerrado));
-    else localStorage.removeItem(CHAVE_TURNO_ENCERRADO);
-  } catch (erro) { /* ignora */ }
+  return gravarPreferencia(CHAVE_TURNO_ENCERRADO, turnoEncerrado ? JSON.stringify(turnoEncerrado) : null);
 }
 function carregarTurnoEncerrado() {
   try {
@@ -2593,10 +3138,10 @@ function aoClicarTurnoPrincipalAgora() {
   if (!turnoAtual) {
     if (turnoEncerrado) { toast("Registre o turno encerrado antes de iniciar outro."); abrirResumoTurno(); return; }
     turnoAtual = { inicio: Date.now(), pausas: [], veiculoId: veiculoIdValido(veiculoAtivo), gps: normalizarGps(null), fonteId: fonteEscolhidaAoVivo(), atividade: atividadeJornada() };   // etapa 3b: fonte escolhida no início
+    if (!salvarTurnoAtual()) { turnoAtual = null; return toast(mensagemDaFalha(falhaPreferencia), true); }   // sem gravar, o turno sumiria ao fechar o app
     fonteAoVivoEscolhida = undefined;
-    salvarTurnoAtual();
     iniciarGps();                                    // km automático: começa a contar junto com o turno
-    toast("Turno iniciado!");
+    gravacaoConfirmada().then((ok) => toast(ok ? "Turno iniciado!" : ERRO_PENDENTE, !ok));
   } else {
     if (!confirm("Encerrar o turno agora?")) return; // nunca encerra sem confirmação
     const agora = Date.now();                        // data e hora do encerramento
@@ -2606,7 +3151,11 @@ function aoClicarTurnoPrincipalAgora() {
     turnoEncerrado = { id: gerarId(), inicio: turnoAtual.inicio, fim: agora, pausaMin: Math.round(msPausado(agora) / 60000), veiculoId: veiculoIdValido(turnoAtual.veiculoId),
       ...(g.m > 0 ? { kmAuto: Math.round(g.m / 100) / 10 } : {}), ...(g.lacuna ? { kmLacuna: true } : {}),
       ...(typeof turnoAtual.fonteId === "string" ? { fonteId: turnoAtual.fonteId } : {}), ...(atividadeValida(turnoAtual.atividade) ? { atividade: turnoAtual.atividade } : {}) };
-    salvarTurnoEncerrado();                          // guardado antes de qualquer coisa: nada se perde
+    if (!salvarTurnoEncerrado()) {                   // guardado antes de qualquer coisa: nada se perde. Sem espaço, o turno em andamento continua
+      const falha = mensagemDaFalha(falhaPreferencia);
+      turnoEncerrado = null; turnoAtual.pausas.forEach((p) => { if (p.ate === agora) p.ate = null; }); if (!emPausa()) iniciarGps();
+      return toast(falha, true);
+    }
     turnoAtual = null;
     salvarTurnoAtual();
     if (!abrirResumoTurno()) {                       // navegador sem <dialog>: segue o formulário, como antes
@@ -2695,11 +3244,64 @@ function obterPluginGps() {
 
 function gpsNegado() {
   pararGps();
+  gpsLiberado = false;
   gpsEstado = "negado";
   toast("Localização negada. Informe o km manualmente ao encerrar o turno.", true);
 }
 
-function iniciarGps() {
+/* Aviso antes do pedido de localização: o navegador ou o Android só pergunta depois que o usuário lê e toca em "Continuar".
+   Permissão já dada = liga direto. "Agora não" vale para o turno todo (também ao reabrir); o botão "Ativar km automático" pergunta de novo. */
+let gpsLiberado = false, gpsPerguntando = false;
+async function permissaoGps(bg) {            // só consulta, nunca pede: "granted", "denied", "prompt" ou "" (não dá para saber)
+  try {
+    if (bg) return (await bg.checkPermissions()).location || "";
+    return (await navigator.permissions.query({ name: "geolocation" })).state;
+  } catch (erro) { return ""; }
+}
+function avisarUsoDaLocalizacao(noApp) {
+  const dlg = $("dlgGps");
+  if (!dlg || typeof dlg.showModal !== "function") return Promise.resolve(confirm("O Movix usa a sua localização para contar os km do turno, o que pode continuar com a tela apagada. Isso depende das permissões e das condições do Android. Sem autorizar, informe o km manualmente ao encerrar.\n\nContinuar para o pedido de permissão?"));
+  $("gpsNoApp").hidden = !noApp;
+  $("gpsNoNavegador").hidden = noApp;
+  return new Promise((ok) => {
+    let resposta = false;
+    const fim = () => { if (dlg.open) dlg.close(); ok(resposta); };
+    $("btnGpsContinuar").onclick = () => { resposta = true; fim(); };
+    $("btnGpsDepois").onclick = fim;
+    dlg.onclose = fim;                        // Esc ou Voltar = agora não
+    dlg.showModal();
+  });
+}
+async function iniciarGps() {
+  const podeLigar = () => turnoAtual && !emPausa() && gpsWatchId === null && !gpsNativoAtivo;
+  if (!podeLigar() || gpsPerguntando) return;
+  if (turnoAtual.semGps) { gpsEstado = "recusado"; return; }
+  const bg = obterPluginGps(), geo = navigator.geolocation;
+  if (gpsLiberado || (!bg && (!geo || typeof geo.watchPosition !== "function"))) return ligarGps();
+  gpsPerguntando = true;
+  try {
+    const p = await permissaoGps(bg);
+    if (!podeLigar()) return;
+    if (p !== "granted" && p !== "denied") {   // negada antes: o sistema não pergunta de novo, só responde que não
+      gpsEstado = "recusado";
+      if (!await avisarUsoDaLocalizacao(Boolean(bg))) {
+        if (turnoAtual) { turnoAtual.semGps = true; salvarTurnoAtual(); }
+        return;
+      }
+      if (!podeLigar()) return;
+    }
+    gpsLiberado = true;
+    ligarGps();
+  } finally { gpsPerguntando = false; renderizarTurnoAtual(); }
+}
+function aoAtivarGps() {
+  if (!turnoAtual) return;
+  delete turnoAtual.semGps;
+  gpsEstado = "parado";
+  salvarTurnoAtual();
+  iniciarGps();
+}
+function ligarGps() {
   if (!turnoAtual || gpsWatchId !== null || gpsNativoAtivo) return;
   const bg = obterPluginGps();
   if (bg) { iniciarGpsNativo(bg); return; }
@@ -2782,18 +3384,65 @@ function pararGps() {
     if (gpsTimerLog !== null) { clearInterval(gpsTimerLog); gpsTimerLog = null; }
     try { Promise.resolve(gpsPlugin.stop()).catch(() => {}); } catch (erro) { /* ignora */ }
   }
-  if (gpsEstado !== "negado" && gpsEstado !== "indisponivel") gpsEstado = "parado";
+  if (!["negado", "indisponivel", "recusado"].includes(gpsEstado)) gpsEstado = "parado";
 }
 
 function renderizarKmAoVivo() {
   const box = $("kmTurnoAoVivo");
   if (!box) return;
+  $("btnAtivarGps").hidden = !turnoAtual || emPausa() || gpsPerguntando || !["recusado", "negado"].includes(gpsEstado);
   if (!turnoAtual) { box.hidden = true; return; }
   const km = (turnoAtual.gps ? turnoAtual.gps.m : 0) / 1000;
   const estado = emPausa() ? "GPS em pausa"
-    : { ok: "GPS ativo", buscando: "buscando sinal do GPS…", semsinal: "sem sinal do GPS", negado: "localização negada: informe o km ao encerrar", indisponivel: "GPS indisponível: informe o km ao encerrar", parado: "GPS parado" }[gpsEstado];
+    : { ok: "GPS ativo", buscando: "buscando sinal do GPS…", semsinal: "sem sinal do GPS", negado: "localização negada: informe o km ao encerrar", recusado: "km automático desligado: informe o km ao encerrar", indisponivel: "GPS indisponível: informe o km ao encerrar", parado: "GPS parado" }[gpsEstado];
   box.textContent = "📍 " + formatarNumero(Math.round(km * 10) / 10) + " km • " + estado + (turnoAtual.gps && turnoAtual.gps.lacuna ? " • houve trecho sem sinal" : "");
   box.hidden = false;
+}
+
+/* --- Botão voltar do Android com turno aberto ---
+   Sair do app pode parar o GPS. Enquanto há turno aberto, o plugin VoltarNoTurno entrega o "voltar" à página, que pergunta antes.
+   Sem turno aberto (e no site), nada é interceptado. */
+const SAIR_ESPERA_GPS_MS = 1500;     // tempo máximo para ler os últimos pontos antes de sair
+let voltarPlugin = null, saidaProtegida = false, saindo = false;
+
+function obterPluginVoltar() {
+  if (voltarPlugin) return voltarPlugin;
+  try {
+    const c = window.Capacitor;
+    if (!c || !c.isNativePlatform() || !c.isPluginAvailable("VoltarNoTurno")) return null;
+    const p = c.registerPlugin("VoltarNoTurno");
+    p.addListener("voltar", aoVoltarNoTurno);
+    return (voltarPlugin = p);   // só vale com o ouvinte ligado
+  } catch (erro) { return null; }
+}
+// avisa o Android só quando muda; se ele recusar, tenta de novo na próxima atualização da tela
+function protegerSaidaNoTurno() {
+  const ativo = Boolean(turnoAtual);
+  if (ativo === saidaProtegida) return;
+  const p = obterPluginVoltar();
+  if (!p) return;
+  saidaProtegida = ativo;
+  Promise.resolve().then(() => p.proteger({ ativo })).catch(() => { if (saidaProtegida === ativo) saidaProtegida = !ativo; });
+}
+function aoVoltarNoTurno() {
+  // primeiro fecha o que estiver por cima: janela aberta (inclusive a própria pergunta) ou o menu "Mais", que já trata Esc
+  const janela = [...document.querySelectorAll("dialog[open]")].pop();
+  if (janela) { janela.close(); return; }
+  if (!document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))) return;
+  const dlg = $("dlgSair");
+  if (typeof dlg.showModal === "function") dlg.showModal();
+  else if (confirm("Sair com o turno aberto?\n\nIsso pode interromper o registro da jornada e o GPS, e os quilômetros podem ficar menores que os reais. O turno não será encerrado.")) sairComTurnoAberto();
+}
+async function sairComTurnoAberto() {
+  if (saindo) return;
+  saindo = true;
+  try {
+    if ($("dlgSair").open) $("dlgSair").close();
+    await Promise.race([lerLogGps(), new Promise((ok) => setTimeout(ok, SAIR_ESPERA_GPS_MS))]);
+    if (turnoAtual) salvarGps(true);   // grava os km contados até aqui; o turno continua aberto
+    await voltarPlugin.sair();
+  } catch (erro) { toast("Não foi possível sair agora. O turno continua aberto.", true); }
+  finally { saindo = false; }
 }
 
 /* --- Resumo de encerramento do turno --- */
@@ -2837,7 +3486,7 @@ function abrirResumoTurno() {
   return true;
 }
 
-function registrarTurnoEncerrado(lancar) {
+async function registrarTurnoEncerrado(lancar) {
   if (!turnoEncerrado) return;
   const lerNum = (id) => ($(id).value.trim() === "" ? 0 : num(id));   // vazio = 0
   const ganhos = lerNum("ganhosResumo"), entregas = lerNum("entregasResumo");
@@ -2850,9 +3499,13 @@ function registrarTurnoEncerrado(lancar) {
   const vaiLancar = lancar && turno.ganhos > 0;
   if (vaiLancar && !confirmarPossivelDuplicidade(turno)) return;   // o usuário decide; nada foi gravado ainda
 
-  if (!extras.turnos.some((x) => x.id === turno.id)) { extras.turnos.push(turno); salvarExtras("turnos"); }   // mesmo id: nunca duplica o turno
-  definirFonteDoTurno(turno.id, $("fonteResumo") ? $("fonteResumo").value : "", atividadeDoSelect("fonteResumo"));   // etapa 3b (idempotente)
-  const resultado = vaiLancar ? sincronizarMovimentacaoDoTurno(turno, $("categoriaResumo").value) : "";
+  let resultado = "";
+  const erro = await gravarOuDesfazer(() => {
+    if (!extras.turnos.some((x) => x.id === turno.id)) { extras.turnos.push(turno); salvarExtras("turnos"); }   // mesmo id: nunca duplica o turno
+    definirFonteDoTurno(turno.id, $("fonteResumo") ? $("fonteResumo").value : "", atividadeDoSelect("fonteResumo"));   // etapa 3b (idempotente)
+    if (vaiLancar) resultado = sincronizarMovimentacaoDoTurno(turno, $("categoriaResumo").value);
+  });
+  if (erro) return aviso("msgResumo", erro, true);     // o turno encerrado continua guardado para tentar de novo
   turnoEncerrado = null;
   salvarTurnoEncerrado();
   $("dlgTurno").close();
@@ -2901,14 +3554,13 @@ function carregarMetaMensal() {
   } catch (erro) { metaMensal = 0; }
 }
 
-function aoSalvarMetaMensal() {
+async function aoSalvarMetaMensal() {
   const texto = $("campoMetaMensal").value.trim(), v = texto === "" ? 0 : parseFloat(texto);
   if (!isFinite(v) || v < 0) return aviso("mensagemMetaMensal", "Informe um valor válido.", true);
-  metaMensal = arred(v);
-  try {
-    if (metaMensal > 0) localStorage.setItem(CHAVE_META_MENSAL, String(metaMensal));
-    else localStorage.removeItem(CHAVE_META_MENSAL);
-  } catch (erro) { return aviso("mensagemMetaMensal", "Não foi possível salvar neste navegador.", true); }
+  const nova = arred(v);
+  const falha = await salvarPreferencia(CHAVE_META_MENSAL, nova > 0 ? String(nova) : null);
+  if (falha) return aviso("mensagemMetaMensal", falha, true);
+  metaMensal = nova;
   aviso("mensagemMetaMensal", metaMensal > 0 ? "Meta mensal salva!" : "Meta mensal removida.", false);
   renderizarMetaMensal();
   renderizarAlertas();
@@ -3139,7 +3791,7 @@ function atividadeJornada() {
 }
 function escolherAtividadeJornada(a) {
   if (!atividadeValida(a) || turnoAtual) return;   // durante o turno a atividade não muda
-  try { localStorage.setItem(CHAVE_ATIVIDADE, a); } catch (erro) { /* ignora */ }
+  gravarPreferencia(CHAVE_ATIVIDADE, a);
   fonteAoVivoEscolhida = undefined;                 // a lista de fontes muda: volta para a padrão da atividade
   atualizarExtras();
 }
@@ -3308,6 +3960,14 @@ function saldoDaFonte(fonte) {
 const totalAReceberDasFontes = () => arred(fontesAtivas().reduce((s, f) => s + Math.max(0, saldoDaFonte(f).saldo), 0));
 const atendimentosAReceber = () => extras.atendimentos.filter((a) => a.recebido === false && a.valor > 0);
 
+// Ganhos do Financeiro divididos em "a receber" (saldo das fontes ativas + atendimentos pendentes) e "recebido" (o resto).
+// Só leitura: não muda ganhos, despesas nem lucro.
+function situacaoDosGanhos(ganhos) {
+  const aReceber = arred(totalAReceberDasFontes() + atendimentosAReceber().reduce((s, a) => s + a.valor, 0));
+  const desativadas = arred(extras.fontes.filter((f) => f.ativa === false).reduce((s, f) => s + Math.max(0, saldoDaFonte(f).saldo), 0));
+  return { aReceber, desativadas, recebido: arred(ganhos - aReceber - desativadas) };
+}
+
 // Resumo de um período. Produzido = ganhos LANÇADOS no Financeiro pelos turnos e pelos atendimentos (a mesma
 // movimentação que entra no lucro, contada uma vez). Recebido = pagamentos das fontes no período.
 function resumoRecebimentos(inicio, fim) {
@@ -3341,28 +4001,31 @@ function classificarFonte(f, dados) {
 }
 
 // Plataforma predefinida: um toque adiciona (ou reaproveita a que já existe)
-function adicionarFontePredefinida(codigo) {
+async function adicionarFontePredefinida(codigo) {
   const pre = FONTES_PREDEFINIDAS.find((p) => p.codigo === codigo);
   if (!pre) return "invalido";
   const dataInicio = DATA_ISO.test($("fonteInicio").value) ? $("fonteInicio").value : dataParaTexto(new Date()), padrao = $("fontePadrao").checked;
   const jaTem = extras.fontes.find((f) => f.codigo === codigo) || fonteComNome(pre.nome, pre.atividade);
   if (jaTem && atividadeValida(jaTem.atividade) && (jaTem.codigo === codigo || jaTem.tipo !== "propria")) {
-    if (!jaTem.codigo && jaTem.tipo !== "propria") { classificarFonte(jaTem, { codigo, tipo: "plataforma" }); salvarExtras("fontes"); atualizarExtras(); }
+    if (!jaTem.codigo && jaTem.tipo !== "propria") {
+      const erro = await gravarOuDesfazer(() => { classificarFonte(jaTem, { codigo, tipo: "plataforma" }); salvarExtras("fontes"); });
+      if (erro) { aviso("mensagemFonte", erro, true); return "erro"; }
+      atualizarExtras();
+    }
     aviso("mensagemFonte", pre.nome + " já está nas suas fontes" + (jaTem.ativa === false ? " (desativada: ative-a na lista)." : "."), false);
     return "existente";
   }
   if (jaTem && atividadeValida(jaTem.atividade)) return aviso("mensagemFonte", "Você já tem uma fonte própria chamada " + jaTem.nome + " em " + ATIVIDADES[jaTem.atividade].nome.toLowerCase() + ".", true), "conflito";
   if (jaTem) {                                    // fonte antiga com o mesmo nome: vira a plataforma, sem duplicar
-    classificarFonte(jaTem, { atividade: pre.atividade, tipo: "plataforma", codigo, ...(padrao ? { padrao: true } : {}) });
-    salvarExtras("fontes");
+    const erro = await gravarOuDesfazer(() => { classificarFonte(jaTem, { atividade: pre.atividade, tipo: "plataforma", codigo, ...(padrao ? { padrao: true } : {}) }); salvarExtras("fontes"); });
+    if (erro) { aviso("mensagemFonte", erro, true); return "erro"; }
     aviso("mensagemFonte", pre.nome + " já existia e agora está marcada como plataforma de " + ATIVIDADES[pre.atividade].nome.toLowerCase() + ".", false);
     atualizarExtras();
     return "classificada";
   }
   const nova = { id: gerarId(), nome: pre.nome, dataInicio, ativa: true, atividade: pre.atividade, tipo: "plataforma", codigo };
-  extras.fontes.push(nova);
-  if (padrao) marcarPadrao(nova);
-  salvarExtras("fontes");
+  const erro = await gravarOuDesfazer(() => { extras.fontes.push(nova); if (padrao) marcarPadrao(nova); salvarExtras("fontes"); });
+  if (erro) { aviso("mensagemFonte", erro, true); return "erro"; }
   $("fontePadrao").checked = false;
   aviso("mensagemFonte", pre.nome + " adicionada" + (padrao ? " como padrão de " + ATIVIDADES[pre.atividade].nome.toLowerCase() : "") + ".", false);
   atualizarExtras();
@@ -3377,7 +4040,7 @@ function lerTarifaDoFormulario() {
   return tarifaValida(tarifa) ? tarifa : null;
 }
 
-function aoCriarFonte(ev) {
+async function aoCriarFonte(ev) {
   ev.preventDefault();
   const nome = $("fonteNome").value.trim(), dataInicio = $("fonteInicio").value, padrao = $("fontePadrao").checked;
   const atividade = $("fonteAtividade") && atividadeValida($("fonteAtividade").value) ? $("fonteAtividade").value : "entrega";
@@ -3391,86 +4054,87 @@ function aoCriarFonte(ev) {
   if (igual && atividadeValida(igual.atividade)) return aviso("mensagemFonte", "Essa fonte já existe em " + ATIVIDADES[atividade].nome.toLowerCase() + ".", true);
   const dados = pre ? { atividade, tipo: "plataforma", codigo: pre.codigo } : { atividade, tipo: "propria", ...(tarifa ? { tarifa } : {}) };
   if (igual) {                                     // fonte antiga com o mesmo nome: classifica, não duplica
-    classificarFonte(igual, { ...dados, ...(padrao ? { padrao: true } : {}) });
-    salvarExtras("fontes");
+    const erro = await gravarOuDesfazer(() => { classificarFonte(igual, { ...dados, ...(padrao ? { padrao: true } : {}) }); salvarExtras("fontes"); });
+    if (erro) return aviso("mensagemFonte", erro, true);
     aviso("mensagemFonte", igual.nome + " já existia e agora está em " + ATIVIDADES[atividade].nome.toLowerCase() + ".", false);
     atualizarExtras();
     return;
   }
   const nova = { id: gerarId(), nome: pre ? pre.nome : nome.slice(0, 40), dataInicio, ativa: true, ...dados };
-  extras.fontes.push(nova);
-  if (padrao) marcarPadrao(nova);
-  salvarExtras("fontes");
+  const erro = await gravarOuDesfazer(() => { extras.fontes.push(nova); if (padrao) marcarPadrao(nova); salvarExtras("fontes"); });
+  if (erro) return aviso("mensagemFonte", erro, true);
   $("fonteNome").value = ""; $("fontePadrao").checked = false;
   if ($("fonteCalc")) { $("fonteCalc").checked = false; mostrarCamposCalcFonte(); }
   aviso("mensagemFonte", "Fonte criada!" + (padrao ? " Ela vem escolhida nos próximos turnos de " + ATIVIDADES[atividade].nome.toLowerCase() + "." : "")
     + (pre && querCalc ? " " + pre.nome + " é plataforma: registre o ganho real, sem tarifa fixa." : ""), false);
   atualizarExtras();
 }
-function alternarFonte(id) {                 // desativar tira da escolha e do total a receber; o histórico fica
+async function alternarFonte(id) {                 // desativar tira da escolha e do total a receber; o histórico fica
   const f = fontePorId(id);
   if (!f) return;
-  f.ativa = f.ativa === false;
-  if (!f.ativa) delete f.padrao;
-  salvarExtras("fontes");
-  atualizarExtras();
+  const erro = await gravarOuDesfazer(() => { f.ativa = f.ativa === false; if (!f.ativa) delete f.padrao; salvarExtras("fontes"); });
+  if (erro) return toast(erro, true);
+  atualizarTela();
 }
-function tornarFontePadrao(id) {
+async function tornarFontePadrao(id) {
   const f = fontePorId(id);
   if (!f || f.ativa === false) return;
-  marcarPadrao(f);
-  salvarExtras("fontes");
+  const erro = await gravarOuDesfazer(() => { marcarPadrao(f); salvarExtras("fontes"); });
+  if (erro) return toast(erro, true);
   atualizarExtras();
 }
 // Fonte antiga (sem atividade): a pessoa diz se é entrega de plataforma, entrega própria ou corrida
-function classificarFonteAntiga(id, escolha) {
+async function classificarFonteAntiga(id, escolha) {
   const f = fontePorId(id), mapa = { entrega_plataforma: ["entrega", "plataforma"], entrega_propria: ["entrega", "propria"], corrida_plataforma: ["corrida", "plataforma"], corrida_propria: ["corrida", "propria"] };
   if (!f || atividadeValida(f.atividade) || !mapa[escolha]) return;
   const [atividade, tipo] = mapa[escolha];
   if (extras.fontes.some((x) => x !== f && x.atividade === atividade && mesmoNome(x.nome, f.nome))) return toast("Já existe outra fonte com esse nome em " + ATIVIDADES[atividade].nome.toLowerCase() + ".", true);
   const pre = tipo === "plataforma" ? FONTES_PREDEFINIDAS.find((p) => p.atividade === atividade && mesmoNome(p.nome, f.nome)) : null;
-  classificarFonte(f, { atividade, tipo, ...(pre && !extras.fontes.some((x) => x.codigo === pre.codigo) ? { codigo: pre.codigo } : {}) });
-  salvarExtras("fontes");
+  const erro = await gravarOuDesfazer(() => { classificarFonte(f, { atividade, tipo, ...(pre && !extras.fontes.some((x) => x.codigo === pre.codigo) ? { codigo: pre.codigo } : {}) }); salvarExtras("fontes"); });
+  if (erro) return toast(erro, true);
   atualizarExtras();
 }
-function excluirFonte(id) {                  // só sem turnos nem pagamentos ligados: senão, desative
+async function excluirFonte(id) {                  // só sem turnos nem pagamentos ligados: senão, desative
   if (extras.turnoFontes.some((x) => x.fonteId === id) || extras.pagamentosFonte.some((p) => p.fonteId === id)) {
     toast("Esta fonte tem turnos ou pagamentos ligados. Desative-a para tirá-la da lista sem perder o histórico.", true);
     return;
   }
-  extras.fontes = extras.fontes.filter((f) => f.id !== id);
-  salvarExtras("fontes");
+  const erro = await gravarOuDesfazer(() => { extras.fontes = extras.fontes.filter((f) => f.id !== id); salvarExtras("fontes"); });
+  if (erro) return toast(erro, true);
   atualizarExtras();
   toast("Fonte excluída.");
 }
 
-function aoRegistrarPagamentoFonte(ev) {
+async function aoRegistrarPagamentoFonte(ev) {
   ev.preventDefault();
   const fonte = fontePorId($("pagFonte").value), valor = valorCampo("pagValor"), data = $("pagData").value, observacao = $("pagObs").value.trim();
   if (!fonte || fonte.ativa === false) return aviso("mensagemPagamento", "Escolha a fonte que fez o pagamento.", true);
-  if (!(isFinite(valor) && valor > 0)) return aviso("mensagemPagamento", "Informe um valor maior que zero.", true);
+  if (!(isFinite(valor) && arred(valor) > 0)) return aviso("mensagemPagamento", "Informe um valor maior que zero.", true);
   if (!DATA_ISO.test(data)) return aviso("mensagemPagamento", "Informe a data do pagamento.", true);
   if (data < fonte.dataInicio) return aviso("mensagemPagamento", "A data é anterior ao início da fonte (" + formatarData(fonte.dataInicio) + "). Esse pagamento não entraria no saldo.", true);
   const v = arred(valor);
   if (extras.pagamentosFonte.some((p) => p.fonteId === fonte.id && p.data === data && p.valor === v)
       && !confirm("Já existe um pagamento de " + formatarMoeda(v) + " de " + fonte.nome + " em " + formatarData(data) + ". Registrar outro igual?")) return;
-  extras.pagamentosFonte.push({ id: gerarId(), fonteId: fonte.id, valor: v, data, ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) });
-  salvarExtras("pagamentosFonte");
+  const erro = await gravarOuDesfazer(() => {
+    extras.pagamentosFonte.push({ id: gerarId(), fonteId: fonte.id, valor: v, data, ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) });
+    salvarExtras("pagamentosFonte");
+  });
+  if (erro) return aviso("mensagemPagamento", erro, true);
   $("pagValor").value = ""; $("pagObs").value = "";
   aviso("mensagemPagamento", "Pagamento registrado. Ele baixa o valor a receber e não é lançado como ganho novo.", false);
-  atualizarExtras();
+  atualizarTela();
 }
-function excluirPagamentoFonte(id) {
-  extras.pagamentosFonte = extras.pagamentosFonte.filter((p) => p.id !== id);
-  salvarExtras("pagamentosFonte");
-  atualizarExtras();
+async function excluirPagamentoFonte(id) {
+  const erro = await gravarOuDesfazer(() => { extras.pagamentosFonte = extras.pagamentosFonte.filter((p) => p.id !== id); salvarExtras("pagamentosFonte"); });
+  if (erro) return toast(erro, true);
+  atualizarTela();
   toast("Pagamento excluído.");
 }
-function marcarAtendimentoRecebido(id) {     // só muda a situação: o ganho já está no Financeiro
+async function marcarAtendimentoRecebido(id) {     // só muda a situação: o ganho já está no Financeiro
   const a = extras.atendimentos.find((x) => x.id === id);
   if (!a || a.recebido !== false) return;
-  delete a.recebido;
-  salvarExtras("atendimentos");
+  const erro = await gravarOuDesfazer(() => { delete a.recebido; salvarExtras("atendimentos"); });
+  if (erro) return toast(erro, true);
   atualizarTela();
   toast("Atendimento marcado como recebido.");
 }
@@ -3598,7 +4262,7 @@ function renderizarRecebimentos() {
   const pendentes = maisRecentes(atendimentosAReceber());
   if (!pendentes.length) listaVazia(ulA, "Nenhum atendimento a receber.");
   pendentes.forEach((a) => {
-    const li = criarItem("ganho", a.nome, [formatarData(a.data), nomeDoCliente(a.clienteId)].filter(Boolean).join(" • "), formatarMoeda(a.valor));
+    const li = criarItem("ganho com-acoes", a.nome, [formatarData(a.data), nomeDoCliente(a.clienteId)].filter(Boolean).join(" • "), formatarMoeda(a.valor));
     const b = el("button", "btn-lancar", "Marcar como recebido");
     b.type = "button";
     b.addEventListener("click", () => marcarAtendimentoRecebido(a.id));
@@ -3713,9 +4377,14 @@ function atualizarExtras() {
 
 function iniciarExtras() {
   carregarExtras();
+  revisarMarcas();
+  observarOutrasAbas();
   prepararVeiculos();
   carregarTurnoAtual();
   carregarTurnoEncerrado();
+  $("btnAtivarGps").addEventListener("click", aoAtivarGps);
+  $("btnSairFicar").addEventListener("click", () => $("dlgSair").close());
+  $("btnSairMesmo").addEventListener("click", sairComTurnoAberto);
   if (turnoAtual && !emPausa()) iniciarGps();   // turno em andamento: retoma o km automático
   document.addEventListener("visibilitychange", () => { if (!document.hidden) lerLogGps(); });   // voltou ao app: recupera os pontos do segundo plano
   carregarMetaMensal();
@@ -3759,7 +4428,7 @@ function iniciarExtras() {
     const aba = ev.target.closest(".aba");
     if (!aba) return;
     tipoGrafico = aba.dataset.grafico;
-    document.querySelectorAll(".aba").forEach((a) => a.classList.toggle("ativa", a === aba));
+    $("abasGrafico").querySelectorAll(".aba").forEach((a) => a.classList.toggle("ativa", a === aba));   // só este grupo
     desenharGrafico();
   });
   $("filtroPeriodo").addEventListener("change", desenharGrafico);
@@ -3788,7 +4457,7 @@ function iniciarMenu() {
 
 /* ---------- 7. Eventos e inicialização ---------- */
 
-function aoEnviarFormulario(evento) {
+async function aoEnviarFormulario(evento) {
   evento.preventDefault(); // impede a página de recarregar
 
   const erro = validarFormulario();
@@ -3808,9 +4477,8 @@ function aoEnviarFormulario(evento) {
     data: campoData.value
   };
 
-  movimentacoes.push(novaMovimentacao);
-
-  salvarDados();
+  const falha = await gravarOuDesfazer(() => { movimentacoes.push(novaMovimentacao); salvarDados(); });
+  if (falha) { mostrarErro(falha); return; }           // o formulário continua preenchido
   atualizarTela();
 
   // Limpa descrição e valor, mantendo tipo e data para agilizar novos registros
@@ -3820,26 +4488,41 @@ function aoEnviarFormulario(evento) {
   campoDescricao.focus();
 }
 
-function aoClicarNoHistorico(evento) {
+async function aoClicarNoHistorico(evento) {
   const botao = evento.target.closest(".btn-excluir");
   if (!botao) return;
-  if (!confirm("Excluir esta movimentação?")) return;
-
   const removida = movimentacoes.find((m) => m.id === botao.dataset.id);
-  movimentacoes = movimentacoes.filter(function (m) { return m.id !== botao.dataset.id; });
-  if (removida && removida.origem && removida.origem.tipo === "manutencao") {
-    extras.manutencoes = extras.manutencoes.filter((m) => m.id !== removida.origem.id);
-    salvarExtras("manutencoes");
-  } else if (removida && removida.origem && removida.origem.tipo === "combustivel") {
-    extras.combustivel = extras.combustivel.filter((c) => c.id !== removida.origem.id);
-    salvarExtras("combustivel");
-  } else if (removida && removida.origem && removida.origem.tipo === "servico") {   // o ganho É o atendimento: sai junto
-    extras.atendimentos = extras.atendimentos.filter((a) => a.id !== removida.origem.id);
-    salvarExtras("atendimentos");
-  }
-  salvarDados();
+  if (!removida || !confirm(perguntaExcluirMovimentacao(removida))) return;
+  const ligado = registroLigado(removida);
+  const erro = await gravarOuDesfazer(() => {
+    if (ligado && ligado.sai) { extras[ligado.lista] = extras[ligado.lista].filter((r) => r.id !== removida.origem.id); salvarExtras(ligado.lista); }
+    movimentacoes = movimentacoes.filter((m) => m.id !== removida.id);
+    salvarDados();
+  });
+  if (erro) return toast(erro, true);
   atualizarTela();
-  toast("Movimentação excluída.");
+  toast(ligado && ligado.sai ? "Movimentação e " + ligado.nome + " excluídos." : "Movimentação excluída.");
+}
+
+// Registro de onde a movimentação veio, se ele existe neste aparelho. sai = é excluído junto com ela
+const LIGADOS = Object.freeze({
+  manutencao: { lista: "manutencoes", nome: "manutenção", sai: true }, combustivel: { lista: "combustivel", nome: "abastecimento", sai: true },
+  servico: { lista: "atendimentos", nome: "atendimento", sai: true },   // o ganho É o atendimento
+  turno: { lista: "turnos", nome: "turno", sai: false }, estimativa: { lista: "estimativas", nome: "cálculo de trajeto", sai: false }
+});
+function registroLigado(m) {
+  const l = m.origem && LIGADOS[m.origem.tipo], registro = l && extras[l.lista].find((r) => r.id === m.origem.id);
+  return registro ? { ...l, registro } : null;
+}
+function perguntaExcluirMovimentacao(m) {
+  const base = "Excluir esta movimentação?\n\n" + m.descricao + " • " + formatarMoeda(m.valor) + " • " + formatarData(m.data), l = registroLigado(m);
+  if (!l) return base;
+  const r = l.registro;
+  if (m.origem.tipo === "manutencao") return base + "\n\nTambém será excluída a manutenção ligada a ela: " + r.descricao + " (" + formatarNumero(r.km) + " km)" + (r.proxKm !== undefined || r.proxData ? ", com o lembrete da próxima." : ".");
+  if (m.origem.tipo === "combustivel") return base + "\n\nTambém será excluído o abastecimento ligado a ela (km " + formatarNumero(r.kmInicial) + " a " + formatarNumero(r.kmFinal) + "), que sai do histórico e do consumo do veículo.";
+  if (m.origem.tipo === "servico") return base + "\n\nTambém será excluído o atendimento ligado a ela: " + r.nome + (nomeDoCliente(r.clienteId) ? " de " + nomeDoCliente(r.clienteId) + " (sai do histórico e dos selos do cliente)" : "") + ".";
+  if (m.origem.tipo === "turno") { const f = fonteDoTurno(r.id); return base + "\n\nO turno continua registrado na Jornada, sem ganho lançado." + (f ? " O valor deixa de contar no saldo a receber de " + f.nome + "." : ""); }
+  return base + "\n\nO cálculo de trajeto continua salvo na Garagem, fora das despesas.";
 }
 
 function iniciar() {
@@ -3858,6 +4541,7 @@ function iniciar() {
     radio.addEventListener("change", atualizarCategorias);
   });
   listaHistorico.addEventListener("click", aoClicarNoHistorico);
+  $("btnMaisHistorico").addEventListener("click", mostrarMaisHistorico);
 
   // Meta semanal e palavra de incentivo
   document.getElementById("btnSalvarMeta").addEventListener("click", aoSalvarMeta);

@@ -5,13 +5,19 @@
    (usa $, el, toast e linhaInfo definidos lá).
    Os DADOS do app continuam no LocalStorage; a sincronização é a etapa 3.4.
    Organização: 1 Configuração • 2 Chamadas à API • 3 Sessão • 4 Ações
-                • 5 Links de e-mail • 6 Tela • 7 Inicialização
+                • 5 Links de e-mail • 6 Declaração de idade • 7 Tela • 8 Inicialização
    ===================================================== */
 
 const SESSAO_CHAVE = "movix:sessao";   // não é incluída nos backups
 const MARGEM_RENOVACAO = 60;           // renova o token 60 s antes de vencer
-const TEMPO_LIMITE_MS = 15000;
+const TEMPO_LIMITE_MS = 15000;         // requisição de autenticação inteira, inclusive o corpo (respostas de poucos KB)
+// Espera após cada falha temporária seguida da renovação. Enquanto ela dura, nenhum pedido chega ao servidor. Esgotada a lista,
+// o app para de insistir sozinho; sync, retomada, reconexão e quem precisar do token ainda renovam, a no máximo 1 vez por 60 s.
+const ESPERAS_RENOVACAO_MS = [2000, 5000, 15000, 30000, 60000];
+const RETRY_AFTER_MAX_MS = 3600000;    // um Retry-After exagerado não bloqueia a renovação por mais de 1 h
 const SENHA_MIN = 8;
+const REENVIO_ESPERA_MS = 60000;       // entre dois e-mails de confirmação (o servidor também limita)
+const IDADE_CHAVE = "movix:idade";     // { maior18: true, em }: só neste aparelho; não vai ao servidor nem aos backups
 
 let sessao = null;          // { access_token, refresh_token, expires_at, user: { id, email, nome } }
 let modoAuth = "entrar";    // "entrar" | "criar"
@@ -19,7 +25,11 @@ let tokenRecuperacao = null; // { tokens, user } enquanto o usuário define a no
 let timerRenovacao = null;
 let versaoSessao = 0; // invalida respostas de renovação pertencentes a sessões anteriores
 let renovacaoPendente = null; // uma única renovação por identidade de sessão
+let falhasRenovacao = 0;       // falhas temporárias seguidas (posição em ESPERAS_RENOVACAO_MS)
+let esperaRenovacao = "";      // "" = pode renovar; "rede" ou "servidor" = aguardando após uma falha
+let retomadaUsada = false;     // uma retomada já encurtou a espera; volta a valer com sucesso, reconexão ou outra sessão
 let conectado = true;
+let reenvioLiberadoEm = 0, timerReenvio = null;
 
 const agoraSeg = () => Math.floor(Date.now() / 1000);
 const emailValido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
@@ -51,29 +61,81 @@ function lerConfiguracao() {
 
 /* ---------- 2. Chamadas à API de autenticação ---------- */
 
-async function authFetch(caminho, { metodo = "POST", corpo, token } = {}) {
+// Requisição + leitura COMPLETA do corpo sob os mesmos limites; usada também pelo sync.js.
+//  • inatividadeMs: tempo máximo sem receber nada (cabeçalhos ou um trecho do corpo); cada trecho recebido reinicia o prazo.
+//  • totalMs: limite absoluto, mesmo que os dados continuem chegando.
+//  • sinal: cancelamento externo (logout, troca de conta, fim do ciclo).
+// Limite ou cancelamento rejeita na hora, sem depender de o fetch reagir. Nunca devolve corpo parcial como completo:
+// "completo" só é true quando o corpo inteiro chegou e é um JSON válido (senão, dados = null).
+async function buscarJson(url, opcoes, { sinal, totalMs, inatividadeMs = totalMs }) {
+  if (sinal && sinal.aborted) throw new Error("cancelada");
+  const ctrl = new AbortController();
+  let leitor = null, prazo = null, interromper;
+  const interrompida = new Promise((_, rejeitar) => { interromper = rejeitar; });
+  const abortar = () => {
+    interromper(new Error("interrompida"));   // primeiro: um corpo cortado pelo cancelamento nunca chega a ser entregue
+    ctrl.abort();
+    if (leitor) leitor.cancel().catch(() => { /* já encerrado */ });
+  };
+  const houveProgresso = () => { if (ctrl.signal.aborted) return; clearTimeout(prazo); prazo = setTimeout(abortar, inatividadeMs); };
+  const total = setTimeout(abortar, totalMs);
+  if (sinal) sinal.addEventListener("abort", abortar, { once: true });
+  houveProgresso();
+
+  const executar = async () => {
+    const resp = await fetch(url, { ...opcoes, signal: ctrl.signal });
+    houveProgresso();
+    let dados = null, completo = false;
+    if (resp.body && resp.body.getReader) {
+      leitor = resp.body.getReader();
+      const decodificador = new TextDecoder();
+      let texto = "";
+      for (;;) {
+        const { done, value } = await leitor.read();
+        if (done) break;
+        houveProgresso();
+        texto += decodificador.decode(value, { stream: true });
+      }
+      texto += decodificador.decode();
+      try { dados = JSON.parse(texto); completo = true; } catch (erro) { /* corpo vazio ou inválido */ }
+    } else {
+      try { dados = await resp.json(); completo = true; }
+      catch (erro) { if (erro.name === "TypeError" || erro.name === "AbortError") throw erro; /* senão: corpo vazio ou inválido */ }
+    }
+    return { resp, dados, completo };
+  };
+  try { return await Promise.race([executar(), interrompida]); }
+  finally {
+    clearTimeout(total); clearTimeout(prazo);
+    if (sinal) sinal.removeEventListener("abort", abortar);
+  }
+}
+
+// Retry-After em segundos inteiros ou data HTTP; ausente, inválido ou no passado = 0. (O navegador só o mostra se o servidor o expuser no CORS.)
+function lerRetryAfter(resp) {
+  const valor = ((resp.headers && resp.headers.get("Retry-After")) || "").trim();
+  const ms = /^\d+$/.test(valor) ? Number(valor) * 1000 : /^[A-Za-z]{3}, .+ GMT$/.test(valor) ? Date.parse(valor) - Date.now() : 0;
+  return ms > 0 ? Math.min(ms, RETRY_AFTER_MAX_MS) : 0;
+}
+
+async function authFetch(caminho, { metodo = "POST", corpo, token, sinal } = {}) {
   const cfg = lerConfiguracao();
   if (!cfg.ok) { const e = new Error("sem configuração"); e.semConfig = true; throw e; }
-  const ctrl = new AbortController();
-  const limite = setTimeout(() => ctrl.abort(), TEMPO_LIMITE_MS);
-  let resp;
+  let resp, dados;
   try {
-    resp = await fetch(cfg.url + "/auth/v1" + caminho, {
+    ({ resp, dados } = await buscarJson(cfg.url + "/auth/v1" + caminho, {
       method: metodo,
-      signal: ctrl.signal,
       headers: { "Content-Type": "application/json", apikey: cfg.chave, ...(token ? { Authorization: "Bearer " + token } : {}) },
       body: corpo ? JSON.stringify(corpo) : undefined
-    });
+    }, { sinal, totalMs: TEMPO_LIMITE_MS }));
   } catch (erro) {
     const e = new Error("rede"); e.rede = true; throw e;
-  } finally { clearTimeout(limite); }
-
-  let dados = null;
-  try { dados = await resp.json(); } catch (erro) { /* resposta sem corpo (ex.: logout) */ }
+  }
   if (!resp.ok) {
     const e = new Error((dados && (dados.msg || dados.error_description || dados.message)) || "erro");
     e.status = resp.status;
     e.codigo = dados ? (dados.error_code || dados.error || "") : "";
+    e.retryAfterMs = lerRetryAfter(resp);
     throw e;
   }
   return dados;
@@ -102,8 +164,10 @@ function traduzirErro(e) {
   return "Não foi possível concluir (erro " + (e.status || "?") + "). Tente novamente.";
 }
 
-// Endereço para onde o link do e-mail volta (só funciona com o app hospedado em http/https)
+// Endereço para onde o link do e-mail volta (só funciona com o app hospedado em http/https).
+// No Android o endereço é interno do app e não abre no navegador: sem ele, o servidor usa o do site.
 function parametroRedirecionamento() {
+  if (appNativo()) return "";
   return location.protocol.startsWith("http") ? "?redirect_to=" + encodeURIComponent(location.origin + location.pathname) : "";
 }
 
@@ -114,8 +178,16 @@ function avisarMudancaDeSessao() {
   document.dispatchEvent(new CustomEvent("movix:auth", { detail: { logado: Boolean(sessao) } }));
 }
 
+// A sessão que pediu a renovação deixou de valer: interrompe a requisição em vez de só ignorar a resposta.
+// A espera após falhas também era dela.
+function cancelarRenovacao() {
+  if (renovacaoPendente) renovacaoPendente.ctrl.abort();
+  falhasRenovacao = 0; esperaRenovacao = ""; retomadaUsada = false;
+}
+
 function guardarSessao(tokens, user) {
   versaoSessao++;
+  cancelarRenovacao();
   sessao = {
     access_token: tokens.access_token,
     refresh_token: tokens.refresh_token,
@@ -140,6 +212,7 @@ function carregarSessao() {
 // Encerra só a sessão deste aparelho. Os dados do app NÃO são tocados.
 function encerrarSessaoLocal() {
   versaoSessao++; // qualquer refresh pendente passa a ser obsoleto e não poderá reabrir a sessão
+  cancelarRenovacao();
   sessao = null;
   clearTimeout(timerRenovacao);
   try { localStorage.removeItem(SESSAO_CHAVE); } catch (erro) { /* ignora */ }
@@ -153,29 +226,76 @@ function agendarRenovacao() {
   timerRenovacao = setTimeout(renovarSessao, Math.min(espera, 2147000000));
 }
 
-function renovarSessao() {
-  if (!sessao) return Promise.resolve(false);
+// Falha temporária: bloqueia novas renovações durante a espera (a maior entre a progressiva e o Retry-After).
+function aguardarParaRenovar(e) {
+  const n = Math.min(falhasRenovacao++, ESPERAS_RENOVACAO_MS.length), insistir = n < ESPERAS_RENOVACAO_MS.length;
+  esperaRenovacao = e.rede ? "rede" : "servidor";
+  clearTimeout(timerRenovacao);
+  timerRenovacao = setTimeout(() => { esperaRenovacao = ""; if (insistir) renovarSessao(); },
+    Math.max(ESPERAS_RENOVACAO_MS[insistir ? n : n - 1], e.retryAfterMs || 0));
+}
 
-  const sessaoOrigem = sessao, versaoOrigem = versaoSessao;
-  // Chamadas concorrentes da mesma sessão compartilham a mesma operação de refresh.
-  if (renovacaoPendente && renovacaoPendente.sessao === sessaoOrigem
-      && renovacaoPendente.versao === versaoOrigem) {
-    return renovacaoPendente.promessa;
+// A espera por queda de rede perde o sentido quando a rede pode ter voltado; a pedida pelo servidor (429, 5xx...) continua.
+function encerrarEsperaDeRede() {
+  if (esperaRenovacao !== "rede") return;
+  clearTimeout(timerRenovacao);
+  falhasRenovacao = 0; esperaRenovacao = "";
+}
+
+function aoReconectar() {
+  retomadaUsada = false;
+  encerrarEsperaDeRede();
+  if (sessao) renovarSessao();
+}
+
+// App de volta ao primeiro plano: sempre deixa uma (e só uma) próxima renovação encaminhada.
+function aoRetomar() {
+  if (document.hidden || !sessao) return;
+  if (sessao.expires_at - agoraSeg() >= MARGEM_RENOVACAO) {   // token válido: não há pressa
+    if (!esperaRenovacao) agendarRenovacao();                 // em espera, o timer dela já fará a renovação
+    return;
   }
+  // Precisa do token agora: encurta a espera uma vez. Retomadas seguidas não viram uma requisição cada.
+  if (esperaRenovacao === "rede" && navigator.onLine && !retomadaUsada) { retomadaUsada = true; encerrarEsperaDeRede(); }
+  renovarSessao();   // ainda em espera: não faz nada
+}
 
-  const pendente = { sessao: sessaoOrigem, versao: versaoOrigem, promessa: null };
+const tokensValidos = (d) => Boolean(d && typeof d.access_token === "string" && d.access_token && typeof d.refresh_token === "string" && d.refresh_token);
+
+// Chamadas concorrentes da mesma sessão compartilham a mesma operação de refresh.
+// "sinal" (opcional): quem chamou pode desistir, e recebe false na hora. A requisição só é interrompida quando ninguém mais a espera.
+function renovarSessao(sinal) {
+  if (!sessao || (sinal && sinal.aborted)) return Promise.resolve(false);
+  let pendente = renovacaoPendente;
+  if (!pendente || pendente.sessao !== sessao || pendente.versao !== versaoSessao || pendente.ctrl.signal.aborted) {
+    if (esperaRenovacao) return Promise.resolve(false);   // falhou há pouco: sem rajada
+    pendente = iniciarRenovacao();
+  }
+  pendente.interessados++;
+  if (!sinal) return pendente.promessa;
+  return new Promise((resolver, rejeitar) => {
+    const desistir = () => { if (--pendente.interessados === 0) pendente.ctrl.abort(); resolver(false); };
+    sinal.addEventListener("abort", desistir, { once: true });
+    pendente.promessa.finally(() => sinal.removeEventListener("abort", desistir)).then(resolver, rejeitar);
+  });
+}
+
+function iniciarRenovacao() {
+  const sessaoOrigem = sessao, versaoOrigem = versaoSessao;
+  const pendente = { sessao: sessaoOrigem, versao: versaoOrigem, promessa: null, interessados: 0, ctrl: new AbortController() };
   renovacaoPendente = pendente;
   pendente.promessa = Promise.resolve().then(async () => {
     let dados;
     try {
-      dados = await authFetch("/token?grant_type=refresh_token", { corpo: { refresh_token: sessaoOrigem.refresh_token } });
+      dados = await authFetch("/token?grant_type=refresh_token", { corpo: { refresh_token: sessaoOrigem.refresh_token }, sinal: pendente.ctrl.signal });
+      if (!tokensValidos(dados)) { const e = new Error("resposta inválida"); e.respostaInvalida = true; throw e; }
     } catch (e) {
       // Não deixe uma falha atrasada da conta anterior encerrar ou reagendar a sessão atual.
       if (versaoSessao !== versaoOrigem || sessao !== sessaoOrigem) return false;
-      if (e.rede || e.status >= 500) {          // sem internet/servidor: mantém a sessão e tenta de novo
+      if (pendente.ctrl.signal.aborted) { agendarRenovacao(); return false; }   // o ciclo desistiu, a sessão continua: não é falha
+      if (e.rede || e.respostaInvalida || e.status >= 500 || [408, 425, 429].includes(e.status)) {   // temporária: mantém a sessão e tenta de novo
         conectado = false;
-        clearTimeout(timerRenovacao);
-        timerRenovacao = setTimeout(renovarSessao, 30000);
+        aguardarParaRenovar(e);
       } else {                                  // token recusado: sessão não vale mais
         encerrarSessaoLocal();
         toast("Sua sessão expirou. Entre novamente.", true);
@@ -187,20 +307,20 @@ function renovarSessao() {
     }
 
     if (versaoSessao !== versaoOrigem || sessao !== sessaoOrigem) return false;
-    guardarSessao(dados, dados.user || sessaoOrigem.user);
+    guardarSessao(dados, dados.user && dados.user.id ? dados.user : sessaoOrigem.user);
     conectado = true;
     renderizarConta();
     return true;
   });
-  return pendente.promessa;
+  return pendente;
 }
 
 // Para a sincronização usar: devolve um token ainda válido ou null.
 // Uma falha temporária não impede o uso do token antigo enquanto ele não expirou.
-async function obterTokenValido() {
+async function obterTokenValido(sinal) {
   const sessaoOrigem = sessao;
   if (!sessaoOrigem) return null;
-  if (sessaoOrigem.expires_at - agoraSeg() < MARGEM_RENOVACAO) await renovarSessao();
+  if (sessaoOrigem.expires_at - agoraSeg() < MARGEM_RENOVACAO) await renovarSessao(sinal);
   if (!sessao || sessao.expires_at <= agoraSeg()) return null;
   return sessao.access_token;
 }
@@ -213,6 +333,8 @@ function mostrarMensagemAuth(texto, erro) {
   m.classList.toggle("erro-msg", Boolean(erro));
 }
 
+const textoBotaoAuth = () => (modoAuth === "criar" ? "Criar conta" : "Entrar");
+
 function definirModoAuth(modo) {
   modoAuth = modo;
   document.querySelectorAll("#abasConta .aba").forEach((a) => a.classList.toggle("ativa", a.dataset.modo === modo));
@@ -220,7 +342,9 @@ function definirModoAuth(modo) {
   $("campoConfirmarAuth").hidden = modo !== "criar";
   $("authDocumentos").hidden = modo !== "criar";   // links da Política de Privacidade e dos Termos antes de criar a conta
   $("btnEsqueci").hidden = modo === "criar";
-  $("btnAuth").textContent = modo === "criar" ? "Criar conta" : "Entrar";
+  $("btnReenviar").hidden = true;
+  apagarNascimento();
+  $("btnAuth").textContent = textoBotaoAuth();
   $("authSenha").autocomplete = modo === "criar" ? "new-password" : "current-password";
   mostrarMensagemAuth("", false);
 }
@@ -228,13 +352,15 @@ function definirModoAuth(modo) {
 async function aoEnviarAuth(ev) {
   ev.preventDefault();
   const email = $("authEmail").value.trim().toLowerCase(), senha = $("authSenha").value;
+  const falta = modoAuth === "criar" ? conferirCadastro() : null;          // na ordem em que os campos aparecem
+  if (falta) { $(falta.campo).focus(); return mostrarMensagemAuth(falta.texto, true); }
   if (!emailValido(email)) return mostrarMensagemAuth("Informe um e-mail válido.", true);
   if (modoAuth === "criar") {
     if (senha.length < SENHA_MIN) return mostrarMensagemAuth("A senha precisa ter ao menos " + SENHA_MIN + " caracteres.", true);
     if (senha !== $("authConfirmar").value) return mostrarMensagemAuth("As senhas não são iguais.", true);
   } else if (senha === "") return mostrarMensagemAuth("Informe a senha.", true);
 
-  const botao = $("btnAuth"), textoBotao = botao.textContent;
+  const botao = $("btnAuth");
   botao.disabled = true;
   botao.textContent = "Aguarde...";
   mostrarMensagemAuth("", false);
@@ -244,24 +370,59 @@ async function aoEnviarAuth(ev) {
       guardarSessao(d, d.user);
       toast("Bem-vindo de volta!");
     } else {
-      const nome = $("authNome").value.trim().slice(0, 80);
-      const d = await authFetch("/signup" + parametroRedirecionamento(), { corpo: { email, password: senha, data: nome ? { nome } : {} } });
+      const nome = nomeDoCadastro();
+      const d = await authFetch("/signup" + parametroRedirecionamento(), { corpo: { email, password: senha, data: { nome } } });
+      declararMaioridade();
+      ["authNome", "authSobrenome"].forEach((id) => { $(id).value = ""; });
       if (d && d.access_token) {          // projeto sem confirmação de e-mail: já entra
         guardarSessao(d, d.user);
         toast("Conta criada! Você já está conectado.");
       } else {                            // mensagem neutra: não revela se o e-mail já existia
         definirModoAuth("entrar");
         mostrarMensagemAuth("Pronto! Se o e-mail for novo, enviamos um link de confirmação. Confirme e depois entre.", false);
+        oferecerReenvio(REENVIO_ESPERA_MS);
       }
     }
     $("authSenha").value = ""; $("authConfirmar").value = "";
   } catch (e) {
     mostrarMensagemAuth(traduzirErro(e), true);
+    if (emailNaoConfirmado(e)) oferecerReenvio();
   } finally {
+    apagarNascimento();                     // conta criada ou recusada: a data já cumpriu o papel dela
     botao.disabled = false;
-    botao.textContent = textoBotao;
+    botao.textContent = textoBotaoAuth();   // depois do cadastro o formulário passa para "Entrar"
   }
   renderizarConta();
+}
+
+const emailNaoConfirmado = (e) => e.codigo === "email_not_confirmed" || /email not confirmed/i.test(e.message || "");
+
+// Mostra "Reenviar" e conta a espera no próprio botão. Sem argumento, mantém a espera que já corria.
+function oferecerReenvio(esperaMs = 0) {
+  if (esperaMs) reenvioLiberadoEm = Date.now() + esperaMs;
+  $("btnReenviar").hidden = false;
+  atualizarReenvio();
+}
+function atualizarReenvio() {
+  clearTimeout(timerReenvio);
+  const falta = Math.ceil((reenvioLiberadoEm - Date.now()) / 1000), botao = $("btnReenviar");
+  botao.disabled = falta > 0;
+  botao.textContent = falta > 0 ? "Reenviar em " + falta + " s" : "Reenviar e-mail de confirmação";
+  if (falta > 0) timerReenvio = setTimeout(atualizarReenvio, 1000);
+}
+async function aoReenviar() {
+  if (Date.now() < reenvioLiberadoEm) return;
+  const email = $("authEmail").value.trim().toLowerCase();
+  if (!emailValido(email)) return mostrarMensagemAuth("Digite seu e-mail no campo acima e toque de novo em \"Reenviar\".", true);
+  oferecerReenvio(REENVIO_ESPERA_MS);
+  try {
+    await authFetch("/resend" + parametroRedirecionamento(), { corpo: { type: "signup", email } });
+    mostrarMensagemAuth("Se esse e-mail ainda precisar de confirmação, enviamos um novo link. Veja também o spam.", false);
+  } catch (e) {
+    mostrarMensagemAuth(traduzirErro(e), true);
+    reenvioLiberadoEm = e.status === 429 ? Date.now() + Math.max(REENVIO_ESPERA_MS, e.retryAfterMs || 0) : 0;
+    atualizarReenvio();
+  }
 }
 
 async function aoEsqueciSenha() {
@@ -311,6 +472,7 @@ async function processarLinkDoEmail() {
   limparEndereco(); // tokens nunca ficam no endereço
   if (p.get("error_description")) {
     mostrarMensagemAuth("Link inválido ou expirado. Peça um novo.", true);
+    oferecerReenvio();
     return;
   }
   const tokens = { access_token: p.get("access_token"), refresh_token: p.get("refresh_token"), expires_at: p.get("expires_at"), expires_in: p.get("expires_in") };
@@ -324,7 +486,54 @@ async function processarLinkDoEmail() {
   if (secao) secao.scrollIntoView({ behavior: "smooth" });
 }
 
-/* ---------- 6. Tela ---------- */
+/* ---------- 6a. Dados obrigatórios do cadastro ----------
+   Nome e sobrenome vão para a conta. A data de nascimento só serve para calcular a idade no aparelho: não é guardada nem enviada,
+   e sai do campo depois do envio ou quando a pessoa desiste (outra aba, outra página, app fechado). */
+const apagarNascimento = () => { $("authNascimento").value = ""; };
+// Idade em anos completos na data de hoje do aparelho; null = data impossível
+function idadeEm(nascimento, hoje = new Date()) {
+  const p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(nascimento || "");
+  if (!p) return null;
+  const [a, m, d] = p.slice(1).map(Number), dt = new Date(a, m - 1, d);
+  if (dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+  const antesDoAniversario = hoje.getMonth() + 1 < m || (hoje.getMonth() + 1 === m && hoje.getDate() < d);
+  const anos = hoje.getFullYear() - a - (antesDoAniversario ? 1 : 0);
+  return anos >= 0 && anos <= 120 ? anos : null;
+}
+const nomeDoCadastro = () => ["authNome", "authSobrenome"].map((id) => $(id).value.trim().replace(/\s+/g, " ")).join(" ");
+function conferirCadastro() {
+  const temLetras = (id) => (($(id).value.match(/\p{L}/gu) || []).length >= 2);
+  if (!temLetras("authNome")) return { campo: "authNome", texto: "Informe seu nome." };
+  if (!temLetras("authSobrenome")) return { campo: "authSobrenome", texto: "Informe seu sobrenome." };
+  const idade = idadeEm($("authNascimento").value);
+  if (idade === null) return { campo: "authNascimento", texto: "Informe sua data de nascimento." };
+  if (idade < 18) return { campo: "authNascimento", texto: "O Movix é destinado a pessoas com 18 anos ou mais." };
+  return null;
+}
+
+/* ---------- 6. Declaração de idade ----------
+   Só a resposta "18 anos ou mais" é guardada. Quem ainda não respondeu vê o pedido no Início, sem bloqueio:
+   os dados continuam acessíveis e podem ser exportados. */
+
+let maioridadeNaMemoria = false;   // vale para esta abertura se não houver espaço para gravar
+
+function maioridadeDeclarada() {
+  try { return maioridadeNaMemoria || JSON.parse(localStorage.getItem(IDADE_CHAVE)).maior18 === true; } catch (erro) { return false; }
+}
+function declararMaioridade() {
+  if (!maioridadeDeclarada()) {
+    maioridadeNaMemoria = true;
+    try { localStorage.setItem(IDADE_CHAVE, JSON.stringify({ maior18: true, em: new Date().toISOString() })); } catch (erro) { /* pergunta de novo na próxima abertura */ }
+  }
+  renderizarIdade();
+}
+function renderizarIdade() { $("blocoIdade").hidden = maioridadeDeclarada(); }
+function aoDeclararMenor() {
+  $("textoIdade").textContent = "O Movix é destinado a pessoas com 18 anos ou mais. Seus dados continuam neste aparelho e você pode exportar uma cópia.";
+  $("linkIdadeBackup").hidden = false;
+}
+
+/* ---------- 7. Tela ---------- */
 
 function renderizarConta() {
   const cfg = lerConfiguracao(), aviso = $("contaAviso");
@@ -349,20 +558,27 @@ function renderizarConta() {
   if (typeof renderizarSync === "function") renderizarSync();
 }
 
-/* ---------- 7. Inicialização ---------- */
+/* ---------- 8. Inicialização ---------- */
 
 async function iniciarAuth() {
   carregarSessao();
   $("abasConta").addEventListener("click", (ev) => { const a = ev.target.closest(".aba"); if (a) definirModoAuth(a.dataset.modo); });
   $("formAuth").addEventListener("submit", aoEnviarAuth);
   $("btnEsqueci").addEventListener("click", aoEsqueciSenha);
+  $("btnReenviar").addEventListener("click", aoReenviar);
+  $("btnIdadeSim").addEventListener("click", declararMaioridade);
+  $("btnIdadeNao").addEventListener("click", aoDeclararMenor);
   $("btnSair").addEventListener("click", aoSair);
   $("formNovaSenha").addEventListener("submit", aoDefinirNovaSenha);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && sessao && sessao.expires_at - agoraSeg() < MARGEM_RENOVACAO) renovarSessao(); });
-  window.addEventListener("online", () => { if (sessao) renovarSessao(); });
+  document.addEventListener("visibilitychange", aoRetomar);
+  window.addEventListener("online", aoReconectar);
+  window.addEventListener("hashchange", apagarNascimento);
+  window.addEventListener("popstate", apagarNascimento);          // "Voltar" do cadastro para a tela inicial
+  window.addEventListener("pagehide", apagarNascimento);
 
   definirModoAuth("entrar");
   renderizarConta();
+  renderizarIdade();
   await processarLinkDoEmail();
   if (sessao) {
     if (sessao.expires_at - agoraSeg() < MARGEM_RENOVACAO) await renovarSessao();

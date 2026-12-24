@@ -58,9 +58,9 @@ def novo_contexto(p, sessao=False, sync=False, hook=None, sem_locks=False, sem_m
             reqs["todos"].append((route.request.method, u.split("supabase.co")[1][:80], agora_ms()))
             if "/auth/v1/token" in u:     # renovação de sessão (o auth.js a dispara em 'online'/'visibilitychange')
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"access_token": "tk2", "refresh_token": "rt2", "expires_in": 7200, "expires_at": int(time.time()) + 7200, "user": {"id": "u1", "email": "a@b.c"}}))
-            if "/rest/v1" in u:
+            if "/rest/v1" in u and "/rest/v1/rpc/" not in u:     # rpc/* = consultas de plano e conta (planos.js), não é sincronização
                 reqs["rest"].append((route.request.method, u.split("supabase.co")[1][:70], agora_ms()))
-                if route.request.method == "GET" and "/rest/v1/veiculos?select" in u: reqs["ciclos"].append(agora_ms())   # 1º GET de cada ciclo de recebimento
+                if route.request.method == "GET" and "/rest/v1/veiculos?select=*" in u: reqs["ciclos"].append(agora_ms())   # 1º GET de cada ciclo de recebimento
             return route.fulfill(status=200, content_type="application/json", body="[]", headers={"content-range": "0-0/0"})
         return route.abort()
     ctx.route("**/*", rota)
@@ -149,7 +149,7 @@ with sync_playwright() as p:
     ctx.browser.close()
 
     ctx, reqs = novo_contexto(p); a = pagina(ctx); b = pagina(ctx)
-    a.goto(BASE); pronto(a); b.goto(BASE); b.wait_for_selector("#movixOutraAba button")   # a 2ª aba só espera (uma aba por vez)
+    a.goto(BASE); pronto(a); b.goto(BASE); pronto(b)
     sid = a.evaluate("MovixBackup.listar().then(l=>l[0].id)")
     r = a.evaluate("MovixBackup.restaurar('%s', {})" % sid)
     check("C1 duas abas reais: restauração recusada (outra_aba)", (not r["ok"]) and r["motivo"] == "outra_aba", r)
@@ -173,8 +173,7 @@ with sync_playwright() as p:
     check("A-1c nenhuma gravação do app em motograna:*/movix:* enquanto aguarda", B.evaluate("window.__escritas.length") == 0, B.evaluate("window.__escritas"))
     A.wait_for_function("window.__r!==null", timeout=15000); rA = A.evaluate("window.__r"); t_fim_A = A.evaluate("MovixBackup.estado().marcos.exclusivoAteEm")
     check("A-1d a restauração na aba A concluiu", rA["ok"], rA)
-    with B.expect_navigation(timeout=15000): B.click("#movixOutraAba button")      # uma aba por vez: B só abre ao assumir
-    B.wait_for_function("typeof iniciar==='function' && window.MovixBackup && MovixBackup.estado().inicialConcluido", timeout=30000)
+    B.wait_for_function("typeof iniciar==='function' && MovixBackup.estado().inicialConcluido", timeout=30000)
     mB = estado(B)["marcos"]; writesB = B.evaluate("window.__escritas")
     check("A-1e B só obteve o lock DEPOIS de A liberar o exclusivo", mB["participacaoEm"] >= t_fim_A, (mB["participacaoEm"], t_fim_A))
     check("A-1f B iniciou o app depois do lock (appLiberado <= appCarregado) e inicializou normalmente", mB["participacaoEm"] <= mB["appLiberadoEm"] <= mB["appCarregadoEm"] and B.locator("#movixEspera").count() == 0, mB)
@@ -192,7 +191,7 @@ with sync_playwright() as p:
     t_solta = agora_ms(); H.evaluate("window.__soltar()")
     Y.wait_for_function("typeof iniciar==='function'", timeout=20000); pronto(Y)
     w = Y.evaluate("window.__escritas"); mY = estado(Y)["marcos"]
-    check("A-2d depois da liberação o app inicia e TODAS as gravações são posteriores à aquisição do lock", mY["participacaoEm"] >= t_solta - 50 and len(w) > 0 and min(x["t"] for x in w) >= mY["participacaoEm"], (mY["participacaoEm"], t_solta, w[:3]))
+    check("A-2d depois da liberação o app inicia e TODAS as gravações são posteriores à aquisição do lock", mY["appLiberadoEm"] >= t_solta - 50 and len(w) > 0 and min(x["t"] for x in w) >= max(mY["participacaoEm"], t_solta - 50), (mY, t_solta, w[:3]))   # "movix-dados" é hoje a barreira contra versões antigas
     ctx.browser.close()
 
     SEIS = "typeof iniciar==='undefined' && typeof iniciarAuth==='undefined' && typeof sincronizar==='undefined' && typeof iniciarLobby==='undefined' && typeof atualizarTela==='undefined' && !document.documentElement.classList.contains('nav-pronta')"

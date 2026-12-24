@@ -6,7 +6,7 @@
      2. Guarda uma cópia do último plano confirmado (movix:plano-cache), SEPARADA POR CONTA, só para
         exibir quando estiver sem internet. Essa cópia NUNCA libera nada: quem decide é o servidor.
         Premium em cache com data vencida aparece como Free. Ao sair da conta, a cópia é apagada.
-     3. Botões "Experimentar Premium por 7 dias" e "Tenho um código de fundador", que chamam as Edge
+     3. Botões "Experimentar PRO por 7 dias" e "Tenho um código de fundador", que chamam as Edge
         Functions. O código digitado não é guardado em lugar nenhum e o campo é limpo após o resgate.
         O código de fundador só aparece no site: no app Android (Google Play) o campo fica escondido.
      4. (Etapa 4) Consulta a situação dos veículos no Free (minha_situacao_veiculos) e informa ao script.js
@@ -47,8 +47,8 @@
   const ORIGENS = ["free", "vitalicio", "assinatura", "tolerancia", "teste"];
 
   const ESTADOS_VEIC = ["livre", "unico", "escolher", "definido", "sem_ativo"];
-  const MSG_LIMITE = "No plano Free só um veículo fica ativo. Para cadastrar outro, exclua o atual ou assine o Premium.";
-  const MSG_ESCOLHER = "No plano Free só um veículo fica ativo. Escolha abaixo qual continua ativo, ou assine o Premium.";
+  const MSG_LIMITE = "No plano Free só um veículo fica ativo. Para cadastrar outro, exclua o atual ou assine o PRO.";
+  const MSG_ESCOLHER = "No plano Free só um veículo fica ativo. Escolha abaixo qual continua ativo, ou assine o PRO.";
 
   let estado = { dados: FREE, fonte: "padrao", verificadoEm: null, erro: "" };
   let veiculos = null;         // situação dos veículos no Free, vinda do servidor (ou da cópia desta conta); null = sem limite conhecido
@@ -198,12 +198,15 @@
     sem_conexao: "Sem conexão com a internet. Tente de novo quando estiver online."
   };
 
+  // O app vende "PRO"; o servidor ainda escreve "Premium" nas mensagens. O identificador interno "premium" não muda
+  const doServidor = (m) => (typeof m === "string" ? m.replace(/\bpremium\b/gi, "PRO") : "");
+
   async function executarAcao(funcao, corpo) {
     if (ocupado) return { ok: false, mensagem: "Aguarde a operação anterior terminar." };
     ocupado = true; renderizar();
     try {
       const r = await chamar("/functions/v1/" + funcao, corpo);
-      const mensagem = (r.json && typeof r.json.mensagem === "string" && r.json.mensagem) || MENSAGEM_FALHA[r.erro] || "Não foi possível concluir agora. Tente novamente.";
+      const mensagem = (r.json && doServidor(r.json.mensagem)) || MENSAGEM_FALHA[r.erro] || "Não foi possível concluir agora. Tente novamente.";
       const ok = r.status === 200;
       if (ok) await consultar();                    // o plano exibido vem sempre de uma nova consulta ao servidor
       return { ok, mensagem, resultado: r.json && r.json.resultado };
@@ -261,9 +264,19 @@
     try { const x = new URL(u); return x.protocol === "https:" && (x.hostname === "asaas.com" || x.hostname.endsWith(".asaas.com")); } catch (e) { return false; }
   }
 
+  // Trava única das vendas (config.js). Desligada: nada de assinar, testar grátis ou usar código, mesmo com o servidor respondendo
+  const vendasLigadas = () => typeof MOVIX_CONFIG !== "undefined" && Boolean(MOVIX_CONFIG) && MOVIX_CONFIG.vendas === true;
+  // Google Play: dentro do app não pode haver botão, link nem convite para pagar fora dela; usar aqui o PRO contratado em outro lugar pode
+  const VENDA_NO_APP = "O PRO não é vendido neste aplicativo. Se a sua conta já é PRO, entre com ela: os recursos são liberados aqui também.";
+  const VENDAS_DESLIGADAS = { ok: false, mensagem: "A contratação do PRO estará disponível em breve." };
+
+  // renovação mensal vencida, dentro da tolerância: o servidor devolve a fatura que já existe
+  const emAtraso = () => estado.dados.origem === "tolerancia" && !estado.dados.cancelar_no_fim && estado.fonte === "servidor" && canal !== "google_play";
+
   async function assinar(ciclo, dados) {
+    if (!vendasLigadas() && !(ciclo !== "anual" && emAtraso())) return VENDAS_DESLIGADAS;   // pagar a renovação vencida não é contratar
     if (ocupado) return { ok: false, mensagem: "Aguarde a operação anterior terminar." };
-    if (appNativo()) return { ok: false, mensagem: "No app Android, a assinatura pela Google Play chega em breve." };
+    if (appNativo()) return { ok: false, mensagem: VENDA_NO_APP };
     ocupado = true; renderizar();
     try {
       const corpo = { ciclo: ciclo === "anual" ? "anual" : "mensal" };
@@ -272,9 +285,9 @@
       const j = r.json && typeof r.json === "object" ? r.json : {};
       if (r.status === 200 && j.resultado === "checkout" && urlAsaas(j.url)) {
         checkoutAberto = Date.now();
-        return { ok: true, url: j.url, mensagem: typeof j.mensagem === "string" ? j.mensagem : "Abrindo o pagamento." };
+        return { ok: true, url: j.url, mensagem: doServidor(j.mensagem) || "Abrindo o pagamento." };
       }
-      const mensagem = (r.status !== 200 && typeof j.mensagem === "string" && j.mensagem) || MENSAGEM_FALHA[r.erro]
+      const mensagem = (r.status !== 200 && doServidor(j.mensagem)) || MENSAGEM_FALHA[r.erro]
         || (r.status === 404 ? "A assinatura ainda não está disponível." : "Não foi possível abrir o pagamento agora. Tente novamente.");
       return { ok: false, resultado: j.resultado, mensagem };
     } finally { ocupado = false; renderizar(); }
@@ -297,7 +310,7 @@
     const r = await chamar("/functions/v1/verificar-compra-play", { purchaseToken: String(purchaseToken || "").slice(0, 4096) });
     const j = r.json && typeof r.json === "object" ? r.json : {};
     if (r.status === 200) await consultar();
-    return { ok: r.status === 200, mensagem: (typeof j.mensagem === "string" && j.mensagem) || MENSAGEM_FALHA[r.erro] || "Não foi possível confirmar a compra agora. Ela será conferida de novo ao abrir o app." };
+    return { ok: r.status === 200, mensagem: doServidor(j.mensagem) || MENSAGEM_FALHA[r.erro] || "Não foi possível confirmar a compra agora. Ela será conferida de novo ao abrir o app." };
   }
   const MENSAGEM_PLAY = {
     cancelado: "Compra cancelada.",
@@ -306,6 +319,7 @@
     indisponivel: "A Google Play não está disponível agora. Tente de novo."
   };
   async function comprarPlay(ciclo) {
+    if (!vendasLigadas()) return VENDAS_DESLIGADAS;
     const ponte = ponteBilling(), uid = uidAtual();
     if (!ponte || !uid) return { ok: false, mensagem: "A assinatura pela Google Play ainda não está disponível neste aparelho." };
     if (ocupado) return { ok: false, mensagem: "Aguarde a operação anterior terminar." };
@@ -345,10 +359,10 @@
     if (w) { try { w.opener = null; } catch (e) { /* ignora */ } } else location.assign(url);
   }
 
-  const iniciarTeste = () => executarAcao("iniciar-teste-premium");
+  const iniciarTeste = () => (!vendasLigadas() ? Promise.resolve(VENDAS_DESLIGADAS) : executarAcao("iniciar-teste-premium"));
   // Código de fundador: só no site (decisão de 04/12/2026, por causa da política de pagamentos da Google Play). No app
   // Android o campo não aparece e o resgate é recusado aqui; o Vitalício resgatado no site vale no Android pela conta.
-  const resgatarCodigo = (codigo) => appNativo()
+  const resgatarCodigo = (codigo) => !vendasLigadas() ? Promise.resolve(VENDAS_DESLIGADAS) : appNativo()
     ? Promise.resolve({ ok: false, mensagem: "O código de fundador não está disponível no app." })
     : executarAcao("resgatar-codigo-fundador", { codigo: String(codigo || "").slice(0, 64) });
 
@@ -358,13 +372,13 @@
 
   function descricaoPlano(d) {
     if (d.plano === "free") return "Free";
-    if (d.origem === "vitalicio") return "Premium Vitalício de fundador";
-    if (d.origem === "teste") return "Premium (teste grátis até " + dataBR(d.valido_ate) + ")";
-    if (d.origem === "tolerancia") return "Premium (pagamento pendente: regularize até " + dataBR(d.valido_ate) + ")";
+    if (d.origem === "vitalicio") return "PRO Vitalício de fundador";
+    if (d.origem === "teste") return "PRO (teste grátis até " + dataBR(d.valido_ate) + ")";
+    if (d.origem === "tolerancia") return "PRO (pagamento pendente: regularize até " + dataBR(d.valido_ate) + ")";
     const ciclo = d.ciclo === "anual" ? "anual" : "mensal";
     return d.cancelar_no_fim
-      ? "Premium " + ciclo + " (cancelado: continua até " + dataBR(d.valido_ate) + ")"
-      : "Premium " + ciclo + " (renova em " + dataBR(d.valido_ate) + ")";
+      ? "PRO " + ciclo + " (cancelado: continua até " + dataBR(d.valido_ate) + ")"
+      : "PRO " + ciclo + " (renova em " + dataBR(d.valido_ate) + ")";
   }
 
   function textoVerificacao() {
@@ -397,6 +411,10 @@
     const box = $("planoAtual");
     if (!box) return;
     $("planoVisitante").hidden = logado || !cfgOk;
+    // convites para testar ou resgatar só com as vendas ligadas (no app Android não há código de fundador)
+    $("textoPlanoVisitante").textContent = !vendasLigadas() ? "Entre na sua conta para ver seu plano."
+      : "Entre na sua conta para ver seu plano" + (appNativo() ? " ou experimentar o PRO." : ", experimentar o PRO ou usar um código de fundador.");
+    if ($("ajudaTeste")) $("ajudaTeste").hidden = !vendasLigadas();
     $("planoSemConfig").hidden = cfgOk;
     box.hidden = !logado;
     box.innerHTML = "";
@@ -407,9 +425,9 @@
     }
     const podeAgir = logado && cfgOk && estado.erro !== "indisponivel" && !ocupado;
     const blocoTeste = $("blocoTestePremium");
-    blocoTeste.hidden = !(logado && d.plano === "free" && d.teste_disponivel && estado.fonte === "servidor");
+    blocoTeste.hidden = !(vendasLigadas() && logado && d.plano === "free" && d.teste_disponivel && estado.fonte === "servidor");
     $("btnTestePremium").disabled = !podeAgir;
-    $("blocoFundador").hidden = !logado || d.origem === "vitalicio" || appNativo();   // no app Android: só no site
+    $("blocoFundador").hidden = !vendasLigadas() || !logado || d.origem === "vitalicio" || appNativo();   // no app Android: só no site
     $("btnResgatarCodigo").disabled = !podeAgir;
     $("btnTenhoCodigo").disabled = !logado;
     renderizarAssinatura(logado, cfgOk, d);
@@ -467,7 +485,7 @@
       const r = await chamar("/functions/v1/excluir-conta", { senha: String(senha || "").slice(0, 200), origem: "app" });
       // 404 = a função não está publicada: nada foi pedido. Passa a mostrar o pedido por e-mail.
       if (r.status === 404) servicoExclusao = false;
-      const mensagem = (r.json && typeof r.json.mensagem === "string" && r.json.mensagem) || MENSAGEM_FALHA[r.erro] ||
+      const mensagem = (r.json && doServidor(r.json.mensagem)) || MENSAGEM_FALHA[r.erro] ||
         (r.status === 404 ? "A exclusão automática ainda não está disponível no servidor. Nada foi alterado: peça a exclusão por e-mail." : "Não foi possível concluir agora. Tente novamente.");
       return { ok: r.status === 200, mensagem, resultado: r.json && r.json.resultado };
     } finally { ocupado = false; renderizar(); }
@@ -696,22 +714,24 @@
     const bloco = $("blocoAssinar");
     if (!bloco) return;
     const nativo = appNativo(), pago = d.plano === "premium" && (d.origem === "assinatura" || d.origem === "tolerancia");
-    const renova = pago && !d.cancelar_no_fim;
-    const mostrar = logado && cfgOk && !nativo && estado.fonte === "servidor" && d.origem !== "vitalicio" && !(renova && d.ciclo === "anual");
+    const renova = pago && !d.cancelar_no_fim, atraso = emAtraso();
+    const mostrar = (vendasLigadas() || atraso) && logado && cfgOk && !nativo && estado.fonte === "servidor" && d.origem !== "vitalicio" && !(renova && d.ciclo === "anual");
     bloco.hidden = !mostrar;
-    $("btnAssinarMensal").hidden = renova;                           // assinante mensal só pode ir para o anual
+    $("btnAssinarMensal").hidden = renova && !atraso;                // assinante mensal em dia só pode ir para o anual
+    $("btnAssinarMensal").textContent = atraso ? "Pagar agora" : "Assinar mensal: R$ 12,90";
+    $("btnAssinarAnual").hidden = !vendasLigadas();
     $("btnAssinarAnual").textContent = renova && d.ciclo === "mensal" ? "Mudar para o anual: R$ 119,90" : "Assinar anual: R$ 119,90";
     $("btnAssinarMensal").disabled = $("btnAssinarAnual").disabled = $("btnContinuarPagamento").disabled = ocupado;
     const indisp = $("assinarIndisponivel");
     indisp.hidden = mostrar || d.origem === "vitalicio" || (renova && d.ciclo === "anual");
-    indisp.textContent = nativo ? "No app Android, a assinatura pela Google Play chega em breve."
-      : !logado ? "Entre na sua conta para assinar o Premium." : "A contratação do Premium estará disponível em breve.";
+    indisp.textContent = nativo ? VENDA_NO_APP : !vendasLigadas() ? VENDAS_DESLIGADAS.mensagem
+      : !logado ? "Entre na sua conta para assinar o PRO." : "A contratação do PRO estará disponível em breve.";
     const cancelar = $("btnCancelarAssinatura");
     cancelar.hidden = !(logado && renova && estado.fonte === "servidor" && canal !== "google_play");
     cancelar.disabled = ocupado;
     // Google Play (app Android com a ponte instalada)
     const ponte = ponteBilling(), blocoPlay = $("blocoAssinarPlay");
-    const mostrarPlay = Boolean(ponte) && logado && cfgOk && estado.fonte === "servidor" && d.origem !== "vitalicio" && !(renova && d.ciclo === "anual");
+    const mostrarPlay = vendasLigadas() && Boolean(ponte) && logado && cfgOk && estado.fonte === "servidor" && d.origem !== "vitalicio" && !(renova && d.ciclo === "anual");
     blocoPlay.hidden = !mostrarPlay;
     $("btnPlayMensal").hidden = renova;
     $("btnPlayAnual").textContent = renova && d.ciclo === "mensal" ? "Mudar para o anual pela Google Play" : "Assinar anual pela Google Play";
@@ -744,7 +764,7 @@
     const r = await assinar(ciclo, dados);
     if (r.ok) {
       cicloEscolhido = null; $("formDadosPagador").hidden = true;
-      aviso("mensagemAssinatura", "Pagamento aberto no Asaas. Assim que ele for confirmado, o Premium aparece aqui.", false);
+      aviso("mensagemAssinatura", "Pagamento aberto no Asaas. Assim que ele for confirmado, o PRO aparece aqui.", false);
       abrirPagamento(r.url);
     } else if (r.resultado === "dados_necessarios") {
       cicloEscolhido = ciclo; $("formDadosPagador").hidden = false;
@@ -769,8 +789,8 @@
 
   async function aoCancelarAssinatura() {
     const d = estado.dados;
-    const ate = d.valido_ate ? " O Premium continua até " + dataBR(d.valido_ate) + "." : "";
-    if (!window.confirm("Cancelar a renovação do Premium?" + ate + " Não há reembolso automático.")) return;
+    const ate = d.valido_ate ? " O PRO continua até " + dataBR(d.valido_ate) + "." : "";
+    if (!window.confirm("Cancelar a renovação do PRO?" + ate + " Não há reembolso automático.")) return;
     const r = await cancelarAssinatura();
     toast(r.mensagem, !r.ok);
   }
@@ -850,6 +870,10 @@
      O limite só barra CRIAR. Nada é apagado: o que já existe (inclusive acima do limite, depois de um downgrade, de um backup
      ou da sincronização) continua para consultar, editar, exportar e excluir. Para o que vai ao servidor, quem garante é o
      banco (migration 014); aqui é a mesma regra, para avisar antes. */
+  // Tabela única de função por plano: "premium" = só com PRO vigente. O que não está aqui nem em LIMITES_FREE é do Free, sem limite.
+  // São cálculos feitos com dados do próprio aparelho: a trava é de tela. O que passa pelo servidor é barrado lá (migrações 005, 014 e 018).
+  const RECURSOS = Object.freeze({ indicadores: "premium" });
+  const liberado = (nome) => Object.prototype.hasOwnProperty.call(RECURSOS, nome) && (RECURSOS[nome] === "free" || premiumVigente());
   const LIMITES_FREE = Object.freeze({ veiculos: 1, servicos: 5, clientes: 10, fidelidade: 1 });
   const NOMES_LIMITE = Object.freeze({
     veiculos: ["veículo", "veículos"], servicos: ["serviço", "serviços"], clientes: ["cliente", "clientes"], fidelidade: ["programa de fidelidade", "programas de fidelidade"] });
@@ -870,15 +894,15 @@
     if (max === 0) return Object.freeze({ ok: false, limite: 0, total: n, mensagem: "Recurso desconhecido." });
     if (n < max) return Object.freeze({ ok: true, limite: max, total: n, mensagem: "" });
     const [um, varios] = NOMES_LIMITE[recurso];
-    const semConfirmar = uidAtual() && estado.fonte === "padrao" ? " Se você já é Premium, conecte-se à internet para confirmar o plano." : "";
+    const semConfirmar = uidAtual() && estado.fonte === "padrao" ? " Se você já é PRO, conecte-se à internet para confirmar o plano." : "";
     return Object.freeze({ ok: false, limite: max, total: n,
-      mensagem: "O plano Free permite até " + max + " " + (max === 1 ? um : varios) + ". Os que você já tem continuam disponíveis para consultar, editar e excluir. Para cadastrar mais, conheça o Premium." + semConfirmar });
+      mensagem: "O plano Free permite até " + max + " " + (max === 1 ? um : varios) + ". Os que você já tem continuam disponíveis para consultar, editar e excluir. Para cadastrar mais, conheça o PRO." + semConfirmar });
   }
 
   // API para os próximos passos (anúncios, limite de veículos). SÓ para exibir: nunca é autorização.
   // regraVeiculos: só orienta a tela (o banco é quem barra). escolherVeiculo: grava a escolha pelo servidor.
   // assinar/cancelarAssinatura: só pedem ao servidor; o plano exibido vem sempre de nova consulta (meu_plano).
-  window.MovixPlanos = Object.freeze({ atual, limite, podeCriar, limitesFree: () => ({ ...LIMITES_FREE }), premium: premiumVigente, atualizar: consultar, iniciarTeste, resgatarCodigo, regraVeiculos, escolherVeiculo, assinar, cancelarAssinatura, comprarPlay, canal: () => canal,
+  window.MovixPlanos = Object.freeze({ atual, liberado, limite, podeCriar, limitesFree: () => ({ ...LIMITES_FREE }), premium: premiumVigente, atualizar: consultar, iniciarTeste, resgatarCodigo, regraVeiculos, escolherVeiculo, assinar, cancelarAssinatura, comprarPlay, canal: () => canal,
     excluirConta, cancelarExclusao, exclusao: () => exclusao, servicoExclusao: () => servicoExclusao,
     anuncios: () => ({ mostrar: !semAnuncios(), adsense: Boolean(document.querySelector("[data-anuncio] ins.adsbygoogle")), admob: admob.visivel }) });
 

@@ -26,6 +26,10 @@
                                 no app. Precisa do plugin do AdMob instalado no projeto Android.
      anuncios.admobTeste     -> true enquanto o app estiver em teste (anúncios de teste do Google).
 
+   Vendas do PRO:
+     vendas -> false = nenhum botão de assinar, teste grátis ou código de fundador aparece ou funciona, no site e no Android,
+               mesmo que o servidor responda. Quem já é assinante continua podendo cancelar.
+
    Contato e documentos (telas Ajuda e suporte, Sobre o Movix e cadastro):
      links.suporteEmail -> e-mail oficial do responsável pelo Movix.
      links.privacidade  -> endereço https PÚBLICO da Política de Privacidade, quando estiver publicada
@@ -49,6 +53,7 @@ const MOVIX_CONFIG = {
     admobBanner: "",
     admobTeste: true
   },
+  vendas: false,   // trava única das vendas do PRO: só mude para true com a venda autorizada e o servidor pronto
   links: {
     suporteEmail: "movix.privacidade@gmail.com",
     privacidade: "",
