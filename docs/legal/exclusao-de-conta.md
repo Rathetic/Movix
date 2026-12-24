@@ -3,7 +3,7 @@
 
 # Exclusão de conta do MOVIX
 
-**Última atualização:** 22 de dezembro de 2026 (versão 2.1)
+**Última atualização:** 24 de dezembro de 2026 (versão 2.2)
 
 Esta página explica como pedir a exclusão da sua conta do MOVIX e dos dados dela guardados no servidor, como a sua identidade é confirmada e o que acontece com cada tipo de dado. Quem é o responsável pelo MOVIX e como os dados são tratados está na [Política de Privacidade](privacidade.html).
 
@@ -28,7 +28,7 @@ Esta página explica como pedir a exclusão da sua conta do MOVIX e dos dados de
 
 - **Registros de assinatura e pagamento** e o histórico de alterações de assinatura: ficam guardados **sem vínculo com a conta** (o identificador da conta é apagado deles), pelo tempo necessário para cumprir obrigações legais e fiscais e tratar contestações.
 - **O pedido de exclusão:** só as datas do pedido e da conclusão, sem nenhum dado pessoal.
-- **Dados no seu aparelho:** a exclusão da conta não apaga o que está guardado no celular ou no navegador, nem as cópias de segurança automáticas do aparelho. Isso inclui, nesta versão, o catálogo de serviços, os atendimentos, os clientes e o programa de fidelidade, que ficam só no aparelho, assim como as fontes de recebimento e os pagamentos recebidos. Para apagar, limpe os dados do aplicativo nas configurações do Android ou desinstale o app. No navegador, apague os dados do site.
+- **Dados no seu aparelho:** a exclusão da conta não apaga o que está guardado no celular ou no navegador, nem as cópias de segurança automáticas do aparelho. Isso inclui, nesta versão, o catálogo de serviços, os atendimentos, os clientes, os programas de fidelidade, os produtos e materiais, os profissionais e as comissões, que ficam só no aparelho, assim como as fontes de recebimento e os pagamentos recebidos. Para apagar, limpe os dados do aplicativo nas configurações do Android ou desinstale o app. No navegador, apague os dados do site.
 - **Arquivos de backup que você exportou:** ficam onde você os salvou.
 - **Serviços de terceiros:** a Google Play e o Asaas guardam os dados das compras e cobranças feitas com eles, conforme as políticas de cada um.
 
