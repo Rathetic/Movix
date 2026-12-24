@@ -56,9 +56,9 @@ const MOVIX_CONFIG = {
   vendas: false,   // trava única das vendas do PRO: só mude para true com a venda autorizada e o servidor pronto
   links: {
     suporteEmail: "movix.privacidade@gmail.com",
-    privacidade: "",
-    termos: "",
-    exclusaoConta: ""
+    privacidade: "https://movixfinance.com.br/privacidade.html",
+    termos: "https://movixfinance.com.br/termos.html",
+    exclusaoConta: "https://movixfinance.com.br/excluir-conta.html"
   },
   responsavel: {
     nome: "",
