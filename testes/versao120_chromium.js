@@ -57,6 +57,21 @@ const casos = {
     const p = await abrir(360), g = fs.readFileSync(path.join(RAIZ, "android/app/build.gradle"), "utf8"), v = await p.evaluate(() => document.getElementById("versaoApp").textContent); igual("4 versionName igual à versão mostrada no app", (g.match(/versionName "([^"]+)"/) || [])[1], v); ver("4 versionCode maior que o maior já documentado (2)", Number((g.match(/versionCode (\d+)/) || [])[1]) > 2);
     await p.ir("ajuda"); await p.evaluate(() => document.querySelectorAll("#sec-ajuda details").forEach((d) => { d.open = true; })); igual("5 Ajuda sem estouro nem palavra partida", [await p.evaluate(T.estouro), await p.evaluate(T.partidas, "#ajudaConta")], [0, []]); await p.foto("5-ajuda"); await p.fim();
   },
+  async "8 botões das listas não se sobrepõem"() {
+    const v = { veiculoId: "v1", data: D }, extra = { "motograna:manutencoes": [{ ...v, id: "m1", tipo: "Outra", descricao: "mec", valor: 20, km: 554 }, { ...v, id: "m2", tipo: "Troca de óleo", descricao: LONGO.slice(0, 60), valor: 12345.67, km: 265.5 }],
+      "motograna:combustivel": [{ ...v, id: "c1", kmInicial: 10, kmFinal: 110, distancia: 100, litros: 4, consumo: 25, preco: 6, custo: 24 }] };
+    for (const largura of [360, 700, 701, 1024, 1895]) {
+      const p = await abrir(largura, { extra });
+      for (const [rota, lista] of [["garagem/manutencao", "listaManutencao"], ["garagem/combustivel", "listaCombustivel"], ["financeiro/historico", "listaHistorico"]]) {
+        await p.ir(rota);
+        const r = await p.evaluate((id) => { const itens = [...document.querySelectorAll("#" + id + " > .item")].filter((i) => i.offsetWidth), ruins = [];
+          itens.forEach((i) => { const c = [...i.children].map((x) => [x.className, x.getBoundingClientRect()]).filter(([, b]) => b.width); c.forEach(([n, a], k) => c.slice(k + 1).forEach(([m, b]) => { if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5) ruins.push(n + " x " + m); })); });
+          return [itens.length > 0, itens.every((i) => i.querySelector(".btn-editar") && i.querySelector(".btn-excluir")), ruins]; }, lista);
+        igual("8 " + lista + " em " + largura + " px: Editar e Excluir separados", r, [true, true, []]); if (lista === "listaManutencao") await p.foto("8-manutencao-" + largura);
+      }
+      await p.fim();
+    }
+  },
   async "6 nomes e 7 resumos"() {
     for (const L of [320, 360, 412]) {
       const p = await abrir(L); for (const [rota, listas, resumos] of [["recebimentos", ["#listaAtendAReceber"], ["#sec-recebimentos"]], ["clientes", ["#listaClientes"], ["#sec-clientes"]], ["servicos", ["#listaAtendimentos", "#listaServicos"], ["#sec-servicos"]]]) {

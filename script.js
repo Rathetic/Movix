@@ -1469,12 +1469,12 @@ async function aoSalvarManutencao(ev) {
   const valor = num("valorManut"), km = num("kmManut"), data = $("dataManut").value;
   const intervaloKm = num("lembreteKm"), proxData = $("lembreteData").value;
 
-  if (tipo === "Outra" && desc === "") return aviso("mensagemManut", "Descreva a manutenção.", true);
+  if (desc === "") return aviso("mensagemManut", "Descreva a manutenção.", true);
   if (!isFinite(valor) || valor < 0) return aviso("mensagemManut", "Informe o valor (pode ser 0).", true);
   if (!isFinite(km) || km < 0) return aviso("mensagemManut", "Informe a quilometragem do veículo.", true);
   if (!data) return aviso("mensagemManut", "Informe a data.", true);
 
-  const item = { id: gerarId(), tipo, descricao: desc || tipo, valor: arred(valor), km, data, veiculoId: veiculoAtivo };
+  const item = { id: gerarId(), tipo, descricao: desc, valor: arred(valor), km, data, veiculoId: veiculoAtivo };
   if (isFinite(intervaloKm) && intervaloKm > 0) item.proxKm = km + intervaloKm;
   if (proxData) item.proxData = proxData;
 
@@ -1489,6 +1489,9 @@ async function aoSalvarManutencao(ev) {
   aviso("mensagemManut", "Manutenção registrada!", false);
   atualizarTela();
 }
+
+// Nome nas listas: o tipo escolhido e a descrição ("Pneus: traseiro"). Registros antigos sem descrição têm só o tipo
+const nomeManutencao = (m) => (!m.tipo || m.tipo === "Outra" || m.tipo === m.descricao ? m.descricao : m.tipo + ": " + m.descricao);
 
 // Considera só a manutenção mais recente de cada tipo e verifica se o lembrete venceu
 function calcularLembretes() {
@@ -1542,7 +1545,7 @@ function renderizarManutencao() {
   ul.innerHTML = "";
   if (!lembretes.length) listaVazia(ul, "Nenhum lembrete programado.");
   const rotulos = { vencido: "Vencido", breve: "Em breve", ok: "Em dia" };
-  lembretes.forEach((l) => ul.append(criarItem(l.estado, l.m.descricao, l.texto, rotulos[l.estado])));
+  lembretes.forEach((l) => ul.append(criarItem(l.estado, nomeManutencao(l.m), l.texto, rotulos[l.estado])));
 
   const urgentes = todos.filter((l) => l.estado !== "ok").length;
   const alerta = $("alertaManutencao");
@@ -1554,7 +1557,7 @@ function renderizarManutencao() {
   const doVeiculo = extras.manutencoes.filter((m) => m.veiculoId === veiculoAtivo);
   if (!doVeiculo.length) return listaVazia(hist, "Nenhuma manutenção deste veículo ainda.");
   maisRecentes(doVeiculo).forEach((m) => hist.append(criarItem(
-    "neutro", m.descricao, formatarData(m.data) + " • " + formatarNumero(m.km) + " km", formatarMoeda(m.valor),
+    "neutro", nomeManutencao(m), formatarData(m.data) + " • " + formatarNumero(m.km) + " km", formatarMoeda(m.valor),
     () => removerExtra("manutencoes", m.id), perguntaExcluirComDespesa("esta manutenção", "manutencao", m.id), () => editarRegistro("manutencoes", m.id)
   )));
 }
@@ -2345,7 +2348,7 @@ function renderizarHistoricoVeiculo() {
         formatarMoeda(c.custo)));
     } else {
       const m = i.r;
-      ul.append(criarItem("neutro hist-manut", m.descricao + " • " + formatarData(m.data),
+      ul.append(criarItem("neutro hist-manut", nomeManutencao(m) + " • " + formatarData(m.data),
         "Manutenção • " + formatarNumero(m.km) + " km" + (lancadosManut.has(m.id) ? " • nas despesas" : ""), formatarMoeda(m.valor)));
     }
   });

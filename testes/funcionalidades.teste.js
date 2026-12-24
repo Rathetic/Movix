@@ -41,7 +41,7 @@ test("dashboard: combustível e manutenção entram UMA vez (via movimentação 
     // 22/12/2026: abastecimento é só o registrado como pago; o cálculo de trajeto tem testes próprios (correcoes-funcionais)
     preencher(app, { kmCombDespesa: 1100, litrosCombDespesa: 10, valorAbastecimento: 60, dataAbastecimento: hoje0() });
     await submit(app, "aoRegistrarAbastecimento"); await app.quieto();
-    preencher(app, { tipoManut: "Pneus", valorManut: 80, kmManut: 1100, dataManut: hoje0() });
+    preencher(app, { tipoManut: "Pneus", descManut: "Traseiro", valorManut: 80, kmManut: 1100, dataManut: hoje0() });
     await submit(app, "aoSalvarManutencao"); await app.quieto();
     assert.equal(app.json("calcularTotais().despesas"), 60 + 80);
     assert.equal(app.json("movimentacoes.filter(m => m.origem).length"), 2);
@@ -122,8 +122,22 @@ test("garagem: cadastrar, trocar e excluir veículo (bloqueia se há abastecimen
 test("manutenção: lembrete por km e valor 0 não gera despesa", async () => {
   const app = await novo();
   try {
-    preencher(app, { tipoManut: "Troca de óleo", valorManut: 0, kmManut: 1000, dataManut: "2026-11-01", lembreteKm: 3000 }); await submit(app, "aoSalvarManutencao"); await app.quieto();
+    preencher(app, { tipoManut: "Troca de óleo", descManut: "Óleo 10W30", valorManut: 0, kmManut: 1000, dataManut: "2026-11-01", lembreteKm: 3000 }); await submit(app, "aoSalvarManutencao"); await app.quieto();
     assert.equal(app.json("movimentacoes.length"), 0); assert.equal(app.json("extras.manutencoes[0].proxKm"), 4000);
+  } finally { app.fechar(); }
+});
+test("manutenção: a descrição é pedida em todos os tipos e o tipo aparece nas listas", async () => {
+  const antiga = { id: "m0", tipo: "Freios", descricao: "Freios", valor: 0, km: 900, data: "2026-10-01", veiculoId: "v1" };
+  const app = await novo({ "motograna:manutencoes": [antiga] });
+  try {
+    for (const tipo of ["Troca de óleo", "Pneus", "Kit relação", "Freios", "Corrente", "Outra"]) {
+      preencher(app, { tipoManut: tipo, descManut: "  ", valorManut: 10, kmManut: 1000, dataManut: "2026-11-01" }); await submit(app, "aoSalvarManutencao"); await app.quieto();
+      assert.equal(app.json("extras.manutencoes.length"), 1, tipo); assert.match(texto(app, "mensagemManut"), /Descreva a manutenção/);
+    }
+    assert.equal(app.json("movimentacoes.length"), 0);
+    preencher(app, { tipoManut: "Pneus", descManut: "Traseiro", valorManut: 10, kmManut: 1000, dataManut: "2026-11-01" }); await submit(app, "aoSalvarManutencao"); await app.quieto();
+    assert.equal(app.json("extras.manutencoes[1].descricao"), "Traseiro");
+    assert.equal(app.json("extras.manutencoes.map(nomeManutencao).join('|')"), "Freios|Pneus: Traseiro");
   } finally { app.fechar(); }
 });
 test("objetivos: criar, guardar, retirar (limite) e excluir", async () => {
