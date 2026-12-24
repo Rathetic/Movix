@@ -21,7 +21,7 @@ test("código: limites do Free aplicados nos quatro cadastros", () => {
   assert.deepEqual(m.slice(1).map(Number), [1, 5, 10, 1]);
   assert.match(ler("script.js"), /limiteDoPlano\("servicos"/); assert.match(ler("script.js"), /limiteDoPlano\("clientes"/);
   assert.match(ler("script.js"), /limiteDoPlano\("fidelidade"/); assert.match(ler("script.js"), /limiteDoPlano\("veiculos"/);
-  assert.match(ler("config.js"), /vendas: false/, "ao ligar as vendas, revise antes os textos de fidelidade (Planos, Ajuda e Termos)");
+  assert.match(ler("config.js"), /vendas: true/, "vendas abertas em 24/12/2026; ao fechar, revise o aviso da tela Planos");
 });
 
 for (const pasta of ["", "www/"]) {
@@ -68,9 +68,9 @@ for (const pasta of ["", "www/"]) {
     assert.match(item(termos, "8."), /desistir em até 7 dias.*devolvido por inteiro/); assert.match(ajuda("Posso desistir"), /até 7 dias.*devolvido por inteiro/);
     assert.match(limpo(app.getElementById("blocoAssinar").textContent), /desistir em até 7 dias/);
   });
-  test(onde + ": enquanto o app disser que a assinatura chega em breve, os Termos não a dão como disponível", () => {
-    const emBreve = /vendas: false/.test(ler(pasta + "config.js")) && /estará disponível em breve/.test(app.getElementById("assinarIndisponivel").textContent);
-    assert.equal(/só é possível quando o aplicativo mostrar o botão de assinatura/.test(item(termos, "8.")), emBreve);
+  test(onde + ": com a venda aberta, a tela Planos não diz que ela chega em breve", () => {
+    const aberta = /vendas: true/.test(ler(pasta + "config.js"));
+    assert.equal(/em breve/.test(app.getElementById("assinarIndisponivel").textContent), !aberta);
   });
   test(onde + ": Premium é ligado a PRO na primeira vez que aparece e no título do item 7.2", () => {
     termos.querySelectorAll("nav").forEach((x) => x.remove());
