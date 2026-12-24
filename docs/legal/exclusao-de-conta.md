@@ -3,7 +3,7 @@
 
 # Exclusão de conta do MOVIX
 
-**Última atualização:** 24 de dezembro de 2026 (versão 2.2)
+**Última atualização:** 24 de dezembro de 2026 (versão 2.3)
 
 Esta página explica como pedir a exclusão da sua conta do MOVIX e dos dados dela guardados no servidor, como a sua identidade é confirmada e o que acontece com cada tipo de dado. Quem é o responsável pelo MOVIX e como os dados são tratados está na [Política de Privacidade](privacidade.html).
 
@@ -28,6 +28,7 @@ Esta página explica como pedir a exclusão da sua conta do MOVIX e dos dados de
 
 - **Registros de assinatura e pagamento** e o histórico de alterações de assinatura: ficam guardados **sem vínculo com a conta** (o identificador da conta é apagado deles), pelo tempo necessário para cumprir obrigações legais e fiscais e tratar contestações.
 - **O pedido de exclusão:** só as datas do pedido e da conclusão, sem nenhum dado pessoal.
+- **Cópias de segurança do servidor:** os dados da conta ainda podem existir nelas por até **30 dias** depois de apagados do servidor. Cada cópia é apagada ao fim desse prazo. Se uma cópia precisar ser restaurada, as contas já excluídas são apagadas de novo.
 - **Dados no seu aparelho:** a exclusão da conta não apaga o que está guardado no celular ou no navegador, nem as cópias de segurança automáticas do aparelho. Isso inclui, nesta versão, o catálogo de serviços, os atendimentos, os clientes, os programas de fidelidade, os produtos e materiais, os profissionais e as comissões, que ficam só no aparelho, assim como as fontes de recebimento e os pagamentos recebidos. Para apagar, limpe os dados do aplicativo nas configurações do Android ou desinstale o app. No navegador, apague os dados do site.
 - **Arquivos de backup que você exportou:** ficam onde você os salvou.
 - **Serviços de terceiros:** a Google Play e o Asaas guardam os dados das compras e cobranças feitas com eles, conforme as políticas de cada um.
@@ -36,7 +37,7 @@ Esta página explica como pedir a exclusão da sua conta do MOVIX e dos dados de
 
 - **Pedido pela página ou pelo aplicativo:** a conta é bloqueada na hora e você sai de todos os aparelhos. Os dados são apagados do servidor **30 dias** depois do pedido, na data mostrada na tela. Até lá, para desistir, basta entrar de novo na conta e tocar em "Cancelar a exclusão" (nesta página, "Desistir da exclusão"). Só entrar de novo não cancela o pedido.
 - **Pedido por e-mail:** a conta e os dados do servidor são apagados **em até 30 dias** depois da confirmação do pedido, e você recebe a confirmação da conclusão por e-mail. Para desistir, responda ao e-mail antes da conclusão.
-- Depois de apagados, os dados **não podem ser recuperados**.
+- Depois de apagados do servidor, os dados **não são recuperados a pedido**, mesmo que ainda existam em uma cópia de segurança (item 4).
 
 ## 6. Assinaturas
 
