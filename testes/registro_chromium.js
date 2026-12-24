@@ -1,14 +1,14 @@
 /* Registro de operações (registro.js) no Chromium REAL: IndexedDB, localStorage, Web Locks e BroadcastChannel do navegador, app completo, e morte
    do processo do navegador (SIGKILL). Só a nuvem é simulada (_supabase_fake.js): não comprova o servidor de produção nem o Android.
    Uso:  NODE_PATH=$(npm root -g) node testes/registro_chromium.js [pasta do app] [filtro]
-   A versão antiga vem do git (commit dc09b31, o que está publicado) ou da pasta em MOVIX_VERSAO_ANTIGA. */
+   A versão antiga vem do git (commit 3c55b2d, o que está publicado: PR 8, uma aba por vez) ou da pasta em MOVIX_VERSAO_ANTIGA. */
 "use strict";
 const http = require("node:http"), fs = require("node:fs"), os = require("node:os"), path = require("node:path"), { execSync } = require("node:child_process");
 const { chromium } = require("playwright");
 const { SupabaseFake } = require("./_supabase_fake");
 const RAIZ = path.resolve(process.argv[2] || path.join(__dirname, "..")), FILTRO = process.argv[3] || "";
 const TMP = fs.mkdtempSync(path.join(process.env.MOVIX_TMP || os.tmpdir(), "movix-reg-"));
-const VELHO = process.env.MOVIX_VERSAO_ANTIGA || (() => { const d = path.join(TMP, "velho"); fs.mkdirSync(d); execSync(`git archive dc09b31 | tar -x -C "${d}"`, { cwd: path.join(__dirname, "..") }); return d; })();
+const VELHO = process.env.MOVIX_VERSAO_ANTIGA || (() => { const d = path.join(TMP, "velho"); fs.mkdirSync(d); execSync(`git archive 3c55b2d | tar -x -C "${d}"`, { cwd: path.join(__dirname, "..") }); return d; })();
 const PASTAS = { novo: RAIZ, velho: VELHO };
 const TIPOS = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png" };
 const ARGS = ["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost"];     // nenhum endereço externo é alcançável
@@ -241,6 +241,17 @@ const CASOS = [
     const b = await ap.abrir("novo", sem); await a.close(); await b.waitForFunction(async () => (await navigator.locks.query()).held.some((l) => l.name === "movix-dados" && l.mode === "exclusive"), null, { timeout: 8000 }); igual(N + ": a guardiã fecha e a outra assume e grava", (await usuario(b, editar("m1", 4))).r, "");
     await pausa(1500); const abriu = await v.evaluate(() => typeof movimentacoes !== "undefined"); console.log("      sem SharedWorker, a antiga que já estava na fila " + (abriu ? "ABRIU na troca (limitação documentada)" : "não abriu"));
     if (abriu) { await v.evaluate(() => { movimentacoes = []; salvarDados(); }); igual(N + ": mesmo se a antiga abrir na troca: não sincroniza e não apaga nada", [await v.evaluate(() => Boolean(MovixBackup.syncAutorizada().ok ?? MovixBackup.syncAutorizada())), (await quieta(b), await tela(b, "m1")), noBanco(await banco(b), "m2")], [false, 4, 1]); } await v.close(); await b.close(); const c = await ap.abrir(); igual(N + ": ao reabrir, tudo lá", [await tela(c, "m1"), await tela(c, "m2"), await tela(c, "m3")], [4, 1, 1]); await ap.fim();
+  }],
+  ["10h site com uma aba por vez (PR 8): duas abas dele e a nova ao lado", async (N) => {
+    const ap = await aparelho({ nuvem: true }), app = (p) => p.evaluate(() => typeof movimentacoes !== "undefined"), v1 = await ap.abrir("velho"), v2 = await ap.ir("velho"); await v2.waitForSelector("#movixOutraAba button", { timeout: 8000 });
+    const n = await ap.ir(); await n.waitForSelector("#movixEspera", { timeout: 8000 }); await v1.evaluate(() => { movimentacoes.push({ id: "p8", descricao: "x", tipo: "ganho", categoria: "Outros", valor: 8, data: "2026-11-02" }); salvarDados(); }); await pausa(1200);
+    igual(N + ": a nova espera; só a dona do PR 8 executa", [await app(v1), await app(v2), await app(n)], [true, false, false]);
+    // a troca de vez recarrega as duas antigas: nesse intervalo a nova pode entrar, mas nunca junto com uma antiga
+    let lado = 0; const vigia = (async () => { for (let i = 0; i < 60; i++) { const l = await Promise.all([v1, v2, n].map((p) => app(p).catch(() => false))); if (l[2] && (l[0] || l[1])) lado++; await pausa(100); } })(); await v2.click("#movixOutraAba button"); await vigia;
+    igual(N + ": trocar de aba no PR 8 nunca deixa a nova e uma antiga abertas juntas", lado, 0); await v1.close(); await v2.close(); await ap.pronta(n); const m = await ap.abrir();
+    igual(N + ": fechadas as antigas, duas abas novas abrem juntas, sem o bloqueio e com tudo", [await tela(n, "p8"), await tela(m, "p8"), await tela(n, "m1"), await n.locator("#movixOutraAba, #movixEspera").count(), await m.locator("#movixOutraAba, #movixEspera").count()], [8, 8, 1, 0, 0]);
+    await juntas([n, criar("ja", 1)], [m, criar("jb", 2)]); await mesmoEmTudo(N + ": as duas gravam no mesmo instante e nada se perde", [n, m], { ja: 1, jb: 2, p8: 8, m1: 1, m2: 1, m3: 1 });
+    const v3 = await ap.ir("velho"); await pausa(2500); igual(N + ": aba do PR 8 aberta depois não executa", await app(v3), false); igual(N + ": e a nova segue gravando", (await usuario(n, editar("m1", 4))).r, ""); await ap.fim();
   }],
   ["10g sem IndexedDB", async (N) => {
     const ap = await aparelho(), p = await ap.ir("novo", (x) => x.addInitScript(() => { Object.defineProperty(window, "indexedDB", { value: undefined, configurable: true }); })); await p.waitForSelector("#movixFalhaCarregamento", { timeout: 10000 }); igual(N + ": o app não abre pela metade, avisa e não mexe nos dados", [await p.evaluate(() => typeof movimentacoes), await p.evaluate(() => JSON.parse(localStorage["motograna:movimentacoes"]).length)], ["undefined", 3]); await p.close(); const c = await ap.abrir(); igual(N + ": com IndexedDB, abre normalmente", await tela(c, "m1"), 1); await ap.fim();
