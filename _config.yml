@@ -1,0 +1,12 @@
+# GitHub Pages: o que está no repositório mas não faz parte do site (não é servido em movixfinance.com.br).
+exclude:
+  - docs
+  - testes
+  - tools
+  - android
+  - www
+  - node_modules
+  - README.md
+  - package.json
+  - package-lock.json
+  - capacitor.config.json

@@ -102,6 +102,14 @@ test("app Android: mesmo com as vendas ligadas, não vende, não cita o site e n
   const s = await abrir({ vendas: true }); assert.equal($(s, "blocoAssinar").hidden, false); assert.equal($(s, "blocoTestePremium").hidden, false); assert.equal($(s, "ajudaTeste").hidden, false); s.fechar();
 });
 
+test("Free não vê formulário nem convite que não pode usar: programa extra; o código de fundador continua à vista", async () => {
+  const f = await abrir({ vendas: true }); assert.equal($(f, "formProgramaExtra").hidden, true); assert.equal($(f, "linkProgramaExtraPro").hidden, false); assert.equal($(f, "blocoFundador").hidden, false); f.fechar();
+  const p = await abrir({ plano: PRO(), vendas: true }); assert.equal($(p, "formProgramaExtra").hidden, false); assert.equal($(p, "linkProgramaExtraPro").hidden, true); p.fechar();
+  const v = await abrir({ seed: { "motograna:fidelidade": { meta: 10, recompensa: "1 corte", extras: [{ id: "p1", meta: 2, recompensa: "1 barba" }] } } });
+  assert.equal($(v, "formProgramaExtra").hidden, true); v.ev("editarProgramaExtra(programasFidelidade()[1])"); assert.equal($(v, "formProgramaExtra").hidden, false, "quem voltou ao Free ainda edita o que criou");
+  v.ev("limparProgramaExtra()"); assert.equal($(v, "formProgramaExtra").hidden, true); v.fechar();
+});
+
 test("raiz e www iguais", () => { for (const n of ["planos.js", "script.js", "style.css", "config.js"]) assert.equal(fs.readFileSync(path.join(RAIZ, n), "utf8"), fs.readFileSync(path.join(RAIZ, "www", n), "utf8"), n); });
 
 test("renovação em atraso: 'Pagar agora' abre a fatura mesmo com as vendas desligadas; no Android e pela Google Play não aparece", async () => {
