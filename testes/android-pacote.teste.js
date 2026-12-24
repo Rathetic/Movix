@@ -26,7 +26,7 @@ test("com a ponte nativa do Capacitor e os scripts do <head>, registerPlugin exi
 });
 test("documentos legais ligados no app existem em www/, com o que eles próprios carregam", () => {
   const html = ler(WWW, "index.html"), paginas = [...new Set([...html.matchAll(/href="([^"]+)"[^>]*data-documento=/g)].map((m) => m[1]))].sort();
-  assert.deepEqual(paginas, ["excluir-conta.html", "privacidade.html", "termos.html"]);
+  assert.deepEqual(paginas, ["excluir-conta.html", "manual.html", "privacidade.html", "termos.html"]);
   paginas.forEach((p) => { const t = ler(WWW, p); assert.ok(t.replace(/<[^>]*>/g, "").length > 1500, p + " sem texto");
     [...t.matchAll(/(?:src|href)="(?!mailto:|https?:|#)([^"#]+)/g)].forEach((m) => assert.ok(fs.existsSync(path.join(WWW, m[1])), `${p} usa ${m[1]}`)); });
 });
@@ -46,4 +46,11 @@ test("GPS opcional: se um plugin exige o GPS, o app precisa trocar essa exigênc
   assert.equal(item.getAttributeNS("http://schemas.android.com/tools", "replace"), "android:required");
   const permissoes = [...xml(app).getElementsByTagName("uses-permission")].map((e) => e.getAttribute("android:name").replace("android.permission.", "")).sort();
   assert.deepEqual(permissoes, ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_LOCATION", "INTERNET", "POST_NOTIFICATIONS"], "as permissões da jornada continuam");
+});
+test("sw.js guarda todos os arquivos que o site carrega para abrir sem internet", () => {
+  const lista = new Set(ler(RAIZ, "sw.js").match(/const ARQUIVOS = \[([\s\S]*?)\];/)[1].match(/"([^"]+)"/g).map((x) => x.slice(1, -1)));
+  lista.forEach((f) => assert.ok(fs.existsSync(path.join(RAIZ, f)), f + " não existe"));
+  fs.readdirSync(RAIZ).filter((f) => /\.(js|css|html)$/.test(f) && f !== "sw.js").forEach((f) => assert.ok(lista.has(f), f + " fora da cópia: o site não abriria sem internet"));
+  const usados = [...lista].filter((f) => /\.(html|css)$/.test(f)).flatMap((f) => [...ler(RAIZ, f).matchAll(/(?:src|href)="((?:img|fonts)\/[^"]+)"|url\("(fonts\/[^"]+)"\)/g)].map((m) => m[1] || m[2]));
+  usados.forEach((f) => assert.ok(lista.has(f), f));
 });

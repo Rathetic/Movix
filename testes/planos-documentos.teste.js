@@ -93,7 +93,9 @@ for (const pasta of ["", "www/"]) {
       const titulos = [...d[p].querySelectorAll("h2,h3")].map((x) => x.textContent);
       for (const m of texto(p).matchAll(/\b(?:item|itens) (\d+(?:\.\d+)?)/g)) assert.ok(titulos.some((x) => x.startsWith(m[1] + ".")), p + ": " + m[0]);
     }
-    for (const a of app.querySelectorAll("a[data-documento]")) assert.ok(paginas.includes(a.getAttribute("href")), a.outerHTML);
+    for (const a of app.querySelectorAll("a[data-documento]")) assert.ok([...paginas, "manual.html"].includes(a.getAttribute("href")), a.outerHTML);
+    const manual = doc(pasta + "manual.html"); assert.deepEqual([...manual.querySelectorAll("a[href^=mailto]")].map((a) => a.getAttribute("href")), ["mailto:" + config.links.suporteEmail]);
+    assert.match(limpo(app.getElementById("ajudaPrazo").textContent), /em até 3 dias/); assert.match(limpo(manual.body.textContent), /em até 3 dias/);
   });
   test(onde + ": sem anúncios configurados, nenhum texto dá a entender que eles já aparecem", () => {
     const desligados = !config.anuncios.adsenseCliente && !config.anuncios.admobBanner;

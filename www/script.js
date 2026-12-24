@@ -1826,6 +1826,7 @@ async function movimentarObjetivo(id, sinal, valor) {
   const o = extras.objetivos.find((x) => x.id === id);
   if (!o) return;
   if (!isFinite(valor) || valor <= 0) return aviso("mensagemCofrinho", "Informe um valor maior que zero.", true);
+  if (valor > NUMERO_MAX || o.guardado + sinal * valor > NUMERO_MAX) return aviso("mensagemCofrinho", "Número alto demais. O máximo é 9.999.999,99.", true);
   if (sinal < 0 && valor > o.guardado) return aviso("mensagemCofrinho", "Você só pode retirar até " + formatarMoeda(o.guardado) + ".", true);
   const erro = await gravarOuDesfazer(() => { o.guardado = arred(o.guardado + sinal * valor); salvarExtras("objetivos"); });
   if (erro) return aviso("mensagemCofrinho", erro, true);
@@ -2353,18 +2354,19 @@ function renderizarHistoricoVeiculo() {
 /* --- Documentos e contato (Ajuda, Sobre e cadastro) ---
    A Política de Privacidade e os Termos de Uso (privacidade.html e termos.html, gerados de docs/legal/ por
    tools/gerar-documentos-legais.js) vêm com o app e abrem no leitor interno (dlgDocumento), sem sair do app nem perder o
-   que foi digitado no cadastro. Se MOVIX_CONFIG.links tiver o endereço público https de um documento, o link vai para ele.
+   que foi digitado no cadastro. No site, se MOVIX_CONFIG.links tiver o endereço público https de um documento, o link vai para ele.
    O e-mail de contato vem de MOVIX_CONFIG.links.suporteEmail; o HTML já traz o oficial, caso o config falte. */
 const DOCUMENTOS_LEGAIS = Object.freeze({
   privacidade: { pagina: "privacidade.html", titulo: "Política de Privacidade" },
   termos: { pagina: "termos.html", titulo: "Termos de Uso" },
-  exclusao: { pagina: "excluir-conta.html", titulo: "Exclusão de conta" }
+  exclusao: { pagina: "excluir-conta.html", titulo: "Exclusão de conta" },
+  manual: { pagina: "manual.html", titulo: "Manual rápido" }
 });
 function linksInstitucionais() {
   const l = typeof MOVIX_CONFIG !== "undefined" && MOVIX_CONFIG && MOVIX_CONFIG.links && typeof MOVIX_CONFIG.links === "object" ? MOVIX_CONFIG.links : {};
   const url = (v) => (typeof v === "string" && /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/[^\s"'<>]*)?$/i.test(v.trim()) ? v.trim() : "");
   const email = typeof l.suporteEmail === "string" && /^[^\s@"'<>]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(l.suporteEmail.trim()) ? l.suporteEmail.trim() : "";
-  return { email, privacidade: url(l.privacidade), termos: url(l.termos), exclusao: url(l.exclusaoConta) };
+  return { email, privacidade: url(l.privacidade), termos: url(l.termos), exclusao: url(l.exclusaoConta), manual: url(l.manual) };
 }
 // Dentro do app Android (Capacitor), as cópias dos documentos vêm junto. No site, só existe o que foi publicado: sem endereço
 // público em MOVIX_CONFIG.links, o link (e o trecho que depende dele) fica escondido, em vez de levar a uma página inexistente.
@@ -2374,7 +2376,7 @@ function renderizarLinksInstitucionais() {
   document.querySelectorAll("a[data-documento]").forEach((a) => {
     const doc = DOCUMENTOS_LEGAIS[a.dataset.documento];
     if (!doc) return;
-    const publico = l[a.dataset.documento];
+    const publico = nativo ? "" : l[a.dataset.documento];   // no app Android abre a cópia, que funciona sem internet
     a.href = publico || doc.pagina;
     if (publico) { a.target = "_blank"; a.rel = "noopener"; a.dataset.externo = "1"; }
     else { a.removeAttribute("target"); a.removeAttribute("rel"); delete a.dataset.externo; }
@@ -4580,6 +4582,29 @@ function perguntaExcluirMovimentacao(m) {
   return base + "\n\nO cálculo de trajeto continua salvo na Garagem, fora das despesas.";
 }
 
+/* --- Limites do que se digita ---
+   Barra erro de digitação (valor gigante, ano 9999) antes de gravar, em qualquer formulário. Não mexe no que já está salvo.
+   Ficam de fora o login e a exclusão de conta. Cada tela continua com as suas próprias regras. */
+const NUMERO_MAX = 9999999.99, DATA_MIN = "2000-01-01", ANOS_A_FRENTE = 10;
+function foraDoLimite(raiz) {
+  const hoje = new Date(), dataMax = dataParaTexto(new Date(hoje.getFullYear() + ANOS_A_FRENTE, hoje.getMonth(), hoje.getDate()));
+  for (const c of raiz.querySelectorAll("input[type=number], input[type=date]")) {
+    if (c.value === "" || c.disabled || c.closest("[hidden]")) continue;
+    if (c.type === "number" && Math.abs(Number(c.value)) > NUMERO_MAX) return { campo: c, texto: "Número alto demais. O máximo é 9.999.999,99." };
+    if (c.type === "date" && (c.value.length !== 10 || c.value < DATA_MIN || c.value > dataMax)) return { campo: c, texto: "Confira o ano da data." };
+  }
+  return null;
+}
+function barrarForaDoLimite(ev, raiz) {
+  const f = foraDoLimite(raiz); if (!f) return;
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  toast(f.texto, true);
+  const a = raiz.querySelector(".aviso[id], .erro[id]"); if (a) { a.textContent = f.texto; if (a.classList.contains("aviso")) a.classList.add("erro-msg"); }
+  f.campo.focus();
+}
+document.addEventListener("submit", (ev) => { if (!["formAuth", "formNovaSenha", "formExcluirConta"].includes(ev.target.id)) barrarForaDoLimite(ev, ev.target); }, true);
+document.addEventListener("click", (ev) => { if (ev.target.closest && ev.target.closest("#btnResumoLancar, #btnResumoSemLancar")) barrarForaDoLimite(ev, $("dlgTurno")); }, true);
+
 function iniciar() {
   campoData.value = dataParaTexto(new Date()); // data padrão: hoje
   atualizarCategorias();
@@ -4615,3 +4640,11 @@ function iniciar() {
 }
 
 iniciar();
+
+/* --- Abrir o site sem internet (sw.js) ---
+   Só no site publicado (https). No app Android os arquivos já vêm junto. A cópia é feita depois que o app abriu, sem atrasar nada. */
+if ("serviceWorker" in navigator && location.protocol === "https:" && !appNativo()) {
+  navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then((r) => {
+    setTimeout(() => { if (navigator.onLine) r.active.postMessage("guardar-copia"); }, 4000);
+  }).catch(() => { /* sem este recurso, o site funciona como antes */ });
+}

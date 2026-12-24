@@ -35,6 +35,7 @@
      links.privacidade  -> endereço https PÚBLICO da Política de Privacidade, quando estiver publicada
                            (ex.: "https://movixfinance.com.br/privacidade.html"). Vazio = abre a cópia que vem com o app.
      links.termos       -> o mesmo, para os Termos de Uso.
+     links.manual       -> o mesmo, para o manual rápido de 1 página (manual.html), mostrado em Ajuda e suporte.
      links.exclusaoConta -> o mesmo, para a página de exclusão de conta (ex.: "https://movixfinance.com.br/excluir-conta.html").
                            Só preencha com endereços REAIS, já publicados e conferidos (abrem sem login, com https).
                            No site, documento sem endereço aqui não aparece (o link ficaria quebrado); no app Android, abre a cópia.
@@ -58,7 +59,8 @@ const MOVIX_CONFIG = {
     suporteEmail: "movix.privacidade@gmail.com",
     privacidade: "https://movixfinance.com.br/privacidade.html",
     termos: "https://movixfinance.com.br/termos.html",
-    exclusaoConta: "https://movixfinance.com.br/excluir-conta.html"
+    exclusaoConta: "https://movixfinance.com.br/excluir-conta.html",
+    manual: "https://movixfinance.com.br/manual.html"
   },
   responsavel: {
     nome: "",
