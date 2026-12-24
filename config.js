@@ -55,7 +55,6 @@ const MOVIX_CONFIG = {
     admobTeste: true
   },
   vendas: true,   // trava única das vendas do PRO: ligada em 24/12/2026 com autorização. Para fechar a venda, volte para false (e feche também no servidor)
-  codigoFundador: false,   // true mostra "Tenho um código de fundador" em Planos: só ligue depois de criar códigos no servidor
   links: {
     suporteEmail: "movix.privacidade@gmail.com",
     privacidade: "https://movixfinance.com.br/privacidade.html",

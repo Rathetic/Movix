@@ -427,7 +427,7 @@
     const blocoTeste = $("blocoTestePremium");
     blocoTeste.hidden = !(vendasLigadas() && logado && d.plano === "free" && d.teste_disponivel && estado.fonte === "servidor");
     $("btnTestePremium").disabled = !podeAgir;
-    $("blocoFundador").hidden = !vendasLigadas() || MOVIX_CONFIG.codigoFundador !== true || !logado || d.origem === "vitalicio" || appNativo();   // no app Android: só no site
+    $("blocoFundador").hidden = !vendasLigadas() || !logado || d.origem === "vitalicio" || appNativo();   // no app Android: só no site
     $("btnResgatarCodigo").disabled = !podeAgir;
     $("btnTenhoCodigo").disabled = !logado;
     renderizarAssinatura(logado, cfgOk, d);
