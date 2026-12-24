@@ -13,7 +13,7 @@ O MOVIX é desenvolvido e mantido por **Rennan Da Silva Moreira Afonso**, pessoa
 
 **CPF:** 217.494.047-70
 
-**Endereço:** Rua Santa Candida, nº 84, Vassouras/RJ, CEP 27700-000
+**Endereço:** Rua Santa Candida, nº 84, Residencia Vassouras/RJ, CEP 27700-000
 
 **Contato:** [movix.privacidade@gmail.com](mailto:movix.privacidade@gmail.com)
 
