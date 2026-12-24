@@ -2987,6 +2987,13 @@ function limparProgramaExtra() {
   preencherServicosDoPrograma("");
   $("btnSalvarProgramaExtra").textContent = "Adicionar programa";
   $("btnCancelarProgramaExtra").hidden = true;
+  mostrarFormProgramaExtra();
+}
+// Sem vaga no plano, o formulário só aparece para editar um programa que já existe
+function mostrarFormProgramaExtra() {
+  const cabe = limiteDoPlano("fidelidade", 1 + extrasDoPrograma(programaFidelidade).length).ok;
+  $("formProgramaExtra").hidden = !cabe && !programaEmEdicao;
+  $("linkProgramaExtraPro").hidden = cabe;
 }
 function editarProgramaExtra(p) {
   programaEmEdicao = p.id;
@@ -2994,6 +3001,7 @@ function editarProgramaExtra(p) {
   preencherServicosDoPrograma(p.servicoId || "");
   $("btnSalvarProgramaExtra").textContent = "Salvar alterações";
   $("btnCancelarProgramaExtra").hidden = false;
+  mostrarFormProgramaExtra();
   aviso("mensagemFidelidadeExtra", "", false);
   $("fidExtraMeta").focus();
 }
@@ -3014,6 +3022,7 @@ function renderizarFidelidade() {
   extrasDoPrograma(programaFidelidade).forEach((p) => ul.append(criarItem("com-acoes", p.recompensa, "A cada " + p.meta + " atendimentos • " + nomeDoServicoDoPrograma(p), "", () => excluirProgramaExtra(p.id),
     "Excluir este programa de fidelidade? Os selos dele deixam de contar. Os atendimentos continuam.", () => editarProgramaExtra(p))));
   if (document.activeElement !== $("fidExtraServico")) preencherServicosDoPrograma($("fidExtraServico").value);
+  mostrarFormProgramaExtra();
 }
 function iniciarFidelidade() {
   try {
@@ -3100,7 +3109,7 @@ function renderizarIndicadores() {
   nomes.forEach((n) => box.append(linhas[n]()));
   box.append(el("p", "dica", "Do dia 1º até hoje. Ponto de equilíbrio: quanto ganhar por dia para cobrir as despesas do trabalho do mês. Custo por km completo: todas as despesas do veículo divididas pelo km dos turnos."));
 }
-document.addEventListener("movix:plano", renderizarIndicadores);
+document.addEventListener("movix:plano", () => { renderizarIndicadores(); renderizarFidelidade(); });
 
 /* --- Turno ao vivo (iniciar, pausar, encerrar) --- */
 function carregarTurnoAtual() {
