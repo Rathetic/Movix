@@ -133,14 +133,17 @@ for (const pasta of ["", "www/"]) {
     assert.match(ler("android/app/src/main/AndroidManifest.xml"), /allowBackup="false"/);
   });
 }
-test("exposição pessoal mínima: o responsável é identificado uma vez nos Termos e uma na Política, sem cidade nem endereço", () => {
+test("exposição pessoal mínima: CPF e endereço do vendedor só no item 1 dos Termos, uma vez; Política e Exclusão não os repetem", () => {
   for (const pasta of ["", "www/"]) {
     const vezes = (p) => (doc(pasta + p).body.textContent.match(/pessoa física/g) || []).length;
     assert.deepEqual(paginas.map(vezes), [1, 1, 0]);
     assert.match(item(doc(pasta + "termos.html"), "1."), /mantido por \p{Lu}[\p{L} ]+, pessoa física \(o "responsável"\)/u);
     assert.match(item(doc(pasta + "privacidade.html"), "1."), /mantido por \p{Lu}[\p{L} ]+, pessoa física\. Ele é o controlador/u);
     for (const [p, n] of [["termos.html", "17."], ["privacidade.html", "14."]]) assert.match(item(doc(pasta + p), n), /^\d+\. Contato E-mail: \S+@\S+ MOVIX • Sua jornada/, p);   // só o e-mail, e já vem o rodapé
-    for (const p of paginas) assert.doesNotMatch(doc(pasta + p).body.textContent, /, Brasil\b|\bCEP\b|\d{3}\.\d{3}\.\d{3}-\d{2}/, p);
+    // identificação do vendedor (Decreto 7.962/2013): decisão do responsável em 24/12/2026
+    const dados = /\bCEP\b|\d{3}\.\d{3}\.\d{3}-\d{2}/g, termos = doc(pasta + "termos.html");
+    assert.match(item(termos, "1."), /CPF: \d{3}\.\d{3}\.\d{3}-\d{2} Endereço: .+ CEP \d{5}-\d{3} Contato:/); assert.equal(termos.body.textContent.match(dados).length, 2);
+    for (const p of ["privacidade.html", "excluir-conta.html", "index.html"]) assert.doesNotMatch(doc(pasta + p).body.textContent, dados, p);
   }
 });
 test("o gerador recusa texto que não sabe converter, em vez de publicar errado", () => {
