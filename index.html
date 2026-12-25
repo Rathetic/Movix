@@ -26,7 +26,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=26">
+  <link rel="stylesheet" href="style.css?v=27">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script>
@@ -36,7 +36,7 @@
       var temSessao = false, modoLocal = false;
       try { temSessao = !!localStorage.getItem("movix:sessao"); modoLocal = localStorage.getItem("movix:modo-local") === "1"; } catch (e) {}
       var link = /access_token|error_description/.test(location.hash); // link de e-mail (confirmação/recuperação)
-      try { if (/[?&]code=/.test(location.search) && sessionStorage.getItem("movix:google")) link = true; } catch (e) {} // volta do "Continuar com o Google"
+      try { if (/[?&]code=/.test(location.search) && localStorage.getItem("movix:google")) link = true; } catch (e) {} // volta do "Continuar com o Google"
       window.__movixLinkEmail = link;
       if (cfg.supabaseUrl && cfg.supabaseAnonKey && !temSessao && !modoLocal) {
         document.documentElement.classList.add("lobby-ativo");
@@ -475,28 +475,34 @@
         <div class="fin-metas">
           <div class="jor-card">
             <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-target"/></svg> Meta semanal</h3>
-            <p class="dica">Defina quanto de lucro líquido você quer fazer por semana (segunda a domingo). Deixe em branco para remover a meta.</p>
-            <div class="meta-form">
-              <input type="number" id="campoMeta" step="0.01" min="0" inputmode="decimal" placeholder="Ex.: 800,00">
-              <button type="button" id="btnSalvarMeta" class="btn-secundario">Salvar meta</button>
-            </div>
-            <p id="mensagemMeta" class="aviso" role="status"></p>
             <div id="progressoMeta" hidden>
               <div class="barra"><div class="barra-preenchimento" id="barraMeta"></div></div>
               <p id="textoProgresso" class="progresso-texto"></p>
               <p id="textoDiario" class="dica"></p>
             </div>
+            <details class="recolher recolher-form" id="recMeta">
+              <summary>Definir ou mudar a meta</summary>
+              <p class="dica">Defina quanto de lucro líquido você quer fazer por semana (segunda a domingo). Deixe em branco para remover a meta.</p>
+              <div class="meta-form">
+                <input type="number" id="campoMeta" step="0.01" min="0" inputmode="decimal" placeholder="Ex.: 800,00" aria-label="Meta semanal (R$)">
+                <button type="button" id="btnSalvarMeta" class="btn-secundario">Salvar meta</button>
+              </div>
+            </details>
+            <p id="mensagemMeta" class="aviso" role="status"></p>
           </div>
 
           <div class="jor-card">
             <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-target"/></svg> Meta mensal</h3>
-            <p class="dica">Projeções baseadas só nos seus registros reais. Deixe em branco para remover a meta.</p>
-            <div class="meta-form">
-              <input type="number" id="campoMetaMensal" step="0.01" min="0" inputmode="decimal" placeholder="Ex.: 3500,00">
-              <button type="button" id="btnSalvarMetaMensal" class="btn-secundario">Salvar meta</button>
-            </div>
-            <p id="mensagemMetaMensal" class="aviso" role="status"></p>
             <div id="resultadoMetaMensal" class="periodo resultado"></div>
+            <details class="recolher recolher-form" id="recMetaMensal">
+              <summary>Definir ou mudar a meta</summary>
+              <p class="dica">Projeções baseadas só nos seus registros reais. Deixe em branco para remover a meta.</p>
+              <div class="meta-form">
+                <input type="number" id="campoMetaMensal" step="0.01" min="0" inputmode="decimal" placeholder="Ex.: 3500,00" aria-label="Meta mensal (R$)">
+                <button type="button" id="btnSalvarMetaMensal" class="btn-secundario">Salvar meta</button>
+              </div>
+            </details>
+            <p id="mensagemMetaMensal" class="aviso" role="status"></p>
           </div>
         </div>
       </div>
@@ -1752,7 +1758,7 @@
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-wallet"/></svg> Movimentações</h3>
           <details class="ajuda-item">
             <summary>Como registro um ganho ou uma despesa?</summary>
-            <p>No <a href="#/financeiro">Financeiro</a>, em Nova movimentação: escolha o tipo, a categoria, o valor e a data.</p>
+            <p>No <a href="#/financeiro">Financeiro</a>, em Nova movimentação: escolha o tipo, a categoria, o valor e a data. Para lançar de novo algo parecido, toque em Repetir no Histórico, confira o valor e registre.</p>
           </details>
           <details class="ajuda-item" data-modulo="garagem">
             <summary>Onde lanço combustível e outras despesas do veículo?</summary>

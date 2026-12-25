@@ -641,8 +641,8 @@ function renderizarRelatorio() {
 }
 
 // Desenha a lista de movimentações (mais recentes primeiro), em partes: o app abre rápido mesmo com milhares de registros
-const HISTORICO_PARTE = 50;
-let historicoVisivel = HISTORICO_PARTE;
+const HISTORICO_INICIO = 10, HISTORICO_PARTE = 50;
+let historicoVisivel = HISTORICO_INICIO;
 function mostrarMaisHistorico() {
   const antes = historicoVisivel;
   historicoVisivel += HISTORICO_PARTE;
@@ -680,7 +680,7 @@ function atualizarFiltrosHistorico() {
 }
 function mudarFiltroHistorico(parte) {
   Object.assign(filtroHistorico, parte);
-  historicoVisivel = HISTORICO_PARTE;
+  historicoVisivel = HISTORICO_INICIO;
   renderizarHistorico();
 }
 function limparFiltroHistorico() {
@@ -761,8 +761,34 @@ function renderizarHistorico() {
       item.classList.add("tem-editar");
       item.insertBefore(editar, botao);
     }
+    if (!m.origem) {                                   // o que veio da Garagem, da Jornada ou dos Serviços se repete lá
+      const repetir = el("button", "btn-editar btn-repetir", "Repetir");
+      repetir.type = "button";
+      repetir.setAttribute("aria-label", "Repetir " + m.descricao);
+      repetir.addEventListener("click", () => repetirMovimentacao(m.id));
+      item.classList.add("tem-repetir");
+      item.insertBefore(repetir, botao.previousElementSibling);
+    }
     listaHistorico.appendChild(item);
   });
+}
+
+// Preenche "Nova movimentação" com os dados de uma anterior e a data de hoje. Só registra quando a pessoa confirmar.
+function repetirMovimentacao(id) {
+  const m = movimentacoes.find((x) => x.id === id);
+  if (!m) return;
+  form.querySelector('input[name="tipo"][value="' + m.tipo + '"]').checked = true;
+  atualizarCategorias();
+  campoDescricao.value = m.descricao;
+  const temCategoria = [...campoCategoria.options].some((o) => o.value === m.categoria);
+  if (temCategoria) campoCategoria.value = m.categoria;
+  campoValor.value = m.valor;
+  campoData.value = dataParaTexto(new Date());
+  mostrarErro("");
+  form.scrollIntoView({ block: "center" });
+  campoValor.focus({ preventScroll: true });
+  campoValor.select();
+  toast(temCategoria ? "Confira o valor e toque em Registrar." : "Confira a categoria e o valor e toque em Registrar.");
 }
 
 // Atualiza tudo de uma vez após qualquer mudança
