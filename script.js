@@ -3690,6 +3690,47 @@ function renderizarResumoDia() {
     ...(jornada || km > 0 ? [linhaInfo("Km rodados", km > 0 ? formatarNumero(km) + " km" : "—")] : []),
     ...(jornada ? [linhaInfo("Tempo trabalhado", soma("minutos") > 0 ? horasTexto(soma("minutos")) : "—")] : [])
   );
+  renderizarOla();
+}
+
+/* --- O mascote abre o Início: saudação, lucro do período escolhido e um recado --- */
+const CHAVE_OCULTAR = "movix:ocultar-valores";   // "1" = valores borrados neste aparelho
+let periodoOla = 0;                               // 0 hoje, 1 semana, 2 mês (posições de obterPeriodos)
+
+function renderizarOla() {
+  const h = new Date().getHours(), p = obterPeriodos()[periodoOla], t = calcularTotais(p.inicio, p.fim);
+  const nome = typeof sessao !== "undefined" && sessao && sessao.user ? String(sessao.user.nome || "").trim().split(/\s+/)[0] : "";
+  const quando = ["hoje", "esta semana", "este mês"][periodoOla], semNada = t.ganhos === 0 && t.despesas === 0;
+  $("olaOi").textContent = (h < 5 || h >= 18 ? "Boa noite" : h < 12 ? "Bom dia" : "Boa tarde") + (nome ? ", " + nome : "");
+  $("olaRotulo").textContent = "Lucro " + ["de hoje", "da semana", "do mês"][periodoOla];
+  $("olaLucro").textContent = moeda(t.lucro);
+  $("olaLucro").classList.toggle("d", t.lucro < 0);
+  $("olaGanhos").textContent = moeda(t.ganhos);
+  $("olaDespesas").textContent = moeda(t.despesas);
+  $("olaFrase").textContent = semNada ? "Nada registrado " + quando + ". Me conta o primeiro ganho que eu faço as contas."
+    : t.lucro < 0 ? "Por enquanto, " + quando + " saiu mais do que entrou."
+    : t.ganhos > 0 ? "De cada R$ 10 que entraram " + quando + ", sobraram " + moeda((t.lucro / t.ganhos) * 10) + "." : "";
+  document.querySelectorAll("#olaAbas button").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.periodo) === periodoOla)));
+}
+
+function aplicarOcultar(oculto) {
+  document.documentElement.classList.toggle("valores-ocultos", oculto);
+  $("btnOcultar").setAttribute("aria-pressed", String(oculto));
+  $("btnOcultar").setAttribute("aria-label", oculto ? "Mostrar valores" : "Esconder valores");
+}
+
+function iniciarOla() {
+  // atalho para Planos só no site com as vendas ligadas: o app Android não oferece compra
+  $("topoPlanos").hidden = !(typeof MOVIX_CONFIG !== "undefined" && MOVIX_CONFIG.vendas === true && !appNativo());
+  $("olaAbas").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (b) { periodoOla = Number(b.dataset.periodo); renderizarOla(); } });
+  $("btnOcultar").addEventListener("click", () => {
+    const oculto = !document.documentElement.classList.contains("valores-ocultos");
+    aplicarOcultar(oculto);
+    try { localStorage.setItem(CHAVE_OCULTAR, oculto ? "1" : "0"); } catch (erro) { /* vale só até fechar */ }
+  });
+  let guardado = null; try { guardado = localStorage.getItem(CHAVE_OCULTAR); } catch (erro) { /* ignora */ }
+  aplicarOcultar(guardado === "1");
+  document.addEventListener("movix:auth", () => renderizarOla());   // entrou ou saiu da conta: atualiza o nome
 }
 
 /* --- Desempenho: comparações e médias --- */
@@ -4642,6 +4683,7 @@ function iniciar() {
   // Backup
   const campoArquivo = document.getElementById("arquivoImportar");
   document.getElementById("btnExportar").addEventListener("click", exportarBackup);
+  iniciarOla();
   document.getElementById("btnImportar").addEventListener("click", function () {
     campoArquivo.click();
   });

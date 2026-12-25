@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=21">
+  <link rel="stylesheet" href="style.css?v=22">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script src="capacitor.js"></script>
@@ -78,6 +78,7 @@
     <symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
     <symbol id="i-log-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-crown" viewBox="0 0 24 24"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/></symbol>
     <symbol id="i-circle-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
@@ -210,10 +211,10 @@
   </div>
 
   <header class="topo">
-    <div class="marca">
-      <h1><img src="img/logo-movix-finance-540.png" width="540" height="317" alt="MOVIX Finance" decoding="async"></h1>
-    </div>
-    <p>Sua jornada. Seu dinheiro. Seu controle.</p>
+    <a class="topo-avatar" href="#/conta" aria-label="Minha conta"></a>
+    <h1 class="topo-marca"><img src="img/logo-movix-finance-540.png" width="540" height="317" alt="MOVIX Finance" decoding="async"></h1>
+    <button type="button" id="btnOcultar" class="topo-olho" aria-pressed="false" aria-label="Esconder valores"><svg class="icone" aria-hidden="true"><use href="#i-eye"/></svg></button>
+    <a class="topo-planos" id="topoPlanos" href="#/planos" hidden>Planos <svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg></a>
   </header>
 
   <!-- NAVEGAÇÃO (etapa 2). Computador/tablet: barra lateral. Celular: barra inferior + "Mais".
@@ -281,6 +282,35 @@
   </div>
 
   <main class="container">
+
+    <!-- O MASCOTE CONTA O DIA (renderizarOla): "Hoje" traz os mesmos números do "Resumo de hoje" -->
+    <section data-pagina="inicio" class="ola" aria-label="Seu resumo">
+      <div class="ola-abas" id="olaAbas" role="group" aria-label="Período">
+        <button type="button" data-periodo="0" aria-pressed="true">Hoje</button>
+        <button type="button" data-periodo="1" aria-pressed="false">Semana</button>
+        <button type="button" data-periodo="2" aria-pressed="false">Mês</button>
+      </div>
+      <p id="olaOi" class="ola-oi">Oi!</p>
+      <div class="ola-cartoes">
+        <article class="ola-cartao ola-pintura">
+          <span class="ola-tela" aria-hidden="true"></span>
+          <small id="olaRotulo">Lucro de hoje</small>
+          <strong id="olaLucro">R$ 0,00</strong>
+        </article>
+        <article class="ola-cartao">
+          <span class="ola-icones" aria-hidden="true"><i class="g"><svg class="icone"><use href="#i-trending-up"/></svg></i><i class="d"><svg class="icone"><use href="#i-wallet"/></svg></i></span>
+          <small>Entrou</small>
+          <strong id="olaGanhos" class="g">R$ 0,00</strong>
+          <small>Saiu do trabalho</small>
+          <strong id="olaDespesas" class="d">R$ 0,00</strong>
+        </article>
+      </div>
+      <div class="ola-recado">
+        <span class="ola-rosto" aria-hidden="true"></span>
+        <p><b>Movix</b><span id="olaFrase"></span></p>
+      </div>
+      <a href="#/financeiro" class="ola-registrar"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar ganho ou despesa</a>
+    </section>
 
     <!-- 0. PALAVRA DE INCENTIVO -->
     <section data-pagina="inicio" class="versiculo" aria-label="Palavra de incentivo">
@@ -1408,9 +1438,10 @@
       <header class="jor-cabecalho">
         <div class="jor-titulo-bloco">
           <h2><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Planos</h2>
-          <p class="jor-sub">O Free é gratuito para sempre. O PRO tira os limites de veículos, serviços, clientes e programas de fidelidade e soma produtos, comissões, relatórios e planilha.</p>
+          <p class="jor-sub">O Free é gratuito para sempre.</p>
         </div>
       </header>
+      <p class="dica">O PRO tira os limites de veículos, serviços, clientes e programas de fidelidade e soma produtos, comissões, relatórios e planilha.</p>
 
       <p id="planoSemConfig" class="alerta" hidden>Contas não configuradas neste aparelho: o Movix funciona no plano Free, só aqui.</p>
       <div id="planoVisitante" class="conta-card" hidden>
@@ -1494,8 +1525,14 @@
       </div>
     </section>
 
-    <section data-pagina="backup" class="painel" id="sec-backup">
-      <h2><svg class="icone" aria-hidden="true"><use href="#i-hard-drive"/></svg> Backup dos dados</h2>
+    <section data-pagina="backup" class="tela-backup" id="sec-backup">
+      <header class="jor-cabecalho">
+        <div class="jor-titulo-bloco">
+          <h2><svg class="icone" aria-hidden="true"><use href="#i-hard-drive"/></svg> Backup dos dados</h2>
+          <p class="jor-sub">Uma cópia sua, guardada onde você quiser.</p>
+        </div>
+      </header>
+      <div class="painel">
       <p class="dica">Salve seus registros em um arquivo para guardar ou levar para outro aparelho. Faça isso regularmente: clientes, serviços e atendimentos não são sincronizados com a conta.</p>
       <p class="dica">O arquivo não tem senha: quem abrir vê seus valores e os dados dos seus clientes. Guarde em um lugar só seu e não mande para outras pessoas.</p>
       <div class="botoes-backup">
@@ -1532,6 +1569,7 @@
         <p id="notaPlanilha" class="dica" hidden></p>
         <button type="button" id="btnPlanilha" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-download"/></svg> Baixar planilha</button>
         <p id="mensagemPlanilha" class="aviso" role="status"></p>
+      </div>
       </div>
     </section>
 

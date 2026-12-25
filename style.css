@@ -25,11 +25,11 @@
   color-scheme: dark;                         /* controles nativos (data, hora, rolagem) em tema escuro */
 
   /* Superfícies */
-  --fundo: #07050d;
-  --painel: #140f27;
-  --painel-2: #1d1539;
-  --borda: #2b2050;
-  --borda-forte: #3d2f6e;
+  --fundo: #08070b;
+  --painel: #18161f;
+  --painel-2: #22202c;
+  --borda: #2a2734;
+  --borda-forte: #3d394b;
 
   /* Marca */
   --violeta: #8b5cf6;
@@ -52,7 +52,7 @@
 
   /* Texto */
   --texto: #f4f1ff;
-  --texto-suave: #a79fc2;
+  --texto-suave: #aaa5b8;
 
   /* Semânticas (ganho, despesa, alerta) */
   --verde: #34d399;
@@ -67,7 +67,7 @@
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
 
   /* Raios */
-  --r-sm: 10px; --r-md: 12px; --r-lg: 14px; --raio: 18px; --r-pill: 999px;
+  --r-sm: 12px; --r-md: 14px; --r-lg: 18px; --raio: 28px; --r-pill: 999px;
 
   /* Sombras */
   --sombra-sm: 0 2px 10px rgba(0, 0, 0, .28);
@@ -725,10 +725,10 @@ html.tela-auth .so-lobby { display: inline-block; margin: 0 0 var(--sp-2); }
      • "Registrar turno encerrado" visível -> turno encerrado aguardando registro
    Depende de :has(); em navegador sem suporte o selo de status fica oculto. */
 .jornada, .frete, .financeiro, .graficos, .comb, .gar, .cof, .rec, .ajuda, .sobre {
-  --fundo: #0B0912; --painel: #171222; --painel-2: #251B35;
+  --fundo: #0c0b11; --painel: #18161f; --painel-2: #22202c;
   --violeta: #773FE5; --violeta-claro: #A77AFF;
-  --verde: #35D6A0; --vermelho: #FF7278; --texto: #E0D8EB; --texto-suave: #A99FBE;
-  --borda: #2f2542; --borda-forte: #43345f;
+  --verde: #35D6A0; --vermelho: #FF7278; --texto: #f6f4fb; --texto-suave: #aaa5b8;
+  --borda: #2a2734; --borda-forte: #3d394b;
   --verde-suave: rgba(53, 214, 160, .14); --vermelho-suave: rgba(255, 114, 120, .14);
   --violeta-suave: rgba(119, 63, 229, .16); --violeta-foco: rgba(167, 122, 255, .35);
   --grad: linear-gradient(135deg, #8148EC, #6B34D8);
@@ -1184,10 +1184,10 @@ html.tela-auth .so-lobby { display: inline-block; margin: 0 0 var(--sp-2); }
    O mesmo #sec-conta também é a tela cheia de login do Lobby (html.tela-auth): por isso continua filho direto de .container.
    Nenhum indicador novo foi criado: as linhas de "Dados da conta" e "Sincronização" são geradas pelos scripts. */
 .conta {
-  --fundo: #0B0912; --painel: #171222; --painel-2: #251B35;
+  --fundo: #0c0b11; --painel: #18161f; --painel-2: #22202c;
   --violeta: #773FE5; --violeta-claro: #A77AFF;
-  --verde: #35D6A0; --vermelho: #FF7278; --texto: #E0D8EB; --texto-suave: #A99FBE;
-  --borda: #2f2542; --borda-forte: #43345f;
+  --verde: #35D6A0; --vermelho: #FF7278; --texto: #f6f4fb; --texto-suave: #aaa5b8;
+  --borda: #2a2734; --borda-forte: #3d394b;
   --verde-suave: rgba(53, 214, 160, .14); --vermelho-suave: rgba(255, 114, 120, .14);
   --violeta-suave: rgba(119, 63, 229, .16); --violeta-foco: rgba(167, 122, 255, .35);
   --grad: linear-gradient(135deg, #8148EC, #6B34D8);
@@ -1613,3 +1613,161 @@ html[data-atividade="corrida"] .so-entrega { display: none; }
 .pro-planilha { margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--borda); }
 .pro-planilha[hidden] { display: none; }
 @media (max-width: 480px) { .pro-rel table { font-size: .8rem; } .pro-rel th, .pro-rel td { padding: 6px 0 6px 8px; } .pro-rel th:first-child, .pro-rel td:first-child { min-width: 5.5em; } }
+
+/* =====================================================
+   Telas internas com o mascote (24/12/2026): a mesma linguagem da página inicial.
+   Fundo preto, luz colorida no topo, cartões grandes sem borda, menu flutuante e uma pintura em cada tela.
+   As pinturas são decorativas (fundo): só a da tela aberta é baixada. Cada arquivo novo entra em ARQUIVOS do sw.js.
+   ===================================================== */
+html:not(.lobby-ativo) body { position: relative; background: var(--fundo); }
+html:not(.lobby-ativo) body::before {
+  content: ""; position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: 260px; pointer-events: none; filter: blur(10px);
+  background: linear-gradient(90deg, transparent 2%, #ff2e63 15%, #ff4f7d 27%, #8f7bff 42%, #6ea0ff 60%, #3f35ff 78%, #b3189b 90%, transparent 100%);
+  -webkit-mask-image: linear-gradient(#000 20%, transparent); mask-image: linear-gradient(#000 20%, transparent);
+}
+html[data-rota="inicio"]:not(.lobby-ativo) body::before {
+  height: 420px;
+  background: linear-gradient(rgba(255, 145, 70, 0) 30%, rgba(255, 145, 70, .38) 62%, rgba(20, 60, 90, .5)), linear-gradient(90deg, transparent 2%, #ff2e63 15%, #ff4f7d 27%, #8f7bff 42%, #6ea0ff 60%, #3f35ff 78%, #b3189b 90%, transparent 100%);
+  -webkit-mask-image: linear-gradient(#000 45%, transparent 96%); mask-image: linear-gradient(#000 45%, transparent 96%);
+}
+
+/* Topo do celular: rosto do mascote (conta), olho (esconder valores) e Planos */
+.topo { display: flex; align-items: center; gap: var(--sp-2); padding: calc(14px + var(--safe-top)) max(var(--sp-4), var(--safe-right)) 0 max(var(--sp-4), var(--safe-left)); text-align: left; }
+.topo-marca { flex: 1; line-height: 0; } .topo-marca img { width: 66px; height: auto; filter: brightness(0) invert(1); }
+.topo-avatar, .ola-rosto, .menu-inferior button::before, .menu-inferior button.tem-ativo::before { background: url("img/mascote-topo.webp") 50% 24% / 172% auto, var(--painel-2); }
+.topo-avatar { width: 48px; height: 48px; border: 2px solid rgba(255, 255, 255, .28); border-radius: 50%; }
+.topo-olho, .topo-planos { display: flex; align-items: center; justify-content: center; gap: 6px; height: var(--alvo-toque); border: 0; border-radius: var(--r-pill); font-weight: 700; font-size: var(--fs-sm); text-decoration: none; cursor: pointer; }
+.topo-olho { width: var(--alvo-toque); background: rgba(12, 11, 17, .78); color: #fff; }
+.topo-planos { padding: 0 16px; background: #fff; color: #14101f; }
+.topo .icone { width: 1.25rem; height: 1.25rem; }
+html[data-rota]:not(.lobby-ativo) body::before { left: 0; }
+@media (min-width: 701px) { html[data-rota]:not(.lobby-ativo) body::before { left: var(--nav-w); } .topo { position: absolute; right: 20px; top: 0; z-index: 5; } html:not([data-rota="inicio"]) .topo { display: none; } .topo-marca, .topo-avatar, .topo-planos { display: none; } }
+
+/* Esconder valores (botão do olho) */
+.valores-ocultos :is(.card strong, .ola-cartao strong, #olaFrase, .periodo p > span:last-child, .item .valor, .item .info small, .stat strong, .progresso-texto, #textoDiario, .gar-numeros span:last-child, #resumoTurnos span:last-child, .objetivo p, #notaRecebido, #resumoPessoal, #canvasGrafico, .cat-topo) { filter: blur(9px); user-select: none; }
+.valores-ocultos .topo-olho { color: #14101f; background: #fff; }
+
+/* Início */
+.ola { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.ola-abas { display: flex; gap: var(--sp-2); margin-top: var(--sp-1); }
+.ola-abas button { min-height: var(--alvo-toque); padding: 0 18px; border: 0; border-radius: var(--r-pill); background: #18161f; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.ola-abas button[aria-pressed="true"] { background: rgba(255, 255, 255, .88); color: #14101f; }
+.ola-oi { margin: 92px 0 var(--sp-1); font-size: clamp(2rem, 9vw, 2.9rem); font-weight: 800; line-height: 1.05; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.ola-cartoes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+.ola-cartao { display: flex; flex-direction: column; min-height: 220px; padding: var(--sp-4); border-radius: 28px; background: var(--painel); }
+.ola-cartao small { color: var(--texto-suave); font-size: var(--fs-sm); }
+.ola-cartao strong { font-size: clamp(1.15rem, 5.4vw, 1.6rem); font-weight: 800; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.ola-cartao .g { color: var(--verde); } .ola-cartao .d { color: var(--vermelho); }
+.ola-cartao strong + small { margin-top: var(--sp-2); }
+.ola-tela { flex: 1; min-height: 124px; margin: calc(var(--sp-2) * -1) calc(var(--sp-2) * -1) var(--sp-3); border-radius: 22px; background: url("img/tela-inicio.webp") 92% center / cover, var(--painel-2); }
+.ola-icones { display: flex; margin-bottom: auto; padding-bottom: var(--sp-3); }
+.ola-icones i { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: #16392d; border: 3px solid var(--painel); }
+.ola-icones i + i { margin-left: -12px; background: #43202a; }
+.ola-icones .icone { width: 1.25rem; height: 1.25rem; }
+.ola-recado { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-4); border-radius: 28px; background: var(--painel); }
+.ola-recado p { display: grid; } .ola-recado p > span { color: #dedae8; font-size: var(--fs-sm); line-height: 1.4; }
+.ola-rosto { flex: none; width: 48px; height: 48px; border-radius: 50%; }
+.ola-registrar { display: flex; align-items: center; gap: var(--sp-3); min-height: 60px; padding: 0 var(--sp-5); border: 1px solid var(--borda-forte); border-radius: var(--r-pill); background: linear-gradient(#26232f, #131118); color: #dedae8; font-size: 1.05rem; text-decoration: none; }
+.ola-registrar .icone { width: 1.5rem; height: 1.5rem; color: var(--violeta-claro); }
+.versiculo { padding: var(--sp-4) var(--sp-5); border: 0; background: var(--painel); }
+.versiculo p { font-size: var(--fs-base); }
+.versiculo .btn-link { margin-top: 0; }
+
+/* Cabeçalho das outras telas: pintura à direita, título grande à esquerda */
+html:not(.tela-auth) .container > [data-pagina] > .jor-cabecalho {
+  align-items: flex-end; align-content: flex-end; min-height: 200px; padding: var(--sp-5); border-radius: 28px; overflow: hidden;
+  background: linear-gradient(90deg, rgba(10, 8, 18, .88), rgba(10, 8, 18, .66) 48%, transparent 76%), var(--foto, none) right center / cover, var(--painel);
+}
+html:not(.tela-auth) .jor-cabecalho .jor-titulo-bloco { max-width: 60%; }
+html:not(.tela-auth) .jor-cabecalho h2 { font-size: 1.8rem; line-height: 1.1; letter-spacing: -.03em; }
+html:not(.tela-auth) .jor-cabecalho h2 .icone { display: none; }
+html:not(.tela-auth) .jor-cabecalho .jor-sub { margin-top: 6px; color: #dedae8; line-height: 1.4; }
+.jor-cabecalho .jor-status { border: 0; background: rgba(10, 8, 18, .8) !important; }
+[data-pagina="jornada"], .mais-grade [data-rota="jornada"] { --foto: url("img/tela-jornada.webp"); }
+[data-pagina="servicos"], .mais-grade [data-rota="servicos"] { --foto: url("img/tela-servicos.webp"); }
+[data-pagina="clientes"], .mais-grade [data-rota="clientes"] { --foto: url("img/tela-clientes.webp"); }
+[data-pagina="financeiro"], .mais-grade [data-rota="financeiro"] { --foto: url("img/tela-financeiro.webp"); }
+[data-pagina="recebimentos"], .mais-grade [data-rota="recebimentos"] { --foto: url("img/tela-recebimentos.webp"); }
+[data-pagina="graficos"], .mais-grade [data-rota="graficos"] { --foto: url("img/tela-graficos.webp"); }
+[data-pagina="cofrinho"], .mais-grade [data-rota="cofrinho"] { --foto: url("img/tela-cofrinho.webp"); }
+[data-pagina="recordes"], .mais-grade [data-rota="recordes"] { --foto: url("img/tela-recordes.webp"); }
+[data-pagina="frete"], .mais-grade [data-rota="frete"] { --foto: url("img/tela-frete.webp"); }
+[data-pagina="garagem"], .mais-grade [data-rota="garagem"] { --foto: url("img/tela-garagem.webp"); }
+[data-pagina="planos"], .mais-grade [data-rota="planos"] { --foto: url("img/tela-planos.webp"); }
+[data-pagina="conta"], .mais-grade [data-rota="conta"] { --foto: url("img/tela-conta.webp"); }
+[data-pagina="backup"], .mais-grade [data-rota="backup"] { --foto: url("img/tela-backup.webp"); }
+[data-pagina="ajuda"], .mais-grade [data-rota="ajuda"] { --foto: url("img/tela-ajuda.webp"); }
+.tela-backup, .servicos, .clientes, .recebimentos { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+
+/* Títulos dos blocos: frase normal e legível, sem caixa alta */
+.jor-secao, .conta .subtitulo, .painel > h2, .subtitulo { font-size: 1.15rem; font-weight: 700; letter-spacing: -.015em; text-transform: none; color: var(--texto); }
+.card h2, .jor-rotulo, .financeiro .relatorio .periodo h3 { letter-spacing: 0; text-transform: none; font-size: var(--fs-sm); }
+
+/* Cartões: grandes, sem borda e sem sombra */
+.card, .painel, .jor-card, .conta .conta-card, .conta #contaVisitante, .conta #formNovaSenha, .stat, .planos .conta-card { border-color: transparent; box-shadow: none; }
+.card { display: flex; flex-direction: column; justify-content: flex-end; min-height: 116px; }
+.card-lucro { min-height: 132px; border: 0; background: linear-gradient(120deg, #c9276f, #7440f2 52%, #3d4fe0); }
+.card-lucro h2 { color: #f7efff; }
+.card-lucro.negativo { background: linear-gradient(120deg, #5c1230, #2a1550); }
+.planos .plano-premium { border-color: var(--violeta); }
+.vazio { padding: var(--sp-5) var(--sp-4); border: 0; border-radius: 22px; background: var(--painel-2); }
+.btn-principal, .btn-secundario { border-radius: var(--r-pill); }
+.btn-principal { box-shadow: none; }
+
+/* Menu do celular: pílula flutuante e o rosto do mascote no "Mais" */
+@media (max-width: 700px) {
+  :root { --barra-inferior: calc(86px + var(--safe-bottom)); }
+  body { padding-bottom: calc(104px + var(--safe-bottom)); }
+  .menu-inferior {
+    left: max(12px, var(--safe-left)); right: max(12px, var(--safe-right)); bottom: calc(10px + var(--safe-bottom)); padding: 0 72px 0 2px;
+    border: 0; background: none; backdrop-filter: none;
+  }
+  .menu-inferior::before { content: ""; position: absolute; z-index: -1; inset: 0 70px 0 0; border: 1px solid rgba(255, 255, 255, .13); border-radius: 36px; background: linear-gradient(rgba(44, 41, 54, .98), rgba(16, 14, 22, .99)); box-shadow: 0 10px 30px rgba(0, 0, 0, .55); }
+  .menu-inferior a { min-height: 64px; padding: 6px 0; border-radius: 28px; font-size: clamp(9px, 2.5vw, .7rem); letter-spacing: -.035em; }
+  .menu-inferior a[aria-current="page"] { color: #fff; background: radial-gradient(70% 60% at 50% 100%, rgba(139, 92, 246, .85), transparent); }
+  .menu-inferior a[aria-current="page"]::before, .menu-inferior button.tem-ativo::before { display: none; }
+  .menu-inferior button { position: absolute; right: 0; top: 0; bottom: 0; width: 64px; min-height: 0; border: 1px solid rgba(255, 255, 255, .13); border-radius: 50%; overflow: hidden; background: #18161f; color: #fff; box-shadow: 0 10px 30px rgba(0, 0, 0, .55); }
+  .menu-inferior button::before, .menu-inferior button.tem-ativo::before { content: ""; display: block; position: absolute; inset: 0; width: auto; height: auto; margin: 0; border-radius: 0; }
+  .menu-inferior button .icone { display: none; }
+  .menu-inferior button span { position: absolute; z-index: 1; left: 0; right: 0; bottom: 8px; font-size: .7rem; line-height: 1.2; }
+  .menu-inferior button::after { content: ""; position: absolute; inset: 55% 0 0; background: linear-gradient(transparent, rgba(8, 7, 11, .92) 45%); }
+  .menu-inferior button.tem-ativo, .menu-inferior button[aria-expanded="true"] { color: #fff; border-color: var(--violeta-claro); background: #18161f; }
+  html.com-banner { --barra-inferior: calc(86px + var(--altura-anuncio, 0px) + var(--safe-bottom)); }
+
+  /* Painel "Mais": quadros com a pintura de cada tela */
+  .mais-fundo { inset: 0; }
+  .menu-inferior { z-index: 46; }
+  .menu-mais { left: 8px; right: 8px; padding: var(--sp-2) var(--sp-3) var(--sp-4); border: 0; border-radius: 32px; background: #121017; }
+  .mais-grade { gap: var(--sp-3) var(--sp-2); }
+  .mais-grade a { min-height: 0; justify-content: flex-start; gap: 6px; padding: 0; border: 0; background: none; }
+  .mais-grade a::before { content: ""; width: 100%; aspect-ratio: 1; border-radius: 22px; background: var(--foto, linear-gradient(135deg, #7440f2, #c9276f)) 88% center / auto 100%, var(--painel-2); }
+  .mais-grade a .icone { display: none; }
+  .mais-grade a[aria-current="page"] { background: none; color: var(--violeta-claro); }
+  .mais-grade a[aria-current="page"]::before { box-shadow: 0 0 0 3px var(--violeta-claro); }
+}
+@media (min-width: 701px) {
+  :root { --largura-conteudo: 1000px; }
+  .ola-oi { margin-top: 96px; font-size: 3.4rem; }
+  .ola-cartoes { grid-template-columns: 1.5fr 1fr; }
+  .ola-cartao { min-height: 330px; padding: var(--sp-5); }
+  .ola-tela { background-position: 92% 12%; }
+  .ola-cartao strong { font-size: 2rem; }
+  html:not(.tela-auth) .container > [data-pagina] > .jor-cabecalho { min-height: 270px; padding: var(--sp-6) var(--sp-8); background: linear-gradient(90deg, #0d0b14 52%, rgba(13, 11, 20, .5) 62%, transparent 76%), var(--foto, none) right center / auto 100% no-repeat, #0d0b14; }
+  html:not(.tela-auth) .jor-cabecalho .jor-titulo-bloco { max-width: 48%; }
+  html:not(.tela-auth) .jor-cabecalho h2 { font-size: 2.6rem; }
+  html:not(.tela-auth) .jor-cabecalho .jor-sub { font-size: 1rem; }
+  .menu { background: #100e16; border-right: 0; }
+  .menu a[aria-current="page"] { border-color: transparent; }
+}
+a.btn-principal, a.btn-secundario { text-decoration: none; }
+.mais-grade [data-rota="sobre"] { --foto: url("img/mascote-topo.webp"); }
+.mais-grade a[data-rota="sobre"]::before { background-position: 50% 20%; background-size: 120% auto; }
+@media (max-width: 380px) { .ola-cartao { padding: var(--sp-3); } .ola-cartao strong { font-size: 1.05rem; white-space: nowrap; } }
+/* Entrar e criar conta: a mesma luz no topo */
+html.tela-auth body { position: relative; }
+html.tela-auth body::before {
+  content: ""; position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: 300px; pointer-events: none; filter: blur(10px); opacity: .75;
+  background: linear-gradient(90deg, transparent 2%, #ff2e63 15%, #ff4f7d 27%, #8f7bff 42%, #6ea0ff 60%, #3f35ff 78%, #b3189b 90%, transparent 100%);
+  -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent);
+}
+html.tela-auth .auth-logo img { filter: brightness(0) invert(1); }
