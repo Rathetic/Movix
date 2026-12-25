@@ -9,6 +9,18 @@
 "use strict";
 const fs = require("fs"), path = require("path");
 const RAIZ = process.env.MOVIX_RAIZ || path.join(__dirname, ".."), PASTA = "docs/legal/", MOLDE = PASTA + "molde.html";
+// só na página que pede a senha; o mesmo bloco está no <head> do index.html
+const MOLDURA = `  <script>
+    /* Contra clickjacking: dentro de uma moldura (iframe) de OUTRO site, a página some e tenta sair dela, para ninguém ser levado a
+       tocar em botões escondidos. O cabeçalho HTTP que faria isso não existe no GitHub Pages. O app abre os documentos em moldura própria (permitido). */
+    (function () {
+      if (window.self === window.top) return;
+      try { if (window.top.location.origin === location.origin) return; } catch (e) {}
+      document.documentElement.style.setProperty("display", "none", "important");
+      try { window.top.location.replace(location.href); } catch (e) {}
+    })();
+  </script>
+`;
 const DOCUMENTOS = [
   { origem: "termos-de-uso.md", pagina: "termos.html", titulo: "Termos de Uso – MOVIX",
     descricao: "Regras de uso do MOVIX: planos Free e Premium, teste gratuito, assinaturas, cancelamento, responsabilidades e contato." },
@@ -17,7 +29,7 @@ const DOCUMENTOS = [
   { origem: "exclusao-de-conta.md", pagina: "excluir-conta.html", titulo: "Exclusão de conta – MOVIX",
     descricao: "Como pedir a exclusão da sua conta do MOVIX e dos dados guardados no servidor, como a identidade é confirmada e o que acontece com os dados.",
     estilo: "exclusao-de-conta.estilo.css", anexo: "exclusao-de-conta.formulario.html",
-    scripts: '  <script src="config.js"></script>\n  <script src="excluir-conta.js" defer></script>\n' }
+    scripts: MOLDURA + '  <script src="config.js"></script>\n  <script src="excluir-conta.js" defer></script>\n' }
 ];
 
 const escapar = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
