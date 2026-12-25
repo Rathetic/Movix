@@ -1690,6 +1690,12 @@ html:not(.sem-registros) .passos { grid-template-columns: 1fr !important; } html
 .passos-lista .feito i { background: #16392d; color: var(--verde); } .passos-lista .feito i::before { content: "\2713"; }
 .passos-ja { color: var(--texto-suave); font-size: var(--fs-sm); line-height: 1.5; } .passos-ja a { color: var(--violeta-claro); }
 .passos-pular { justify-self: start; min-height: var(--alvo-toque); padding: 0; border: 0; background: none; color: #dedae8; font: inherit; font-size: var(--fs-sm); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* Instalar o site no celular */
+.instalar { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--sp-3); padding: var(--sp-4); border-radius: 28px; background: var(--painel); }
+.instalar[hidden], .instalar [hidden] { display: none; }
+.instalar img { border-radius: 16px; }
+.instalar h2 { margin: 0 0 2px; font-size: 1.05rem; } .instalar p { color: #c9c3d9; font-size: var(--fs-sm); line-height: 1.4; }
+.instalar-acoes { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--sp-4); } .instalar-acoes .btn-principal { width: auto; margin: 0; padding: 0 28px; min-height: var(--alvo-toque); }
 .versiculo { padding: var(--sp-4) var(--sp-5); border: 0; background: var(--painel); }
 .versiculo p { font-size: var(--fs-base); }
 .versiculo .btn-link { margin-top: 0; }

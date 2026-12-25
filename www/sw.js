@@ -11,7 +11,7 @@ const ARQUIVOS = ["index.html", "style.css", "config.js", "registro.js", "guarda
   "privacidade.html", "termos.html", "excluir-conta.html", "excluir-conta.js", "manual.html", "fonts/inter-400.woff", "fonts/inter-600.woff", "fonts/inter-700.woff", "fonts/inter-800.woff",
   "img/logo-movix-finance-540.png", "img/mascote-topo.webp", "img/mascote-abastecer.webp", "img/mascote-meta.webp", "img/mascote-jornada.webp", "img/mascote-motorista.webp", "img/mascote-barbeira.webp", "img/mascote-descanso.webp",
   "img/tela-inicio.webp", "img/tela-jornada.webp", "img/tela-servicos.webp", "img/tela-clientes.webp", "img/tela-financeiro.webp", "img/tela-recebimentos.webp", "img/tela-graficos.webp", "img/tela-cofrinho.webp", "img/tela-recordes.webp", "img/tela-frete.webp", "img/tela-garagem.webp", "img/tela-planos.webp", "img/tela-conta.webp", "img/tela-backup.webp", "img/tela-ajuda.webp",
-  "img/apple-touch-icon.png", "img/favicon-16.png", "img/favicon-32.png", "img/favicon.ico"];
+  "manifest.webmanifest", "img/icon-192.png", "img/apple-touch-icon.png", "img/favicon-16.png", "img/favicon-32.png", "img/favicon.ico"];
 const MESMA_PUBLICACAO_MS = 60000;   // o GitHub Pages marca todos os arquivos de uma publicação com poucos segundos de diferença
 const semRede = new Set();           // páginas abertas a partir da cópia
 const endereco = (arquivo) => new URL(arquivo, self.registration.scope).href;

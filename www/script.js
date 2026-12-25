@@ -3747,6 +3747,35 @@ function iniciarPassos() {
   renderizarPassos();
 }
 
+/* --- Instalar o site no celular ---
+   O Chrome avisa quando dá para instalar (beforeinstallprompt). O iPhone não avisa: lá o cartão só explica o caminho.
+   No app Android e no site já instalado, nada aparece. */
+const CHAVE_INSTALAR = "movix:instalar-dispensado";   // "1" = tocou em "Agora não" neste aparelho
+function iniciarInstalar() {
+  const cartao = $("cartaoInstalar"); let pedido = null;
+  $("ajudaInstalar").hidden = appNativo();
+  const instalado = navigator.standalone === true || Boolean(window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+  let dispensado = false; try { dispensado = localStorage.getItem(CHAVE_INSTALAR) === "1"; } catch (erro) { /* mostra */ }
+  if (appNativo() || instalado) return;
+  const esconder = () => { cartao.hidden = true; pedido = null; };
+  window.addEventListener("beforeinstallprompt", (ev) => {
+    ev.preventDefault();                               // sem a faixa do navegador: quem decide a hora é a pessoa
+    pedido = ev;
+    cartao.hidden = dispensado;
+  });
+  window.addEventListener("appinstalled", () => { esconder(); toast("Movix instalado na tela inicial!"); });
+  $("btnInstalar").addEventListener("click", () => { if (!pedido) return; const p = pedido; esconder(); p.prompt(); });   // o pedido só vale uma vez
+  $("btnInstalarNao").addEventListener("click", () => {
+    dispensado = true; esconder();
+    try { localStorage.setItem(CHAVE_INSTALAR, "1"); } catch (erro) { /* vale só até fechar */ }
+  });
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) && /Safari/.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent)) {
+    $("instalarTexto").textContent = 'Toque em Compartilhar e em "Adicionar à Tela de Início". Lá o Movix começa vazio: leve seus registros pela conta ou por um backup.';
+    $("btnInstalar").hidden = true;
+    cartao.hidden = dispensado;
+  }
+}
+
 /* --- O mascote abre o Início: saudação, lucro do período escolhido e um recado --- */
 const CHAVE_OCULTAR = "movix:ocultar-valores";   // "1" = valores borrados neste aparelho
 let periodoOla = 0;                               // 0 hoje, 1 semana, 2 mês (posições de obterPeriodos)
@@ -4739,6 +4768,7 @@ function iniciar() {
   document.getElementById("btnExportar").addEventListener("click", exportarBackup);
   iniciarOla();
   iniciarPassos();
+  iniciarInstalar();
   document.getElementById("btnImportar").addEventListener("click", function () {
     campoArquivo.click();
   });

@@ -25,7 +25,8 @@
   <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=23">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css?v=24">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script src="capacitor.js"></script>
@@ -339,6 +340,15 @@
         <p><b>Movix</b><span id="olaFrase"></span></p>
       </div>
       <a href="#/financeiro" class="ola-registrar" data-com-registro><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar ganho ou despesa</a>
+      <!-- INSTALAR (script.js, iniciarInstalar): só no site, quando o navegador permite instalar e ainda não foi instalado -->
+      <div class="instalar" id="cartaoInstalar" data-com-registro role="region" aria-labelledby="instalarTitulo" hidden>
+        <img src="img/icon-192.png" width="56" height="56" alt="" loading="lazy">
+        <div><h2 id="instalarTitulo">Movix na tela inicial</h2><p id="instalarTexto">Abra com um toque, em tela cheia, sem procurar no navegador.</p></div>
+        <div class="instalar-acoes">
+          <button type="button" id="btnInstalar" class="btn-principal">Instalar</button>
+          <button type="button" id="btnInstalarNao" class="passos-pular">Agora não</button>
+        </div>
+      </div>
     </section>
 
     <!-- 0. PALAVRA DE INCENTIVO -->
@@ -1630,6 +1640,11 @@
           <details class="ajuda-item">
             <summary>Preciso criar uma conta?</summary>
             <p>Não. Em "Usar sem conta", os dados ficam só neste aparelho. Com uma conta e a sincronização ativada, uma parte dos dados vai para a nuvem e aparece nos seus outros aparelhos. Veja abaixo o que entra e o que não entra.</p>
+          </details>
+          <details class="ajuda-item" id="ajudaInstalar">
+            <summary>Posso deixar o Movix na tela inicial do celular?</summary>
+            <p><strong>Android (Chrome):</strong> abra o menu de três pontos e toque em "Instalar app" ou "Adicionar à tela inicial". Os registros deste navegador continuam lá.</p>
+            <p><strong>iPhone (Safari):</strong> toque em Compartilhar e depois em "Adicionar à Tela de Início". No iPhone, o Movix instalado começa vazio: entre com a sua conta e ative a sincronização, ou faça um backup no Safari e restaure no Movix instalado.</p>
           </details>
           <details class="ajuda-item">
             <summary>O que é sincronizado com a conta?</summary>
