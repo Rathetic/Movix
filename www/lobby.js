@@ -26,6 +26,7 @@ function aplicarTela(tela) {
   raiz.classList.toggle("lobby-ativo", tela !== "app");
   raiz.classList.toggle("tela-auth", tela === "auth");
   if (tela !== "app") window.scrollTo(0, 0);
+  if (tela === "auth") renderizarGoogle();
 }
 
 function telaInicial() {
