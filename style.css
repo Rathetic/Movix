@@ -84,9 +84,6 @@
 
   /* Layout e toque */
   --largura-conteudo: 920px;
-  --menu-largura: 250px;            /* barra lateral completa (computador) */
-  --menu-largura-compacta: 76px;   /* barra lateral compacta (tablet / recolhida) */
-  --nav-w: var(--menu-largura-compacta);
   --alvo-toque: 44px;                          /* tamanho mínimo confortável para toque */
   --safe-top: env(safe-area-inset-top, 0px);   /* áreas seguras (celular/Android) */
   --safe-right: env(safe-area-inset-right, 0px);
@@ -127,7 +124,7 @@ body {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4);
 }
 
-/* A navegação (barra lateral, barra inferior e "Mais") está na seção "Navegação", mais abaixo. */
+/* A navegação (menu em cima, barra inferior e "Mais") está na seção "Navegação", mais abaixo. */
 
 /* ===== 4. Superfícies: cards e painéis ===== */
 .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
@@ -350,8 +347,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .hodometro-linha { display: flex; gap: var(--sp-2); }
 .hodometro-linha input { flex: 1 1 auto; min-width: 0; }
 /* ===== Navegação (etapa 2) =====
-   • 1024 px ou mais : barra lateral completa (250 px), com botão para recolher
-   • 701 a 1023 px   : barra lateral compacta (só ícones; o nome aparece numa dica)
+   • 1120 px ou mais : menu em cima com 8 destinos + painel "Mais"
+   • 701 a 1119 px   : menu em cima com 5 destinos + painel "Mais"
    • 700 px ou menos : barra inferior com 5 destinos + painel "Mais"
    Todas usam os endereços #/inicio, #/jornada... e o nav.js mostra só a página escolhida. */
 .menu, .menu-inferior, .menu-mais, .mais-fundo { display: none; }
@@ -363,74 +360,53 @@ button:disabled { opacity: .5; cursor: not-allowed; }
    Não vale para o Lobby/login: lá o #sec-conta aparece sozinho (regra mais abaixo). */
 html.nav-pronta:not(.lobby-ativo) .container > [data-pagina]:not(.pagina-ativa) { display: none; }
 
-/* Dica com o nome do destino (barra compacta). Criada pelo nav.js. */
-.dica-menu {
-  position: fixed; z-index: 60; padding: 6px 10px; border-radius: var(--r-sm);
-  background: var(--painel-2); color: var(--texto); border: 1px solid var(--borda-forte); box-shadow: var(--sombra);
-  font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; pointer-events: none;
-  opacity: 0; transform: translate(-4px, -50%); transition: opacity var(--t-rapida), transform var(--t-rapida);
-}
-.dica-menu.mostrar { opacity: 1; transform: translate(0, -50%); }
-
-/* ---- Barra lateral: tablet e computador ---- */
+/* ---- Menu em cima: tablet e computador ---- */
 @media (min-width: 701px) {
-  .topo { display: none; }
-  body { padding-left: var(--nav-w); }
+  html { scroll-padding-top: 96px; }
+  html:not(.lobby-ativo) .container { padding-top: 100px; }
   .menu {
-    position: fixed; top: 0; left: 0; bottom: 0; z-index: 30; width: var(--nav-w);
-    display: flex; flex-direction: column; gap: var(--sp-4);
-    padding: 18px 12px calc(10px + var(--safe-bottom)); padding-left: max(12px, var(--safe-left));
-    overflow-x: hidden; overflow-y: auto; scrollbar-width: none; scroll-padding-bottom: 56px;
-    background: linear-gradient(180deg, var(--painel), var(--fundo)); border-right: 1px solid var(--borda);
-    transition: width var(--t-normal);
+    position: fixed; top: calc(14px + var(--safe-top)); left: 50%; z-index: 30; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 2px; height: 64px; padding: 0 9px 0 22px;
+    border: 1px solid rgba(255, 255, 255, .13); border-radius: 40px; background: rgba(18, 16, 25, .94); box-shadow: 0 14px 40px rgba(0, 0, 0, .45);
   }
-  .menu::-webkit-scrollbar { display: none; }
-  body { transition: padding-left var(--t-normal); }
-  .menu .brand { width: 168px; margin: 0 auto; padding: 0 0 4px; box-sizing: content-box; }
-  .menu .brand .brand-icone { display: none; width: 40px; height: 40px; margin: 0 auto; border-radius: var(--r-md); }
-  .menu-grupo { display: grid; gap: 2px; }
-  .menu-titulo { padding: 0 14px 4px; font-size: var(--fs-micro); font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--texto-suave); }
-  .menu a, .menu-recolher {
-    position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 0 14px;
-    border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--texto-suave);
-    font: inherit; font-size: var(--fs-sm); font-weight: 500; text-align: left; text-decoration: none; cursor: pointer;
-    transition: color var(--t-normal), background var(--t-normal), border-color var(--t-normal);
+  .menu .brand { flex: none; width: 74px; margin-right: 12px; }
+  .menu .brand img { filter: brightness(0) invert(1); }
+  .menu a {
+    display: flex; align-items: center; min-height: var(--alvo-toque); padding: 0 15px; border-radius: var(--r-pill); color: #dedae8;
+    font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; text-decoration: none; transition: color var(--t-normal), background var(--t-normal);
   }
-  .menu a .icone, .menu-recolher .icone { width: 1.3rem; height: 1.3rem; }
-  .menu a:hover, .menu-recolher:hover { color: var(--texto); background: var(--painel-2); }
-  .menu a[aria-current="page"] { color: var(--branco); font-weight: 600; background: var(--violeta-suave); border-color: var(--vidro-borda); }
-  .menu a[aria-current="page"] .icone { color: var(--violeta-claro); }
-  .menu a[aria-current="page"]::before { content: ""; position: absolute; left: -12px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--violeta-claro); }
-  /* Botão de recolher: fica sempre visível no rodapé da barra, mesmo se a lista precisar rolar */
-  .menu-recolher { display: none; margin-top: auto; position: sticky; bottom: 0; background: var(--fundo); }
-  .menu-recolher:hover { background: var(--painel-2); }
+  .menu a:hover { color: #fff; background: rgba(255, 255, 255, .1); }
+  .menu a[aria-current="page"] { color: #14101f; background: rgba(255, 255, 255, .94); }
+  .menu-mais-botao {
+    position: relative; flex: none; width: 48px; height: 48px; margin-left: 10px; padding: 0; border: 2px solid rgba(255, 255, 255, .28); border-radius: 50%;
+    overflow: hidden; background: url("img/mascote-topo.webp") 50% 24% / 172% auto, #18161f; color: #fff; font: inherit; cursor: pointer;
+  }
+  .menu-mais-botao::after { content: ""; position: absolute; inset: 40% 0 0; background: linear-gradient(transparent, rgba(8, 7, 11, .95) 55%); }
+  .menu-mais-botao span { position: absolute; z-index: 1; left: 0; right: 0; bottom: 4px; font-size: .7rem; font-weight: 700; line-height: 1.2; }
+  .menu-mais-botao:hover { border-color: #fff; }
+  .menu-mais-botao.tem-ativo, .menu-mais-botao[aria-expanded="true"] { border-color: var(--violeta-claro); box-shadow: 0 0 0 2px var(--violeta-claro); }
+  /* Painel "Mais": abre logo abaixo do menu */
+  .mais-fundo { display: block; position: fixed; inset: 0; z-index: 28; background: var(--fundo-overlay); }
+  .menu-mais {
+    display: block; position: fixed; top: calc(88px + var(--safe-top)); left: 50%; z-index: 29; width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 110px); margin-left: calc(min(620px, 100vw - 32px) / -2);
+    overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-5); border: 1px solid rgba(255, 255, 255, .13); border-radius: 32px; background: #121017; box-shadow: var(--sombra); animation: abrir-mais .18s ease both;
+  }
+  .mais-puxador { display: none; }
+  .mais-grade { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-4); }
+  .mais-grade a { display: flex; flex-direction: column; align-items: center; gap: 8px; border-radius: 22px; color: var(--texto); font-size: var(--fs-sm); font-weight: 600; text-align: center; text-decoration: none; }
+  .mais-grade a::before { content: ""; width: 100%; aspect-ratio: 1; border-radius: 22px; background: var(--foto, linear-gradient(135deg, #7440f2, #c9276f)) 88% center / auto 100%, var(--painel-2); }
+  .mais-grade a .icone { display: none; }
+  .mais-grade a:hover::before { box-shadow: 0 0 0 2px rgba(255, 255, 255, .4); }
+  .mais-grade a[aria-current="page"] { color: var(--violeta-claro); }
+  .mais-grade a[aria-current="page"]::before { box-shadow: 0 0 0 3px var(--violeta-claro); }
 }
-
-/* Tablet: sempre compacta */
-@media (min-width: 701px) and (max-width: 1023px) {
-  .menu .rotulo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .menu .menu-titulo { display: none; }
-  .menu .menu-grupo + .menu-grupo { padding-top: var(--sp-3); border-top: 1px solid var(--borda); }
-  .menu a, .menu-recolher { justify-content: center; padding: 0; }
-  .menu .brand { width: 40px; }
-  .menu .brand img.brand-completo { display: none; }
-  .menu .brand .brand-icone { display: block; }
+@media (min-width: 701px) and (max-width: 1119px) { .menu .so-larga { display: none; } }
+/* Com o menu largo, estas três já estão à vista: saem do "Mais" */
+@media (min-width: 1120px) {
+  .mais-grade :is([data-rota="clientes"], [data-rota="recebimentos"], [data-rota="garagem"]) { display: none; }
+  html:is([data-rota="clientes"], [data-rota="recebimentos"], [data-rota="garagem"]) .menu-mais-botao.tem-ativo:not([aria-expanded="true"]) { border-color: rgba(255, 255, 255, .28); box-shadow: none; }
 }
-
-/* Computador: completa, ou compacta se a pessoa recolher */
-@media (min-width: 1024px) {
-  :root { --nav-w: var(--menu-largura); }
-  :root.menu-recolhido { --nav-w: var(--menu-largura-compacta); }
-  .menu-recolher { display: flex; }
-  html.menu-recolhido .menu-recolher .icone { transform: scaleX(-1); }
-  html.menu-recolhido .menu .rotulo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  html.menu-recolhido .menu .menu-titulo { display: none; }
-  html.menu-recolhido .menu .menu-grupo + .menu-grupo { padding-top: var(--sp-3); border-top: 1px solid var(--borda); }
-  html.menu-recolhido .menu a, html.menu-recolhido .menu-recolher { justify-content: center; padding: 0; }
-  html.menu-recolhido .menu .brand { width: 40px; }
-  html.menu-recolhido .menu .brand img.brand-completo { display: none; }
-  html.menu-recolhido .menu .brand .brand-icone { display: block; }
-}
+@keyframes abrir-mais { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
 
 /* ---- Celular: barra inferior + painel "Mais" ---- */
 @media (max-width: 700px) {
@@ -494,7 +470,7 @@ html.lobby-ativo:not(.tela-auth) #lobby { display: flex; }
 .lobby-rodape { position: relative; margin-top: auto; padding-top: var(--sp-6); color: var(--texto-suave); font-size: .85rem; text-align: center; }
 
 /* Com a Lobby ativa, só ela (ou só o formulário de login/cadastro) aparece */
-html.lobby-ativo .menu, html.lobby-ativo .menu-inferior, html.lobby-ativo .menu-mais, html.lobby-ativo .mais-fundo, html.lobby-ativo .dica-menu,
+html.lobby-ativo .menu, html.lobby-ativo .menu-inferior, html.lobby-ativo .menu-mais, html.lobby-ativo .mais-fundo,
 html.lobby-ativo .topo, html.lobby-ativo .rodape { display: none !important; }
 html.lobby-ativo body { padding: 0 !important; }
 html.lobby-ativo:not(.tela-auth) .container { display: none; }
@@ -883,7 +859,7 @@ html.tela-auth .so-lobby { display: inline-block; margin: 0 0 var(--sp-2); }
 
 @media (min-width: 1100px) {
   .frete-grade { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "rota orc" "valores orc"; }
-  .frete-rota { grid-area: rota; } .frete-valores { grid-area: valores; } .frete-orcamento { grid-area: orc; position: sticky; top: var(--sp-4); }
+  .frete-rota { grid-area: rota; } .frete-valores { grid-area: valores; } .frete-orcamento { grid-area: orc; position: sticky; top: 96px; }
 }
 @media (max-width: 700px) { .frete #resultadoFrete > p.l > span:last-child { font-size: 1.5rem; } }
 
@@ -1357,9 +1333,6 @@ html.tela-auth .conta .auth-logo { margin-bottom: var(--sp-2); }
    altura, para o anúncio nunca ficar por cima de um botão do app. */
 html.com-banner body { padding-bottom: calc(var(--altura-anuncio, 0px) + var(--safe-bottom)); }
 html.com-banner .toast { bottom: calc(var(--sp-6) + var(--altura-anuncio, 0px) + var(--safe-bottom)); }
-@media (min-width: 701px) {
-  html.com-banner .menu { bottom: calc(var(--altura-anuncio, 0px) + var(--safe-bottom)); padding-bottom: 10px; }
-}
 @media (max-width: 700px) {
   html.com-banner { --barra-inferior: calc(69px + var(--altura-anuncio, 0px) + var(--safe-bottom)); }
   html.com-banner body { padding-bottom: calc(84px + var(--altura-anuncio, 0px) + var(--safe-bottom)); }
@@ -1662,7 +1635,7 @@ html[data-rota="inicio"]:not(.lobby-ativo) body::before {
 .topo-planos { padding: 0 16px; background: #fff; color: #14101f; }
 .topo .icone { width: 1.25rem; height: 1.25rem; }
 html[data-rota]:not(.lobby-ativo) body::before { left: 0; }
-@media (min-width: 701px) { html[data-rota]:not(.lobby-ativo) body::before { left: var(--nav-w); } .topo { position: absolute; right: 20px; top: 0; z-index: 5; } html:not([data-rota="inicio"]) .topo { display: none; } .topo-marca, .topo-avatar, .topo-planos { display: none; } }
+@media (min-width: 701px) { .topo { position: absolute; right: max(20px, calc(50% - var(--largura-conteudo) / 2)); top: 86px; z-index: 5; } html:not([data-rota="inicio"]) .topo { display: none; } .topo-marca, .topo-avatar, .topo-planos { display: none; } }
 
 /* Esconder valores (botão do olho) */
 .valores-ocultos :is(.card strong, #resumoFiltroHistorico, .ola-cartao strong, #olaFrase, .periodo p > span:last-child, .item .valor, .item .info small, .stat strong, .progresso-texto, #textoDiario, .gar-numeros span:last-child, #resumoTurnos span:last-child, .objetivo p, #notaRecebido, #resumoPessoal, #canvasGrafico, .cat-topo) { filter: blur(9px); user-select: none; }
@@ -1796,7 +1769,7 @@ html:not(.tela-auth) .jor-cabecalho .jor-sub { margin-top: 6px; color: #dedae8; 
 @media (min-width: 701px) {
   :root { --largura-conteudo: 1000px; }
   .passos { display: grid; grid-template-columns: 1.15fr 1fr; } .passos-tela { order: 2; height: auto; background-position: 88% center; } .passos-corpo { padding: var(--sp-5); }
-  .ola-oi { margin-top: 96px; font-size: 3.4rem; }
+  .ola-oi { margin-top: 64px; font-size: 3.4rem; }
   .ola-cartoes { grid-template-columns: 1.5fr 1fr; }
   .ola-cartao { min-height: 330px; padding: var(--sp-5); }
   .ola-tela { background-position: 92% 12%; }
@@ -1805,8 +1778,6 @@ html:not(.tela-auth) .jor-cabecalho .jor-sub { margin-top: 6px; color: #dedae8; 
   html:not(.tela-auth) .jor-cabecalho .jor-titulo-bloco { max-width: 48%; }
   html:not(.tela-auth) .jor-cabecalho h2 { font-size: 2.6rem; }
   html:not(.tela-auth) .jor-cabecalho .jor-sub { font-size: 1rem; }
-  .menu { background: #100e16; border-right: 0; }
-  .menu a[aria-current="page"] { border-color: transparent; }
 }
 a.btn-principal, a.btn-secundario { text-decoration: none; }
 .mais-grade [data-rota="sobre"] { --foto: url("img/mascote-topo.webp"); }
