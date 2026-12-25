@@ -3,7 +3,7 @@
 
 # Termos de Uso do MOVIX
 
-**Última atualização:** 25 de dezembro de 2026 (versão 2.3)
+**Última atualização:** 25 de dezembro de 2026 (versão 2.4)
 
 Estes Termos de Uso regem o uso do aplicativo MOVIX para Android e da versão do MOVIX que funciona no navegador. Leia com atenção. A forma como o MOVIX trata seus dados pessoais está na [Política de Privacidade](privacidade.html), que faz parte destes Termos.
 
@@ -73,7 +73,7 @@ Não é permitido:
 ### 7.1. Free
 
 - Gratuito, **sem prazo de validade**.
-- Inclui as funções principais: receitas e despesas, metas básicas, jornadas, combustível e manutenção, sincronização, uso sem internet, exportação e importação de dados.
+- Inclui as funções principais: receitas e despesas, metas básicas, jornadas, agenda de horários, combustível e manutenção, sincronização, uso sem internet, exportação e importação de dados.
 - Inclui também os perfis profissionais e os módulos Serviços, Clientes e Fidelidade, com estes limites: **até 5 serviços, até 10 clientes e 1 programa de fidelidade**. Se a conta já tiver mais do que isso (por exemplo, ao deixar o Premium), tudo continua disponível para consultar, editar, exportar e excluir; só não é possível cadastrar mais.
 - Permite **um veículo ativo**. Se a conta tiver mais veículos (por exemplo, ao deixar o Premium), os demais ficam arquivados, com todo o histórico preservado.
 - Pode exibir anúncios, nas condições do item 9.
@@ -85,7 +85,7 @@ Não é permitido:
 - **Premium anual:** R$ 119,90 por ano.
 - Inclui tudo do Free, com **veículos, serviços e clientes ilimitados**, **programas de fidelidade ilimitados** e **nenhum anúncio**.
 - Inclui também os indicadores avançados de rentabilidade, o controle de **produtos e materiais** com estoque, as **comissões** de profissionais, os **relatórios avançados** e a **exportação em planilha** (CSV).
-- **Sincronização das listas do trabalho:** clientes, serviços, atendimentos, programas de fidelidade, recebimentos, produtos, materiais e comissões ficam só no aparelho e nos backups que você exportar, até você ligar a sincronização deles em Conta. A opção vale para o Free e para o Premium.
+- **Sincronização das listas do trabalho:** clientes, serviços, agenda, atendimentos, programas de fidelidade, recebimentos, produtos, materiais e comissões ficam só no aparelho e nos backups que você exportar, até você ligar a sincronização deles em Conta. A opção vale para o Free e para o Premium.
 - Ao deixar o Premium, os produtos, os profissionais e as comissões já registrados continuam disponíveis para consultar, editar e excluir; só não é possível cadastrar mais.
 - Os preços podem ser alterados para novas contratações e renovações futuras, com aviso prévio. Mudanças de preço não afetam o período já pago.
 

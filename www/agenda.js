@@ -1,0 +1,247 @@
+/* =====================================================
+   Movix – agenda de horários
+   Horário: { id, data, hora "HH:MM", minutos (duração), nome (cópia do serviço), servicoId | null, preco, clienteId? ou quem? (nome sem
+   cadastro), observacao?, faltou?: true, atendimentoId? }. Fica em "motograna:agenda" (aparelho, backup e, com a escolha da pessoa, na conta).
+
+   REGRAS
+     • Marcar não mexe em dinheiro. O ganho só entra quando o atendimento é registrado, pelo formulário de Serviços (o mesmo de sempre:
+       fidelidade, comissão e materiais continuam valendo). O horário guarda o id desse atendimento, na mesma gravação.
+     • "Atendido" não é guardado: vale enquanto o atendimento existir. Excluiu o atendimento, o horário volta a ficar em aberto.
+     • Horário em cima de outro é permitido (duas pessoas atendendo), mas o app pergunta antes.
+     • O lembrete só abre o WhatsApp com a mensagem pronta. O app não avisa nem envia nada sozinho.
+   Aparece com o módulo Serviços ligado. Carregado depois do script.js, do sync.js e do editar.js.
+   ===================================================== */
+const RE_HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+const SEM_CADASTRO = "__sem";
+const DURACOES = [15, 30, 45, 60, 75, 90, 120, 150, 180, 240, 300, 360, 480];
+const DIAS_CURTOS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const DIAS_LONGOS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+let diaDaAgenda = dataParaTexto(new Date());
+let diaEscolhido = false;             // sem escolha, a agenda acompanha a virada do dia
+let horarioEmRegistro = null;         // id do horário cujo atendimento está aberto no formulário de Serviços
+
+const dataDe = (texto) => { const [a, m, d] = texto.split("-").map(Number); return new Date(a, m - 1, d); };
+const somarDias = (texto, n) => { const d = dataDe(texto); d.setDate(d.getDate() + n); return dataParaTexto(d); };
+const textoDuracao = (min) => (min < 60 ? min + " min" : Math.floor(min / 60) + " h" + (min % 60 ? " " + (min % 60) + " min" : ""));
+const nomeDoHorario = (h) => nomeDoCliente(h.clienteId) || h.quem || "";
+const horarioAtendido = (h) => Boolean(h.atendimentoId) && extras.atendimentos.some((a) => a.id === h.atendimentoId);
+const horarioAberto = (h) => !h.faltou && !horarioAtendido(h);
+const horariosDoDia = (dia) => extras.agenda.filter((h) => h.data === dia).sort((a, b) => a.hora.localeCompare(b.hora) || a.id.localeCompare(b.id));
+const agoraNaAgenda = () => { const d = new Date(); return { dia: dataParaTexto(d), hora: String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") }; };
+function minutosAbsolutos(data, hora) {        // sem fuso nem horário de verão: só para comparar horários entre si
+  const [a, m, d] = data.split("-").map(Number), [h, min] = hora.split(":").map(Number);
+  return Date.UTC(a, m - 1, d, h, min) / 60000;
+}
+function horarioEmCima(data, hora, minutos, idProprio) {
+  const ini = minutosAbsolutos(data, hora), fim = ini + minutos;
+  return extras.agenda.find((h) => { if (h.id === idProprio || h.faltou) return false; const i = minutosAbsolutos(h.data, h.hora); return i < fim && ini < i + h.minutos; });
+}
+const confirmarEmCima = (h) => !h || confirm("Você já tem " + h.nome + (nomeDoHorario(h) ? " com " + nomeDoHorario(h) : "") + " às " + h.hora + " (" + textoDuracao(h.minutos) + "). Marcar mesmo assim?");
+
+/* ---------- 1. Marcar ---------- */
+function preencherEscolhas() {
+  const troca = (id, opcoes) => {
+    const sel = $(id), antes = sel.value;
+    sel.innerHTML = "";
+    opcoes.forEach(([v, t]) => { const o = el("option", "", t); o.value = v; sel.append(o); });
+    if (opcoes.some(([v]) => v === antes)) sel.value = antes;
+    return sel.value !== antes;
+  };
+  const trocou = troca("agServico", [...servicosAtivos().map((s) => [s.id, s.nome + " • " + formatarMoeda(s.preco)]), [AVULSO, "Outro serviço (fora da lista)"]]);
+  troca("agCliente", [...(moduloAtivo("clientes") ? clientesOrdenados().map((c) => [c.id, c.nome]) : []), [SEM_CADASTRO, "Sem cadastro (só o nome)"]]);
+  if (trocou) aoEscolherServicoAgenda();
+  aoEscolherClienteAgenda();
+}
+const aoEscolherClienteAgenda = () => { $("blocoAgQuem").hidden = $("agCliente").value !== SEM_CADASTRO; };
+function aoEscolherServicoAgenda() {
+  const id = $("agServico").value, s = extras.servicos.find((x) => x.id === id);
+  $("blocoAgNome").hidden = id !== AVULSO;
+  $("agPreco").value = s ? s.preco : "";
+  const ultimo = s && extras.agenda.filter((h) => h.servicoId === id).sort((a, b) => b.id.localeCompare(a.id))[0];    // a duração usada da última vez
+  if (ultimo && DURACOES.includes(ultimo.minutos)) $("agMinutos").value = String(ultimo.minutos);
+}
+async function aoMarcarHorario(ev) {
+  ev.preventDefault();
+  const msg = (t) => aviso("mensagemAgenda", t, true), escolha = $("agServico").value, s = extras.servicos.find((x) => x.id === escolha);
+  const nome = s ? s.nome : $("agNome").value.trim(), cliente = extras.clientes.find((c) => c.id === $("agCliente").value), quem = cliente ? "" : $("agQuem").value.trim();
+  const data = $("agData").value, hora = $("agHora").value.slice(0, 5), minutos = Number($("agMinutos").value), preco = valorCampo("agPreco"), observacao = $("agObs").value.trim();
+  if (!nome) return msg("Dê um nome ao serviço.");
+  if (!cliente && !quem) return msg("Escolha o cliente ou escreva o nome de quem vem.");
+  if (!RE_DATA.test(data)) return msg("Informe a data.");
+  if (!RE_HORA.test(hora)) return msg("Informe a hora.");
+  if (!valorValido(preco)) return msg("Informe um preço válido (zero ou maior).");
+  if (!confirmarEmCima(horarioEmCima(data, hora, minutos))) return;
+  $("btnMarcarHorario").disabled = true;
+  const novo = { id: gerarId(), data, hora, minutos, nome: nome.slice(0, 60), servicoId: s ? s.id : null, preco: arred(preco), ...(cliente ? { clienteId: cliente.id } : { quem: quem.slice(0, 60) }),
+    ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) };
+  const erro = await gravarOuDesfazer(() => { extras.agenda.push(novo); salvarExtras("agenda"); });
+  $("btnMarcarHorario").disabled = false;
+  if (erro) return msg(erro);
+  ["agNome", "agQuem", "agObs", "agHora"].forEach((id) => { $(id).value = ""; });
+  aviso("mensagemAgenda", "Marcado: " + formatarData(data) + " às " + hora + ".", false);
+  mostrarDia(data);
+  renderizarAlertas();
+}
+
+/* ---------- 2. Atender, faltou, lembrar, editar ---------- */
+function registrarHorario(id) {                 // abre o formulário de Serviços já preenchido
+  const h = extras.agenda.find((x) => x.id === id);
+  if (!h || horarioAtendido(h)) return;
+  liberarAtendimento();
+  aviso("mensagemAtendimento", "", false);
+  horarioEmRegistro = id;
+  const noCatalogo = servicosAtivos().some((s) => s.id === h.servicoId);
+  $("atendServico").value = noCatalogo ? h.servicoId : AVULSO;
+  aoEscolherServicoAtendimento();
+  if (!noCatalogo) $("atendNome").value = h.nome;
+  $("atendCliente").value = nomeDoCliente(h.clienteId) ? h.clienteId : "";
+  atualizarBrinde();
+  $("atendPreco").value = $("atendValor").value = h.preco;
+  const hoje = dataParaTexto(new Date());
+  $("atendData").value = h.data > hoje ? hoje : h.data;
+  $("atendObs").value = (h.clienteId ? h.observacao || "" : [h.quem, h.observacao].filter(Boolean).join(" • ")).slice(0, 120);
+  mostrarHorarioEmRegistro();
+  location.hash = "#/servicos";
+  requestAnimationFrame(() => $("avisoHorario").scrollIntoView({ block: "start" }));
+}
+function mostrarHorarioEmRegistro() {
+  const h = extras.agenda.find((x) => x.id === horarioEmRegistro);
+  if (!h) horarioEmRegistro = null;
+  $("avisoHorario").hidden = !h;
+  if (h) $("textoHorario").textContent = "Horário de " + formatarData(h.data) + " às " + h.hora + (nomeDoHorario(h) ? ", " + nomeDoHorario(h) : "") + ". Confira o valor e registre.";
+}
+function soltarHorario() { horarioEmRegistro = null; mostrarHorarioEmRegistro(); }
+// Chamado por registrarAtendimento (script.js), dentro da mesma gravação: ou ficam o atendimento e o horário, ou nenhum dos dois
+function concluirHorario(atendimento) {
+  const h = extras.agenda.find((x) => x.id === horarioEmRegistro);
+  if (!h) return;
+  h.atendimentoId = atendimento.id;
+  delete h.faltou;
+  salvarExtras("agenda");
+}
+async function alternarFalta(id) {
+  const h = extras.agenda.find((x) => x.id === id);
+  if (!h) return;
+  const erro = await gravarOuDesfazer(() => { if (h.faltou) delete h.faltou; else h.faltou = true; salvarExtras("agenda"); });
+  if (erro) return toast(erro, true);
+  renderizarAgenda();
+  renderizarAlertas();
+}
+// Telefone brasileiro sem código do país ganha o 55; com "+" ou já completo, fica como está. Sem número, a pessoa escolhe o contato no WhatsApp.
+function telefoneDoWhats(texto) {
+  const t = String(texto || "").trim(), n = t.replace(/\D/g, "");
+  if (t.startsWith("+")) return n.length >= 8 ? n : "";
+  const semZero = n.replace(/^0+/, "");
+  return semZero.length === 10 || semZero.length === 11 ? "55" + semZero : /^55\d{10,11}$/.test(semZero) ? semZero : "";
+}
+function mensagemDeLembrete(h) {
+  const nome = nomeDoHorario(h).split(/\s+/)[0], hoje = dataParaTexto(new Date());
+  const dia = h.data === hoje ? "hoje" : h.data === somarDias(hoje, 1) ? "amanhã" : DIAS_LONGOS[dataDe(h.data).getDay()];
+  return "Oi" + (nome ? ", " + nome : "") + "! Passando para lembrar do seu horário: " + h.nome + ", " + dia + " (" + formatarData(h.data).slice(0, 5) + "), às " + h.hora + ". Se precisar mudar, me avise.";
+}
+function lembrarNoWhats(id) {
+  const h = extras.agenda.find((x) => x.id === id), c = h && extras.clientes.find((x) => x.id === h.clienteId);
+  if (h) window.open("https://wa.me/" + telefoneDoWhats(c && c.telefone) + "?text=" + encodeURIComponent(mensagemDeLembrete(h)), "_blank", "noopener");
+}
+EDITORES.agenda = {
+  titulo: "Editar horário",
+  campos: (h) => {
+    const servicos = servicosAtivos().map((s) => [s.id, s.nome]), atual = servicos.some(([id]) => id === h.servicoId) ? h.servicoId : AVULSO;
+    const clientes = clientesOrdenados().map((c) => [c.id, c.nome]), cliente = nomeDoCliente(h.clienteId) ? h.clienteId : SEM_CADASTRO;
+    return [entradaData("data", "Data", h.data), { nome: "hora", rotulo: "Hora", tipo: "time", valor: h.hora },
+      { nome: "minutos", rotulo: "Duração", tipo: "select", valor: String(h.minutos), opcoes: [...new Set([...DURACOES, h.minutos])].sort((a, b) => a - b).map((m) => [String(m), textoDuracao(m)]) },
+      { nome: "servico", rotulo: "Serviço", tipo: "select", valor: atual, opcoes: atual === AVULSO ? [[AVULSO, h.nome], ...servicos] : servicos },
+      { nome: "cliente", rotulo: "Cliente", tipo: "select", valor: cliente, opcoes: cliente === SEM_CADASTRO ? [[SEM_CADASTRO, (h.quem || "Sem nome") + " (sem cadastro)"], ...clientes] : clientes },
+      entradaNumero("preco", "Preço (R$)", h.preco), entradaTexto("observacao", "Observação (opcional)", h.observacao, { max: 120 })];
+  },
+  conferir: (v, h) => (!RE_HORA.test(v.hora.slice(0, 5)) ? "Informe a hora." : !Number.isFinite(v.preco) || !valorValido(v.preco) ? "Informe um preço válido (zero ou maior)."
+    : (v.data !== h.data || v.hora.slice(0, 5) !== h.hora || Number(v.minutos) > h.minutos) && !confirmarEmCima(horarioEmCima(v.data, v.hora.slice(0, 5), Number(v.minutos), h.id)) ? "Escolha outro horário." : ""),
+  gravar(h, v) {
+    Object.assign(h, { data: v.data, hora: v.hora.slice(0, 5), minutos: Number(v.minutos), preco: arred(v.preco) });
+    const s = extras.servicos.find((x) => x.id === v.servico);
+    if (s && s.id !== h.servicoId) { h.servicoId = s.id; h.nome = s.nome; }
+    if (v.cliente !== SEM_CADASTRO) { h.clienteId = v.cliente; delete h.quem; }
+    if (v.observacao) h.observacao = v.observacao; else delete h.observacao;
+    salvarExtras("agenda");
+    escolherDia(h.data);
+  }
+};
+
+/* ---------- 3. Tela ---------- */
+function escolherDia(dia) { diaDaAgenda = dia; diaEscolhido = dia !== dataParaTexto(new Date()); if ($("agData")) $("agData").value = dia; }
+function mostrarDia(dia) { escolherDia(dia); renderizarAgenda(); }
+function renderizarSemana() {
+  const box = $("agSemana"), hoje = dataParaTexto(new Date()), ini = somarDias(diaDaAgenda, -dataDe(diaDaAgenda).getDay());
+  box.innerHTML = "";
+  for (let i = 0; i < 7; i++) {
+    const dia = somarDias(ini, i), n = horariosDoDia(dia).filter((h) => !h.faltou).length, b = el("button", "ag-dia" + (dia === hoje ? " ag-hoje" : ""));
+    b.type = "button";
+    b.dataset.dia = dia;
+    b.setAttribute("aria-pressed", String(dia === diaDaAgenda));
+    b.setAttribute("aria-label", DIAS_LONGOS[i] + ", " + formatarData(dia) + (n ? ", " + n + (n === 1 ? " horário" : " horários") : ", livre"));
+    b.append(el("small", "", DIAS_CURTOS[i]), el("strong", "", String(dataDe(dia).getDate())), el("span", "ag-qtd", n ? String(n) : ""));
+    box.append(b);
+  }
+}
+function renderizarAgenda() {
+  if (!$("listaAgenda")) return;
+  const { dia: hoje, hora: agora } = agoraNaAgenda();
+  if (!diaEscolhido && diaDaAgenda !== hoje) escolherDia(hoje);
+  preencherEscolhas();
+  renderizarSemana();
+  const lista = horariosDoDia(diaDaAgenda), dia = dataDe(diaDaAgenda), rotulo = diaDaAgenda === hoje ? "Hoje" : diaDaAgenda === somarDias(hoje, 1) ? "Amanhã" : DIAS_LONGOS[dia.getDay()].replace(/^./, (l) => l.toUpperCase());
+  $("tituloDiaAgenda").textContent = rotulo + ", " + formatarData(diaDaAgenda);
+  $("btnAgHoje").hidden = diaDaAgenda === hoje;
+  const abertos = lista.filter(horarioAberto), ocupados = lista.filter((h) => !h.faltou);
+  $("resumoDiaAgenda").textContent = lista.length ? [ocupados.length + (ocupados.length === 1 ? " horário" : " horários"), textoDuracao(ocupados.reduce((s, h) => s + h.minutos, 0) || 0),
+    abertos.length ? "previsto: " + formatarMoeda(arred(abertos.reduce((s, h) => s + h.preco, 0))) : ""].filter(Boolean).join(" • ") : "";
+  const ul = $("listaAgenda");
+  ul.innerHTML = "";
+  if (!lista.length) listaVazia(ul, "Nenhum horário neste dia.");
+  lista.forEach((h) => {
+    const atendido = horarioAtendido(h), passou = !atendido && !h.faltou && (h.data < hoje || (h.data === hoje && h.hora < agora));
+    const estado = atendido ? "Atendido" : h.faltou ? "Faltou" : passou ? "Sem registro" : "";
+    const li = criarItem("ag-item com-acoes" + (atendido ? " ag-feito" : h.faltou ? " ag-faltou" : ""), h.hora + " • " + (nomeDoHorario(h) || "Sem nome"),
+      [h.nome, textoDuracao(h.minutos), formatarMoeda(h.preco), h.observacao || ""].filter(Boolean).join(" • "), estado,
+      () => removerExtra("agenda", h.id), atendido ? "Excluir este horário da agenda? O atendimento e o ganho continuam." : "Desmarcar este horário?", () => editarRegistro("agenda", h.id));
+    const botao = (texto, classe, fn) => { const b = el("button", classe, texto); b.type = "button"; b.setAttribute("aria-label", texto + ": " + h.hora + ", " + (nomeDoHorario(h) || h.nome)); b.addEventListener("click", fn); li.insertBefore(b, li.querySelector(".btn-editar")); };
+    if (!atendido && !h.faltou) {
+      botao("Registrar atendimento", "btn-alternar ag-atender", () => registrarHorario(h.id));
+      if (!passou) botao("Lembrar no WhatsApp", "btn-alternar", () => lembrarNoWhats(h.id));
+    }
+    if (!atendido && (passou || h.faltou)) botao(h.faltou ? "Desfazer falta" : "Faltou", "btn-alternar", () => alternarFalta(h.id));
+    ul.append(li);
+  });
+  mostrarHorarioEmRegistro();
+}
+// Para a Central de alertas do Início (script.js): o próximo de hoje e o que passou nos últimos 7 dias sem registro
+function alertasDaAgenda() {
+  if (!moduloAtivo("servicos") || !extras.agenda.length) return [];
+  const { dia: hoje, hora } = agoraNaAgenda(), itens = [], doDia = horariosDoDia(hoje).filter(horarioAberto).filter((h) => h.hora >= hora);
+  if (doDia.length) itens.push(["ok", "📅 Próximo horário: " + doDia[0].hora, [nomeDoHorario(doDia[0]), doDia[0].nome, doDia.length > 1 ? "mais " + (doDia.length - 1) + " hoje" : ""].filter(Boolean).join(" • ")]);
+  const atras = extras.agenda.filter((h) => horarioAberto(h) && h.data >= somarDias(hoje, -7) && (h.data < hoje || (h.data === hoje && minutosAbsolutos(h.data, h.hora) + h.minutos < minutosAbsolutos(hoje, hora)))).length;
+  if (atras) itens.push(["neutro", "📅 " + atras + (atras === 1 ? " horário passou" : " horários passaram") + " sem registro", "Na Agenda, registre o atendimento ou marque a falta."]);
+  return itens;
+}
+
+if ($("formAgenda")) {
+  DURACOES.forEach((m) => { const o = el("option", "", textoDuracao(m)); o.value = String(m); $("agMinutos").append(o); });
+  $("agMinutos").value = "30";
+  $("agData").value = diaDaAgenda;
+  $("formAgenda").addEventListener("submit", aoMarcarHorario);
+  $("agServico").addEventListener("change", aoEscolherServicoAgenda);
+  $("agCliente").addEventListener("change", aoEscolherClienteAgenda);
+  $("agSemana").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (b) mostrarDia(b.dataset.dia); });
+  $("btnAgAntes").addEventListener("click", () => mostrarDia(somarDias(diaDaAgenda, -7)));
+  $("btnAgDepois").addEventListener("click", () => mostrarDia(somarDias(diaDaAgenda, 7)));
+  $("btnAgHoje").addEventListener("click", () => mostrarDia(dataParaTexto(new Date())));
+  $("btnAgNovo").addEventListener("click", () => $("formAgenda").scrollIntoView({ block: "start" }));
+  $("btnSoltarHorario").addEventListener("click", soltarHorario);
+  window.addEventListener("hashchange", () => {
+    if (location.hash === "#/agenda") renderizarAgenda();                                              // a hora passou: "Sem registro" e o dia de hoje
+    if (horarioEmRegistro && location.hash !== "#/servicos") soltarHorario();     // saiu do formulário: o próximo atendimento não é deste horário
+  });
+  document.addEventListener("movix:modulos", renderizarAgenda);
+  renderizarAgenda();
+  renderizarAlertas();
+}

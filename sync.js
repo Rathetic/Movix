@@ -53,7 +53,7 @@ const CHAVES_DADOS = ["motograna:movimentacoes", "motograna:combustivel", "motog
   "motograna:veiculos", "motograna:metaSemanal", "motograna:metaMensal", "motograna:remuneracao", "motograna:perfil"];
 
 // Listas do trabalho: vão inteiras para registros_negocio (migration 021), só com a escolha da pessoa
-const LISTAS_NEGOCIO = ["servicos", "clientes", "atendimentos", "fontes", "turnoFontes", "pagamentosFonte", "produtos", "movimentosProduto", "profissionais", "pagamentosComissao"];
+const LISTAS_NEGOCIO = ["servicos", "clientes", "atendimentos", "fontes", "turnoFontes", "pagamentosFonte", "produtos", "movimentosProduto", "profissionais", "pagamentosComissao", "agenda"];
 const ORIGENS_NEGOCIO = ["servico", "produto", "comissao"];
 const chaveQueSincroniza = (k) => CHAVES_DADOS.includes(k) || (negocioLigado() && (k === CHAVE_FIDELIDADE || LISTAS_NEGOCIO.some((n) => CHAVES_EXTRAS[n] === k)));
 
@@ -952,7 +952,7 @@ async function ligarNegocio() {
   const uid = usuarioAtual();
   if (ligandoNegocio || !podeSincronizar() || negocioLigado()) return;
   if (!confirm("Sincronizar clientes, serviços e as listas do trabalho?\n\n"
-    + "• Vão para a sua conta: clientes (nome, telefone e observação), serviços, atendimentos, fidelidade, fontes e pagamentos recebidos, produtos, profissionais e comissões.\n"
+    + "• Vão para a sua conta: clientes (nome, telefone e observação), serviços, agenda, atendimentos, fidelidade, fontes e pagamentos recebidos, produtos, profissionais e comissões.\n"
     + "• Eles aparecem nos seus outros aparelhos em que você também ligar esta opção.\n"
     + "• Cada conta só vê os próprios dados. Você continua responsável pelos dados dos seus clientes e profissionais.\n"
     + "• Se você cadastrou o mesmo cliente ou serviço em dois aparelhos, ele aparece duas vezes: exclua um.\n\nNada é apagado deste aparelho.")) return;
@@ -1002,8 +1002,8 @@ function renderizarSyncNegocio(ativo) {
   const b = $("blocoSyncNegocio"), ligado = negocioLigado();
   if (b) {
     b.hidden = !ativo;
-    $("textoSyncNegocio").textContent = ligado ? "Clientes, serviços, atendimentos, fidelidade, recebimentos, produtos e comissões também são sincronizados."
-      : "Clientes, serviços, atendimentos, fidelidade, recebimentos, produtos e comissões estão só neste aparelho. Você pode guardá-los também na sua conta para usar em outro aparelho.";
+    $("textoSyncNegocio").textContent = ligado ? "Clientes, serviços, agenda, atendimentos, fidelidade, recebimentos, produtos e comissões também são sincronizados."
+      : "Clientes, serviços, agenda, atendimentos, fidelidade, recebimentos, produtos e comissões estão só neste aparelho. Você pode guardá-los também na sua conta para usar em outro aparelho.";
     $("btnNegocioLigar").hidden = ligado; $("btnNegocioDepois").hidden = ligado || (estadoSync && estadoSync.negocio === false); $("btnNegocioParar").hidden = !ligado;
     $("btnNegocioLigar").disabled = ligandoNegocio;
   }
@@ -1082,7 +1082,7 @@ const RELATORIO_CHAVE = "movix:relatorio-migracao";
 const BACKUP_ANTES_RESTAURAR_CHAVE = "movix:backup-antes-restauracao";
 const NOMES_TABELAS = { veiculos: "Veículos", abastecimentos: "Abastecimentos", manutencoes: "Manutenções", movimentacoes: "Movimentações", turnos: "Turnos", objetivos: "Objetivos", servicos: "Serviços", clientes: "Clientes", atendimentos: "Atendimentos",
   fontes: "Fontes de recebimento", turnoFontes: "Fonte de cada turno", pagamentosFonte: "Pagamentos das fontes", produtos: "Produtos e materiais", movimentosProduto: "Vendas e compras de produtos",
-  profissionais: "Profissionais", pagamentosComissao: "Pagamentos de comissão", fidelidade: "Programa de fidelidade" };
+  profissionais: "Profissionais", pagamentosComissao: "Pagamentos de comissão", agenda: "Horários marcados", fidelidade: "Programa de fidelidade" };
 
 const lerJson = (chave) => { try { return JSON.parse(localStorage.getItem(chave)); } catch (erro) { return null; } };
 const contar = (tipo, nome, n) => { resultadoSync[tipo][nome] = (resultadoSync[tipo][nome] || 0) + n; };

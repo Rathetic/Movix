@@ -3,7 +3,7 @@
 
 # Política de Privacidade do MOVIX
 
-**Última atualização:** 25 de dezembro de 2026 (versão 2.5)
+**Última atualização:** 25 de dezembro de 2026 (versão 2.6)
 
 Esta Política explica, de forma direta, quais dados o MOVIX trata, para quê, onde eles ficam, com quem são compartilhados e como você exerce os seus direitos. Ela vale para o aplicativo MOVIX para Android e para a versão do MOVIX que funciona no navegador.
 
@@ -41,6 +41,7 @@ O MOVIX é desenvolvido e mantido por **Rennan Da Silva Moreira Afonso**, pessoa
 - **Manutenções:** tipo, descrição, valor, km, data e lembretes (próximo km ou próxima data).
 - **Jornadas (turnos):** data, horário de início e de término, duração, pausas, ganhos, número de entregas, km rodados e o veículo usado.
 - **Serviços e atendimentos:** o catálogo de serviços (nome, preço sugerido e se está ativo) e cada atendimento registrado (serviço, data, preço de tabela, desconto, valor cobrado, observação opcional, cliente opcional e se foi brinde de fidelidade).
+- **Agenda:** os horários que você marca (data, hora, duração, serviço, preço, cliente ou o nome de quem vem, observação opcional e se a pessoa faltou).
 - **Programa de fidelidade:** a regra que você define (a cada quantos atendimentos e qual o brinde). Os selos de cada cliente são calculados a partir dos atendimentos.
 - **Produtos e materiais, no Premium (no aplicativo, PRO):** nome, custo, preço de venda, estoque e o registro de compras, vendas e ajustes, além dos materiais usados em cada atendimento.
 - **Comissões (Premium):** o nome dos profissionais que trabalham com você, a porcentagem de cada um, a comissão de cada atendimento e os pagamentos feitos (ver o item 3.3).
@@ -53,13 +54,14 @@ Esses dados são **informados por você**. O MOVIX não os busca em bancos, cart
 
 ### 3.3. Dados dos seus clientes e dos profissionais que trabalham com você
 
-- **Clientes (módulo Clientes):** nome do cliente e, se você quiser, telefone e uma observação curta, além do histórico de atendimentos ligados a ele.
+- **Clientes (módulo Clientes):** nome do cliente e, se você quiser, telefone e uma observação curta, além do histórico de atendimentos e dos horários marcados para ele. Na agenda, você também pode escrever só o nome de quem vem, sem cadastro.
 - **Profissionais (Comissões, no Premium):** nome do profissional, porcentagem de comissão, atendimentos em que ele recebeu comissão e pagamentos feitos a ele.
 - **Quem decide:** são dados de **outras pessoas**, que **você** escolhe registrar para organizar o seu trabalho. Você é responsável por ter um motivo legítimo para guardá-los, informar essas pessoas quando a lei exigir e registrar só o necessário. Não use a observação para dados sensíveis (como saúde, religião ou orientação sexual) nem para dados de crianças.
 - **Onde ficam:** no seu aparelho, nas cópias de segurança automáticas do aparelho e nos arquivos de backup que você exportar.
 - **No servidor, só se você quiser:** em Conta, a opção "Sincronizar clientes e serviços" guarda esses dados também no servidor, para aparecerem nos seus outros aparelhos. Ela vem **desligada**, e o aplicativo mostra o que será enviado antes de ligar. Nesse caso, você decide sobre os dados dessas pessoas e o MOVIX só os guarda para você (item 4.2). Você pode desligar quando quiser: o envio para, e o que já foi enviado continua na sua conta até você excluir os registros ou a conta.
 - **O que o MOVIX não faz:** não usa esses dados para outra finalidade, não os vende e não entra em contato com essas pessoas. O pagamento de uma comissão entra no Financeiro **sem o nome do profissional**.
-- **Como apagar:** exclua o cliente na tela Clientes (os atendimentos e os ganhos continuam, sem o nome dele). Um profissional sem comissão pendente pode ser excluído do cadastro; os atendimentos e pagamentos já registrados mantêm o nome dele até você editá-los ou excluí-los. Para apagar tudo do aparelho, apague os dados do aplicativo. Se a sincronização desses dados estiver ligada, excluir um registro também apaga o conteúdo dele no servidor; só o código do registro fica, para que os seus outros aparelhos também o excluam. As cópias de segurança do servidor podem mantê-lo por até 30 dias (item 4.2).
+- **Lembrete no WhatsApp:** o botão "Lembrar no WhatsApp" só abre o WhatsApp no número do cliente, com a mensagem pronta. O envio é feito por você e segue as regras desse serviço.
+- **Como apagar:** exclua o cliente na tela Clientes (os atendimentos, os ganhos e os horários marcados continuam, sem o nome dele). Um nome escrito direto na agenda sai quando você exclui o horário. Um profissional sem comissão pendente pode ser excluído do cadastro; os atendimentos e pagamentos já registrados mantêm o nome dele até você editá-los ou excluí-los. Para apagar tudo do aparelho, apague os dados do aplicativo. Se a sincronização desses dados estiver ligada, excluir um registro também apaga o conteúdo dele no servidor; só o código do registro fica, para que os seus outros aparelhos também o excluam. As cópias de segurança do servidor podem mantê-lo por até 30 dias (item 4.2).
 
 ### 3.4. Localização durante o turno
 
@@ -115,7 +117,7 @@ Os dados do aparelho continuam nele até você apagá-los, limpar os dados do ap
 
 Com uma conta, o servidor guarda os dados da conta e o perfil da conta (item 3.1). Com a sincronização ativa, guarda também os registros do item 3.2 (veículos, abastecimentos, manutenções, turnos, movimentações, objetivos, metas, remuneração e o veículo ativo), no banco de dados do MOVIX no **Supabase**. Cada conta só tem acesso aos próprios dados, por regras de acesso no banco de dados.
 
-**Se você ligar "Sincronizar clientes e serviços"** (item 3.3), o servidor guarda também: o catálogo de serviços, os atendimentos, os clientes, os programas de fidelidade, os produtos e materiais, os profissionais e as comissões, as fontes de recebimento, a fonte de cada turno e os pagamentos recebidos. Sem essa escolha, eles não são enviados.
+**Se você ligar "Sincronizar clientes e serviços"** (item 3.3), o servidor guarda também: o catálogo de serviços, a agenda, os atendimentos, os clientes, os programas de fidelidade, os produtos e materiais, os profissionais e as comissões, as fontes de recebimento, a fonte de cada turno e os pagamentos recebidos. Sem essa escolha, eles não são enviados.
 
 O perfil profissional (profissão e módulos) é guardado no servidor junto com as suas configurações.
 

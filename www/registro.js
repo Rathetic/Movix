@@ -125,7 +125,7 @@ const MovixRegistro = (function () {
      (a conferência é feita dentro de cada transação) e pede para atualizar. */
   const FORMATO = 1, MINIMO = 1;
   const LISTAS = ["movimentacoes", "combustivel", "estimativas", "manutencoes", "turnos", "objetivos", "veiculos", "servicos", "atendimentos", "clientes", "fontes", "turnoFontes", "pagamentosFonte",
-    "produtos", "movimentosProduto", "profissionais", "pagamentosComissao"];
+    "produtos", "movimentosProduto", "profissionais", "pagamentosComissao", "agenda"];
   const SYNC = "movix:sync", MARCA_PREF = "movix:marca:", EPOCA = "movix:epoca", MARCA_LISTA = "movix:lista:", SUMIDOS = "movix:sumidos", CAIXA = "movix:pendente:", MARCADOR_RESTAURACAO = "movix:backup-recuperacao";
   const PREFERENCIAS = ["metaSemanal", "metaMensal", "remuneracao", "perfil", "fidelidade", "veiculoAtivo", "turnoAtual", "turnoEncerrado", "atividadeJornada"].map((n) => "motograna:" + n).concat(SYNC);
   const chaveDaLista = (nome) => "motograna:" + nome;

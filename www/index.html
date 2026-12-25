@@ -107,6 +107,7 @@
     <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
     <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="i-log-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-crown" viewBox="0 0 24 24"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/></symbol>
@@ -254,6 +255,7 @@
     <a href="#/inicio" data-rota="inicio">Início</a>
     <a href="#/jornada" data-rota="jornada">Jornada</a>
     <a href="#/servicos" data-rota="servicos">Serviços</a>
+    <a href="#/agenda" data-rota="agenda" class="so-larga">Agenda</a>
     <a href="#/clientes" data-rota="clientes" class="so-larga">Clientes</a>
     <a href="#/financeiro" data-rota="financeiro">Financeiro</a>
     <a href="#/recebimentos" data-rota="recebimentos" class="so-larga">Recebimentos</a>
@@ -266,6 +268,7 @@
     <a href="#/inicio" data-rota="inicio"><svg class="icone" aria-hidden="true"><use href="#i-house"/></svg><span>Início</span></a>
     <a href="#/jornada" data-rota="jornada"><svg class="icone" aria-hidden="true"><use href="#i-timer"/></svg><span>Jornada</span></a>
     <a href="#/frete" data-rota="frete"><svg class="icone" aria-hidden="true"><use href="#i-route"/></svg><span>Frete</span></a>
+    <a href="#/agenda" data-rota="agenda"><svg class="icone" aria-hidden="true"><use href="#i-calendar"/></svg><span>Agenda</span></a>
     <a href="#/servicos" data-rota="servicos"><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg><span>Serviços</span></a>
     <a href="#/financeiro" data-rota="financeiro"><svg class="icone" aria-hidden="true"><use href="#i-wallet"/></svg><span>Financeiro</span></a>
     <button type="button" id="btnMais" aria-haspopup="dialog" aria-expanded="false" aria-controls="menuMais"><svg class="icone" aria-hidden="true"><use href="#i-ellipsis"/></svg><span>Mais</span></button>
@@ -274,6 +277,7 @@
   <div class="menu-mais" id="menuMais" role="dialog" aria-modal="true" aria-label="Mais opções" hidden>
     <div class="mais-puxador" aria-hidden="true"></div>
     <div class="mais-grade">
+      <a href="#/agenda" data-rota="agenda"><svg class="icone" aria-hidden="true"><use href="#i-calendar"/></svg><span>Agenda</span></a>
       <a href="#/clientes" data-rota="clientes"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg><span>Clientes</span></a>
       <a href="#/recebimentos" data-rota="recebimentos"><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg><span>Recebimentos</span></a>
       <a href="#/graficos" data-rota="graficos"><svg class="icone" aria-hidden="true"><use href="#i-chart-column"/></svg><span>Gráficos</span></a>
@@ -695,6 +699,7 @@
       <div class="serv-grade">
         <div class="jor-card serv-atendimento">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar atendimento</h3>
+          <div id="avisoHorario" class="ag-aviso" role="status" hidden><p id="textoHorario"></p><button type="button" id="btnSoltarHorario" class="btn-link">Não é deste horário</button></div>
           <form id="formAtendimento" novalidate>
             <label for="atendServico">Serviço</label>
             <select id="atendServico"></select>
@@ -853,6 +858,64 @@
             <summary>Pagamentos registrados</summary>
             <ul id="listaPagComissoes" class="historico"></ul>
           </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- AGENDA (agenda.js): horários marcados. Marcar não mexe em dinheiro; o ganho entra ao registrar o atendimento em Serviços. -->
+    <section data-pagina="agenda" class="servicos agenda" id="sec-agenda">
+
+      <header class="jor-cabecalho">
+        <div class="jor-titulo-bloco">
+          <h2><svg class="icone" aria-hidden="true"><use href="#i-calendar"/></svg> Agenda</h2>
+          <p class="jor-sub">Marque os horários dos clientes. O dinheiro só entra quando você registra o atendimento.</p>
+        </div>
+      </header>
+
+      <div class="serv-grade">
+        <div class="jor-card ag-dia-card">
+          <div class="ag-topo">
+            <button type="button" id="btnAgAntes" class="btn-secundario" aria-label="Semana anterior">‹</button>
+            <div id="agSemana" class="ag-semana" role="group" aria-label="Dias da semana"></div>
+            <button type="button" id="btnAgDepois" class="btn-secundario" aria-label="Próxima semana">›</button>
+          </div>
+          <h3 class="jor-secao"><span id="tituloDiaAgenda" aria-live="polite"></span><button type="button" id="btnAgHoje" class="btn-link" hidden>Voltar para hoje</button></h3>
+          <p id="resumoDiaAgenda" class="dica"></p>
+          <button type="button" id="btnAgNovo" class="btn-secundario ag-novo">+ Marcar horário</button>
+          <ul id="listaAgenda" class="historico"></ul>
+        </div>
+
+        <div class="jor-card">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Marcar horário</h3>
+          <form id="formAgenda" novalidate>
+            <div data-modulo="clientes">
+              <label for="agCliente">Cliente</label>
+              <select id="agCliente"></select>
+            </div>
+            <div id="blocoAgQuem" hidden>
+              <label for="agQuem">Nome de quem vem</label>
+              <input type="text" id="agQuem" maxlength="60" placeholder="Ex.: Ana Souza">
+            </div>
+            <label for="agServico">Serviço</label>
+            <select id="agServico"></select>
+            <div id="blocoAgNome" hidden>
+              <label for="agNome">Nome do serviço</label>
+              <input type="text" id="agNome" maxlength="60" placeholder="Ex.: Corte infantil">
+            </div>
+            <div class="linha-2">
+              <div><label for="agData">Data</label><input type="date" id="agData"></div>
+              <div><label for="agHora">Hora</label><input type="time" id="agHora"></div>
+            </div>
+            <div class="linha-2">
+              <div><label for="agMinutos">Duração</label><select id="agMinutos"></select></div>
+              <div><label for="agPreco">Preço (R$)</label><input type="number" id="agPreco" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+            </div>
+            <label for="agObs">Observação (opcional)</label>
+            <input type="text" id="agObs" maxlength="120" placeholder="Ex.: vem com o filho">
+            <p id="mensagemAgenda" class="aviso" role="status"></p>
+            <button type="submit" id="btnMarcarHorario" class="btn-principal">Marcar horário</button>
+          </form>
+          <p class="dica">Anote só o necessário. <span data-onde-negocio>Ficam neste aparelho e no seu backup.</span></p>
         </div>
       </div>
     </section>
@@ -1578,6 +1641,7 @@
             <li>Garagem com até 1 veículo</li>
             <li>Histórico de manutenção</li>
             <li>Recordes e desempenho</li>
+            <li>Agenda de horários</li>
             <li>Até 5 serviços, 10 clientes e 1 programa de fidelidade</li>
             <li>Backup e sincronização</li>
           </ul>
@@ -1595,7 +1659,7 @@
             <li>Relatórios avançados</li>
             <li>Exportação em planilha (Excel ou CSV)</li>
           </ul>
-          <p id="planoSoAparelho" class="dica">No Free e no PRO, clientes, serviços, atendimentos, fidelidade, recebimentos, produtos, materiais e comissões ficam só neste aparelho e no backup até você ligar a sincronização deles em <a href="#/conta">Conta</a>.</p>
+          <p id="planoSoAparelho" class="dica">No Free e no PRO, clientes, serviços, agenda, atendimentos, fidelidade, recebimentos, produtos, materiais e comissões ficam só neste aparelho e no backup até você ligar a sincronização deles em <a href="#/conta">Conta</a>.</p>
           <div id="blocoAssinar" class="plano-assinar" hidden>
             <button type="button" id="btnAssinarMensal" class="btn-principal btn-largo">Assinar mensal: R$ 12,90</button>
             <button type="button" id="btnAssinarAnual" class="btn-secundario btn-largo">Assinar anual: R$ 119,90</button>
@@ -1731,7 +1795,7 @@
           <details class="ajuda-item">
             <summary>O que é sincronizado com a conta?</summary>
             <p id="ajudaSincroniza">Depois de tocar em "Ativar sincronização", em <a href="#/conta">Conta</a>, vão para a nuvem: movimentações do Financeiro, veículos, abastecimentos, manutenções, turnos registrados, Cofrinho, metas, tarifa global e perfil profissional.</p>
-            <p id="ajudaNegocio"><strong>Só se você tocar em "Sincronizar clientes e serviços", em Conta:</strong> clientes, serviços, atendimentos, programa de fidelidade, fontes de recebimento, pagamentos das fontes, produtos e materiais, vendas e compras de produtos, profissionais e pagamentos de comissão. Ligue em cada aparelho em que quiser ver essas listas. Se o mesmo cliente foi cadastrado nos dois aparelhos, ele aparece duas vezes: exclua um.</p>
+            <p id="ajudaNegocio"><strong>Só se você tocar em "Sincronizar clientes e serviços", em Conta:</strong> clientes, serviços, horários marcados na agenda, atendimentos, programa de fidelidade, fontes de recebimento, pagamentos das fontes, produtos e materiais, vendas e compras de produtos, profissionais e pagamentos de comissão. Ligue em cada aparelho em que quiser ver essas listas. Se o mesmo cliente foi cadastrado nos dois aparelhos, ele aparece duas vezes: exclua um.</p>
             <p id="ajudaSoAparelho"><strong>Ficam só neste aparelho:</strong> estimativas de combustível, turno em andamento e ajustes do Frete.</p>
             <p>Se você perder ou trocar o aparelho, o que fica só nele não volta pela conta. Faça backup regularmente.</p>
           </details>
@@ -1859,6 +1923,21 @@
             <p>O ganho lançado por ele no Financeiro sai junto (o app avisa antes). Excluir um serviço da lista não apaga os atendimentos já registrados.</p>
           </details>
         </div>
+        <div class="jor-card ajuda-topico" id="ajudaAgenda" data-modulo="servicos">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-calendar"/></svg> Agenda</h3>
+          <details class="ajuda-item">
+            <summary>Como marco um horário?</summary>
+            <p>Em <a href="#/agenda">Agenda</a>, escolha o cliente (ou escreva o nome de quem vem), o serviço, o dia, a hora e a duração. Se já houver alguém nesse horário, o app avisa e você decide.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>O horário marcado entra no meu dinheiro?</summary>
+            <p>Não. O ganho só entra quando você toca em "Registrar atendimento" no horário e confirma o valor em Serviços. Se você excluir esse atendimento depois, o horário volta a ficar em aberto.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>O Movix avisa o cliente ou me avisa na hora?</summary>
+            <p>Não sozinho. O botão "Lembrar no WhatsApp" abre a conversa com a mensagem pronta, e você envia. O próximo horário do dia aparece nos alertas do Início quando você abre o app.</p>
+          </details>
+        </div>
         <div class="jor-card ajuda-topico" id="ajudaClientes" data-modulo="clientes">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg> Clientes</h3>
           <details class="ajuda-item">
@@ -1871,7 +1950,7 @@
           </details>
           <details class="ajuda-item">
             <summary>Se eu excluir um cliente, perco os atendimentos?</summary>
-            <p>Não. Os atendimentos e os ganhos continuam; eles só deixam de mostrar o nome do cliente.</p>
+            <p>Não. Os atendimentos, os ganhos e os horários marcados continuam; eles só deixam de mostrar o nome do cliente.</p>
           </details>
         </div>
         <div class="jor-card ajuda-topico" id="ajudaFidelidade" data-modulo="fidelidade">
@@ -1908,7 +1987,7 @@
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Planos e assinaturas</h3>
           <details class="ajuda-item">
             <summary>O que o Free inclui?</summary>
-            <p>Ganhos e despesas, movimentações, Jornada e turnos, fontes de recebimento, metas, Cofrinho, calculadora de combustível, fretes, histórico de manutenção, recordes e desempenho, backup e sincronização. Limites: até 1 veículo, 5 serviços, 10 clientes e 1 programa de fidelidade. Ao chegar no limite, o que você já cadastrou continua para consultar, editar, exportar e excluir; só não dá para cadastrar mais. É gratuito para sempre.</p>
+            <p>Ganhos e despesas, movimentações, Jornada e turnos, fontes de recebimento, agenda de horários, metas, Cofrinho, calculadora de combustível, fretes, histórico de manutenção, recordes e desempenho, backup e sincronização. Limites: até 1 veículo, 5 serviços, 10 clientes e 1 programa de fidelidade. Ao chegar no limite, o que você já cadastrou continua para consultar, editar, exportar e excluir; só não dá para cadastrar mais. É gratuito para sempre.</p>
           </details>
           <details class="ajuda-item">
             <summary>O que o PRO acrescenta?</summary>
@@ -2125,7 +2204,7 @@
        Qualquer falha (arquivo ausente/HTTP, erro de execução, objeto ou função ausentes, rejeição, resposta diferente
        de "ok" ou módulo que não responde) mostra a tela de erro e NÃO carrega nem inicializa o app: sem fallback. */
     (function () {
-      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "nav.js"];
+      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "nav.js"];
       var bloqueado = false, resolvido = false, preparando = false;
       window.__movixProtecaoLocal = true;
       function bloquear(detalhe) {

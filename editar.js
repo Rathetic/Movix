@@ -1,6 +1,6 @@
 /* =====================================================
    Movix – editar registros
-   Um só diálogo (#dlgEditar) para movimentações, abastecimentos, manutenções, turnos, atendimentos, serviços e clientes.
+   Um só diálogo (#dlgEditar) para movimentações, abastecimentos, manutenções, turnos, atendimentos, serviços e clientes (e horários: agenda.js).
 
    REGRAS
      • Registro que lançou algo no Financeiro: editar por qualquer um dos dois lados abre o registro de ORIGEM e grava os dois juntos,
@@ -164,7 +164,7 @@ function editarRegistro(nome, id) {
   editor.campos(registro).forEach((c) => {
     const r = el("label", "", c.rotulo), e = el(c.tipo === "select" ? "select" : "input");
     e.id = "editar-" + c.nome; r.htmlFor = e.id;
-    if (c.tipo === "select") c.opcoes.forEach((o) => { const x = el("option", "", o); x.value = o; e.append(x); });
+    if (c.tipo === "select") c.opcoes.forEach((o) => { const [v, t] = Array.isArray(o) ? o : [o, o], x = el("option", "", t); x.value = v; e.append(x); });
     else e.type = c.tipo;
     if (c.tipo === "number") { e.min = "0"; e.step = c.passo; e.inputMode = c.passo === "1" ? "numeric" : "decimal"; }
     if (c.max) e.maxLength = c.max;
