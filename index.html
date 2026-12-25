@@ -3,6 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Endurecimento de segurança do navegador. Observação: frame-ancestors e X-Frame-Options (anti-clickjacking)
+       só funcionam via cabeçalho HTTP e são ignorados em <meta>; o GitHub Pages não define cabeçalhos.
+       Aqui fica só o que o <meta> realmente aplica: bloquear plugins (object-src) e o sequestro de <base> (base-uri). -->
+  <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Movix – Sua jornada. Seu dinheiro. Seu controle.</title>
   <meta name="theme-color" content="#07050d">
   <meta name="description" content="Movix: controle financeiro para motoboys, motoristas de aplicativo e entregadores.">
