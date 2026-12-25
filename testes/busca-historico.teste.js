@@ -26,7 +26,7 @@ test("excluir o último registro do mês escolhido volta para todos os meses", (
 test("com poucas movimentações a busca não aparece; com muitas, o Mostrar mais conta só o que foi achado", async () => {
   await abrir(LISTA.slice(0, 5), (a, $) => assert.equal($("filtrosHistorico").hidden, true));
   await abrir(Array.from({ length: 130 }, (_, i) => m("i" + i, i % 2 ? "Par" : "Impar", "ganho", "iFood", 1, "2026-12-10")), (a, $, ids, buscar) => {
-    buscar("impar"); assert.equal($("listaHistorico").children.length, 50); assert.match($("contagemHistorico").textContent, /50 de 65/); $("btnMaisHistorico").click(); assert.equal($("listaHistorico").children.length, 65); assert.equal($("maisHistorico").hidden, true);
+    buscar("impar"); assert.equal($("listaHistorico").children.length, 10); assert.match($("contagemHistorico").textContent, /10 de 65/); $("btnMaisHistorico").click(); $("btnMaisHistorico").click(); assert.equal($("listaHistorico").children.length, 65); assert.equal($("maisHistorico").hidden, true);
   });
 });
 test("raiz e www iguais", () => { for (const f of ["script.js", "style.css"]) assert.equal(fs.readFileSync(path.join(RAIZ, f), "utf8"), fs.readFileSync(path.join(RAIZ, "www", f), "utf8"), f); });

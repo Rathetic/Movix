@@ -494,10 +494,17 @@ async function processarLinkDoEmail() {
 }
 
 /* ---------- 5b. Entrar com o Google ----------
-   O Supabase leva ao Google e volta com um código de uso único (?code=), trocado pela sessão com a prova que ficou nesta aba (PKCE):
-   um código aberto em outra aba ou aparelho não serve. O Movix nunca vê a senha do Google. No app Android o botão não aparece,
+   O Supabase leva ao Google e volta com um código de uso único (?code=), trocado pela sessão com a prova que ficou neste navegador (PKCE):
+   um código pedido em outro aparelho não serve. O Movix nunca vê a senha do Google. No app Android o botão não aparece,
    porque o Google não aceita login dentro de aplicativos como este. */
-const GOOGLE_CHAVE = "movix:google";     // sessionStorage: prova da tentativa em andamento, apagada na volta
+// Prova da tentativa em andamento: vale 10 minutos e é apagada na volta, com ou sem sucesso, ou na próxima abertura se a pessoa desistiu. Fica no localStorage: com sessionStorage, tentar de novo na mesma aba (Edge) falhou com a prova trocada.
+const GOOGLE_CHAVE = "movix:google", GOOGLE_VALIDADE_MS = 10 * 60000;
+function provaDoGoogle() {
+  try {
+    const t = JSON.parse(localStorage.getItem(GOOGLE_CHAVE)), idade = t ? Date.now() - t.em : NaN;
+    return typeof t.prova === "string" && idade >= 0 && idade < GOOGLE_VALIDADE_MS ? t.prova : null;
+  } catch (erro) { return null; }   // nenhuma tentativa em andamento
+}
 let consultaGoogle = null;               // uma consulta por abertura; só uma falha de rede permite outra
 
 const telaContaAberta = () => document.documentElement.classList.contains("tela-auth") || /^#\/conta\b/.test(location.hash);
@@ -523,9 +530,11 @@ async function aoEntrarComGoogle() {
   const botao = $("btnGoogle");
   botao.disabled = true;
   try {
-    const cfg = lerConfiguracao(), prova = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+    // Outro toque enquanto o Google ainda abre reaproveita a prova: qualquer das voltas serve. Uma prova nova invalidaria a primeira.
+    const cfg = lerConfiguracao(), prova = provaDoGoogle() || base64Url(crypto.getRandomValues(new Uint8Array(32)));
     const desafio = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(prova))));
-    sessionStorage.setItem(GOOGLE_CHAVE, prova);
+    localStorage.setItem(GOOGLE_CHAVE, JSON.stringify({ prova, em: Date.now() }));
+    toast("Abrindo o Google…");
     irParaEndereco(cfg.url + "/auth/v1/authorize?" + new URLSearchParams({ provider: "google", redirect_to: location.origin + location.pathname, code_challenge: desafio, code_challenge_method: "s256" }));
   } catch (erro) { mostrarErroGoogle("Não foi possível abrir o Google. Tente de novo ou entre com e-mail e senha."); }
   finally { setTimeout(() => { botao.disabled = false; }, 4000); }
@@ -534,14 +543,17 @@ let irParaEndereco = (url) => { location.assign(url); };
 
 // Volta do Google. Devolve true se o endereço era dessa volta (e então já foi tratado).
 async function processarVoltaDoGoogle() {
-  let prova = null;
-  try { prova = sessionStorage.getItem(GOOGLE_CHAVE); } catch (erro) { /* sem armazenamento: não há tentativa */ }
+  const prova = provaDoGoogle();
   const p = new URLSearchParams(location.search), codigo = p.get("code"), recusado = p.has("error") || p.has("error_code");
-  if (!prova || (!codigo && !recusado)) return false;
-  try { sessionStorage.removeItem(GOOGLE_CHAVE); } catch (erro) { /* ignora */ }
+  let tentou = false;
+  try {
+    tentou = localStorage.getItem(GOOGLE_CHAVE) !== null;
+    if (tentou && (codigo || recusado || !prova)) localStorage.removeItem(GOOGLE_CHAVE);
+  } catch (erro) { /* sem armazenamento: não há tentativa */ }
+  if (!tentou || (!codigo && !recusado)) return false;
   try { history.replaceState(history.state, "", location.pathname + (/access_token|error_description/.test(location.hash) ? "" : location.hash)); } catch (erro) { /* ignora */ }
   try {
-    if (!codigo) { const e = new Error("recusado"); e.recusado = true; throw e; }
+    if (!codigo || !prova) { const e = new Error("recusado"); e.recusado = true; throw e; }
     const d = await authFetch("/token?grant_type=pkce", { corpo: { auth_code: codigo, code_verifier: prova } });
     if (!tokensValidos(d) || !d.user || !d.user.id) throw new Error("resposta inválida");
     guardarSessao(d, d.user);
