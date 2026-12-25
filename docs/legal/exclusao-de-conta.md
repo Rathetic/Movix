@@ -21,7 +21,7 @@ Esta página explica como pedir a exclusão da sua conta do MOVIX e dos dados de
 ## 3. O que é apagado
 
 - A conta de acesso: e-mail, senha e nome.
-- Os registros guardados no servidor: movimentações (ganhos e despesas), veículos, abastecimentos, manutenções, turnos, objetivos do Cofrinho, metas, valores de remuneração, veículo ativo, perfil da conta, perfil profissional (profissão e módulos), as listas do trabalho, se você ligou a sincronização delas (clientes, serviços, atendimentos, programas de fidelidade, recebimentos, produtos, profissionais e comissões), e o registro técnico da primeira transferência de dados.
+- Os registros guardados no servidor: movimentações (ganhos e despesas), veículos, abastecimentos, manutenções, turnos, objetivos do Cofrinho, metas, valores de remuneração, veículo ativo, perfil da conta, perfil profissional (profissão e módulos), as listas do trabalho, se você ligou a sincronização delas (clientes, serviços, agenda, atendimentos, programas de fidelidade, recebimentos, produtos, profissionais e comissões), e o registro técnico da primeira transferência de dados.
 - Os registros ligados ao plano que só existem para a conta: o uso do teste do Premium (no aplicativo, PRO), o Premium Vitalício de fundador, o vínculo com o cadastro de cliente no Asaas e as tentativas de resgate de código.
 
 ## 4. O que é mantido
@@ -29,7 +29,7 @@ Esta página explica como pedir a exclusão da sua conta do MOVIX e dos dados de
 - **Registros de assinatura e pagamento** e o histórico de alterações de assinatura: ficam guardados **sem vínculo com a conta** (o identificador da conta é apagado deles), pelo tempo necessário para cumprir obrigações legais e fiscais e tratar contestações.
 - **O pedido de exclusão:** só as datas do pedido e da conclusão, sem nenhum dado pessoal.
 - **Cópias de segurança do servidor:** os dados da conta ainda podem existir nelas por até **30 dias** depois de apagados do servidor. Cada cópia é apagada ao fim desse prazo. Se uma cópia precisar ser restaurada, as contas já excluídas são apagadas de novo.
-- **Dados no seu aparelho:** a exclusão da conta não apaga o que está guardado no celular ou no navegador, nem as cópias de segurança automáticas do aparelho. Isso inclui o catálogo de serviços, os atendimentos, os clientes, os programas de fidelidade, os produtos e materiais, os profissionais, as comissões, as fontes de recebimento e os pagamentos recebidos. Para apagar, limpe os dados do aplicativo nas configurações do Android ou desinstale o app. No navegador, apague os dados do site.
+- **Dados no seu aparelho:** a exclusão da conta não apaga o que está guardado no celular ou no navegador, nem as cópias de segurança automáticas do aparelho. Isso inclui o catálogo de serviços, a agenda, os atendimentos, os clientes, os programas de fidelidade, os produtos e materiais, os profissionais, as comissões, as fontes de recebimento e os pagamentos recebidos. Para apagar, limpe os dados do aplicativo nas configurações do Android ou desinstale o app. No navegador, apague os dados do site.
 - **Arquivos de backup que você exportou:** ficam onde você os salvou.
 - **Serviços de terceiros:** a Google Play e o Asaas guardam os dados das compras e cobranças feitas com eles, conforme as políticas de cada um.
 

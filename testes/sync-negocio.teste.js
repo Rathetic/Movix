@@ -3,7 +3,7 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert/strict");
 const { criarApp, appLogado, mov, SEED_BASE } = require("./_app"), { SupabaseFake } = require("./_supabase_fake");
-const LISTAS = ["servicos", "clientes", "atendimentos", "fontes", "turnoFontes", "pagamentosFonte", "produtos", "movimentosProduto", "profissionais", "pagamentosComissao"];
+const LISTAS = ["servicos", "clientes", "atendimentos", "fontes", "turnoFontes", "pagamentosFonte", "produtos", "movimentosProduto", "profissionais", "pagamentosComissao", "agenda"];
 const dia = "2026-11-10";
 const SEMENTE = () => ({
   "motograna:servicos": [{ id: "s1", nome: "Corte", preco: 50, ativo: true }], "motograna:clientes": [{ id: "c1", nome: "Cliente Um", telefone: "11900000000", obs: "" }],
@@ -11,6 +11,7 @@ const SEMENTE = () => ({
   "motograna:fontes": [{ id: "f1", nome: "Empresa X", dataInicio: dia, ativa: true }], "motograna:turnoFontes": [{ id: "t1", fonteId: "f1" }], "motograna:pagamentosFonte": [{ id: "pf1", fonteId: "f1", valor: 30, data: dia, obs: "" }],
   "motograna:produtos": [{ id: "pr1", nome: "Pomada", custo: 10, preco: 25, estoque: 3 }], "motograna:movimentosProduto": [{ id: "mp1", produtoId: "pr1", nome: "Pomada", tipo: "venda", qtd: 1, valor: 25, custo: 10, data: dia }],
   "motograna:profissionais": [{ id: "p1", nome: "Ajudante", percentual: 10, ativo: true }], "motograna:pagamentosComissao": [{ id: "pc1", profissionalId: "p1", nome: "Ajudante", valor: 5, data: dia }],
+  "motograna:agenda": [{ id: "h1", data: dia, hora: "09:00", minutos: 30, nome: "Corte", servicoId: "s1", preco: 50, clienteId: "c1", atendimentoId: "a1" }],
   "motograna:fidelidade": { meta: 8, recompensa: "Um corte", extras: [{ id: "x1", meta: 5, recompensa: "Barba" }] },
   "motograna:movimentacoes": [mov(1), mov(2, { descricao: "Corte", valor: 50, data: dia, origem: { tipo: "servico", id: "a1" } }), mov(3, { descricao: "Pomada", valor: 25, data: dia, origem: { tipo: "produto", id: "mp1" } }),
     mov(4, { tipo: "despesa", descricao: "Comissão", valor: 5, data: dia, origem: { tipo: "comissao", id: "pc1" } })]
@@ -81,7 +82,7 @@ test("dados inválidos vindos do servidor são descartados; emoji cortado não t
 }));
 test("resposta perdida no meio do envio: tenta de novo e não duplica", com(async (srv, abrir) => {
   const a = await abrir(SEMENTE()); await ciclo(a); let quebrou = false; srv.depois = (r) => { if (!quebrou && r.metodo === "POST" && r.tabela === "registros_negocio") { quebrou = true; throw new TypeError("Failed to fetch"); } };
-  await ligar(a); await ciclo(a); assert.ok(quebrou); assert.equal(a.ev("contarPendencias()"), 0); assert.equal(srv.linhas("registros_negocio", "u1").length, 11);
+  await ligar(a); await ciclo(a); assert.ok(quebrou); assert.equal(a.ev("contarPendencias()"), 0); assert.equal(srv.linhas("registros_negocio", "u1").length, 12);
 }));
 test("a escolha é da conta: outra pessoa no mesmo aparelho escolhe de novo", com(async (srv, abrir) => {
   const a = await abrir(SEMENTE()); await ciclo(a); await ligar(a); const s = srv.usuario("u2");

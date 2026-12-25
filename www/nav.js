@@ -22,6 +22,7 @@
     frete: "Frete",
     servicos: "Serviços",
     clientes: "Clientes",
+    agenda: "Agenda",
     financeiro: "Financeiro",
     recebimentos: "Recebimentos",
     graficos: "Gráficos",
@@ -43,11 +44,11 @@
   const ROTAS_ANTIGAS = { combustivel: { rota: "garagem", area: "combustivel" } };
   const ROTA_PADRAO = "inicio";
   // Rotas que ficam dentro do botão "Mais" (para ele ficar destacado quando uma delas está aberta)
-  const ROTAS_DO_MAIS = ["clientes", "recebimentos", "graficos", "garagem", "cofrinho", "recordes", "planos", "conta", "backup", "ajuda", "sobre"];
+  const ROTAS_DO_MAIS = ["agenda", "clientes", "recebimentos", "graficos", "garagem", "cofrinho", "recordes", "planos", "conta", "backup", "ajuda", "sobre"];
   // Endereços antigos (#sec-...) continuam funcionando: levam para a página que hoje contém a seção
   const ENDERECOS_ANTIGOS = {
     "sec-resumo": "inicio", "sec-alertas": "inicio", "sec-hoje": "inicio",
-    "sec-graficos": "graficos", "sec-combustivel": "garagem/combustivel", "sec-frete": "frete", "sec-servicos": "servicos", "sec-clientes": "clientes", "sec-recebimentos": "recebimentos",
+    "sec-graficos": "graficos", "sec-combustivel": "garagem/combustivel", "sec-frete": "frete", "sec-servicos": "servicos", "sec-clientes": "clientes", "sec-agenda": "agenda", "sec-recebimentos": "recebimentos",
     "sec-manutencao": "garagem", "sec-jornada": "jornada", "sec-cofrinho": "cofrinho",
     "sec-recordes": "recordes", "sec-conta": "conta", "sec-backup": "backup",
     "sec-ajuda": "ajuda", "sec-sobre": "sobre"
@@ -55,12 +56,14 @@
 
   const raiz = document.documentElement;
   // módulos do perfil profissional (MOVIX 2.0, etapa 2): o script.js põe estas classes no <html> quando o módulo está desligado
-  const CLASSES_SEM_MODULO = { garagem: "sem-modulo-garagem", jornada: "sem-modulo-jornada", frete: "sem-modulo-frete", servicos: "sem-modulo-servicos", clientes: "sem-modulo-clientes", fidelidade: "sem-modulo-fidelidade" };
+  const CLASSES_SEM_MODULO = { garagem: "sem-modulo-garagem", jornada: "sem-modulo-jornada", frete: "sem-modulo-frete", servicos: "sem-modulo-servicos", agenda: "sem-modulo-servicos", clientes: "sem-modulo-clientes", fidelidade: "sem-modulo-fidelidade" };
   const moduloDesligado = (rota) => Boolean(CLASSES_SEM_MODULO[rota]) && raiz.classList.contains(CLASSES_SEM_MODULO[rota]);
   let rotaAtual = null;
   let areaAtual = null;    // área aberta dentro da página (null = página sem áreas)
   let eraLobby = raiz.classList.contains("lobby-ativo");
 
+  // na barra de baixo a Agenda só cabe para quem não usa Jornada nem Frete (style.css)
+  const agendaNaBarra = () => ["jornada", "frete"].every(moduloDesligado);
   const emLobby = () => raiz.classList.contains("lobby-ativo");
   const porId = (id) => document.getElementById(id);
 
@@ -123,7 +126,7 @@
       el.classList.toggle("ativa", ativa);
       if (ativa) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current");
     });
-    botoesMais().forEach((b) => b.classList.toggle("tem-ativo", ROTAS_DO_MAIS.indexOf(rota) !== -1));
+    botoesMais().forEach((b) => b.classList.toggle("tem-ativo", ROTAS_DO_MAIS.indexOf(rota) !== -1 && !(rota === "agenda" && agendaNaBarra())));
     raiz.dataset.rota = rota;
     if (area) raiz.dataset.area = area; else delete raiz.dataset.area;
     const nomeArea = area && area !== AREAS[rota].padrao ? AREAS[rota].nomes[area] + " – " : "";
