@@ -218,7 +218,7 @@
         <div class="lobby-faq">
           <details><summary>O Movix é grátis mesmo?</summary><p>É. O plano Free é gratuito para sempre e já registra ganhos, despesas, jornada, combustível, frete e metas.</p></details>
           <details><summary>Ele se conecta ao meu banco?</summary><p>Não. O Movix nunca pede senha de banco e não movimenta o seu dinheiro. Você registra o que ganhou e gastou, e ele faz as contas.</p></details>
-          <details><summary>Preciso criar conta?</summary><p>Não. Você pode usar sem conta, e tudo fica só neste aparelho. Com conta, suas movimentações, veículos, turnos, Cofrinho e metas aparecem também em outro aparelho. Clientes, serviços e atendimentos ficam só no aparelho e no backup.</p></details>
+          <details><summary>Preciso criar conta?</summary><p>Não. Você pode usar sem conta, e tudo fica só neste aparelho. Com conta, suas movimentações, veículos, turnos, Cofrinho e metas aparecem também em outro aparelho. Clientes, serviços e atendimentos vão junto se você ligar essa opção em Conta.</p></details>
           <details><summary>Funciona sem internet?</summary><p>Sim. Depois de aberto uma vez com internet, o Movix abre e registra mesmo sem sinal.</p></details>
           <details data-so-venda hidden><summary>Posso desistir do PRO?</summary><p>Pode. Você tem até 7 dias depois da contratação para desistir e receber o valor de volta.</p></details>
         </div>
@@ -858,7 +858,7 @@
     </section>
 
     <!-- CLIENTES (MOVIX 2.0, etapa 6): cadastro simples e histórico de atendimentos por cliente. Dados de terceiros que o
-         usuário guarda para o próprio trabalho: ficam neste aparelho e no backup. Módulo do perfil profissional. -->
+         usuário guarda para o próprio trabalho: ficam neste aparelho e no backup, e só vão para a conta se a pessoa ligar (sync.js 7.1). Módulo do perfil profissional. -->
     <section data-pagina="clientes" class="clientes" id="sec-clientes">
 
       <header class="jor-cabecalho">
@@ -879,7 +879,7 @@
             <input type="tel" id="clienteTelefone" maxlength="20" inputmode="tel" placeholder="(11) 98888-7777">
             <label for="clienteObs">Observação (opcional)</label>
             <input type="text" id="clienteObs" maxlength="120" placeholder="Ex.: prefere máquina 2">
-            <p class="dica">Guarde só o necessário. Os clientes ficam neste aparelho e no seu backup.</p>
+            <p class="dica">Guarde só o necessário. <span data-onde-negocio>Ficam neste aparelho e no seu backup.</span></p>
             <p id="mensagemCliente" class="aviso" role="status"></p>
             <button type="submit" class="btn-principal">Adicionar cliente</button>
           </form>
@@ -1374,7 +1374,7 @@
       <p id="contaAviso" class="alerta" hidden></p>
 
       <div id="contaVisitante" hidden>
-        <p class="dica">Com uma conta você pode sincronizar movimentações, veículos, turnos, Cofrinho e metas entre aparelhos. Clientes, serviços e atendimentos ficam só neste aparelho: guarde-os com o backup.</p>
+        <p class="dica">Com uma conta você pode sincronizar movimentações, veículos, turnos, Cofrinho e metas entre aparelhos. Clientes, serviços e atendimentos também, se você ligar essa opção.</p>
         <div class="abas" id="abasConta">
           <button type="button" class="aba ativa" data-modo="entrar">Entrar</button>
           <button type="button" class="aba" data-modo="criar">Criar conta</button>
@@ -1441,6 +1441,15 @@
           <div id="botoesSync" class="botoes-backup" hidden>
             <button type="button" id="btnSyncAgora" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-refresh-cw"/></svg> Sincronizar agora</button>
             <button type="button" id="btnSyncPausar" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-pause"/></svg> Pausar</button>
+          </div>
+          <div id="blocoSyncNegocio" class="espaco-topo" role="group" aria-labelledby="tituloSyncNegocio" hidden>
+            <h4 id="tituloSyncNegocio" class="orc-titulo">Clientes e serviços</h4>
+            <p id="textoSyncNegocio" class="dica"></p>
+            <div class="botoes-backup">
+              <button type="button" id="btnNegocioLigar" class="btn-principal"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg> Sincronizar clientes e serviços</button>
+              <button type="button" id="btnNegocioDepois" class="btn-secundario">Agora não</button>
+              <button type="button" id="btnNegocioParar" class="btn-secundario" hidden>Não sincronizar mais</button>
+            </div>
           </div>
           <div id="botoesMigracao" class="botoes-backup espaco-topo" hidden>
             <button type="button" id="btnDuplicatas" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-search"/></svg> Procurar duplicatas</button>
@@ -1586,7 +1595,7 @@
             <li>Relatórios avançados</li>
             <li>Exportação em planilha (Excel ou CSV)</li>
           </ul>
-          <p id="planoSoAparelho" class="dica">Também no PRO, clientes, serviços, atendimentos, fidelidade, produtos, materiais e comissões ficam só neste aparelho e no backup: não são sincronizados com a conta.</p>
+          <p id="planoSoAparelho" class="dica">No Free e no PRO, clientes, serviços, atendimentos, fidelidade, recebimentos, produtos, materiais e comissões ficam só neste aparelho e no backup até você ligar a sincronização deles em <a href="#/conta">Conta</a>.</p>
           <div id="blocoAssinar" class="plano-assinar" hidden>
             <button type="button" id="btnAssinarMensal" class="btn-principal btn-largo">Assinar mensal: R$ 12,90</button>
             <button type="button" id="btnAssinarAnual" class="btn-secundario btn-largo">Assinar anual: R$ 119,90</button>
@@ -1632,7 +1641,7 @@
         </div>
       </header>
       <div class="painel">
-      <p class="dica">Salve seus registros em um arquivo para guardar ou levar para outro aparelho. Faça isso regularmente: clientes, serviços e atendimentos não são sincronizados com a conta.</p>
+      <p class="dica">Salve seus registros em um arquivo para guardar ou levar para outro aparelho. Faça isso regularmente: clientes, serviços e atendimentos só são sincronizados se você ligar essa opção em Conta.</p>
       <p class="dica">O arquivo não tem senha: quem abrir vê seus valores e os dados dos seus clientes. Guarde em um lugar só seu e não mande para outras pessoas.</p>
       <div class="botoes-backup">
         <button type="button" id="btnExportar" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-download"/></svg> Exportar backup</button>
@@ -1722,12 +1731,13 @@
           <details class="ajuda-item">
             <summary>O que é sincronizado com a conta?</summary>
             <p id="ajudaSincroniza">Depois de tocar em "Ativar sincronização", em <a href="#/conta">Conta</a>, vão para a nuvem: movimentações do Financeiro, veículos, abastecimentos, manutenções, turnos registrados, Cofrinho, metas, tarifa global e perfil profissional.</p>
-            <p id="ajudaSoAparelho"><strong>Ficam só neste aparelho:</strong> clientes, serviços, atendimentos, programa de fidelidade, fontes de recebimento, pagamentos das fontes, estimativas de combustível, turno em andamento e ajustes do Frete, além de produtos, vendas e compras de produtos, profissionais e pagamentos de comissão. O ganho lançado por um atendimento é sincronizado como movimentação, mas o atendimento não.</p>
+            <p id="ajudaNegocio"><strong>Só se você tocar em "Sincronizar clientes e serviços", em Conta:</strong> clientes, serviços, atendimentos, programa de fidelidade, fontes de recebimento, pagamentos das fontes, produtos e materiais, vendas e compras de produtos, profissionais e pagamentos de comissão. Ligue em cada aparelho em que quiser ver essas listas. Se o mesmo cliente foi cadastrado nos dois aparelhos, ele aparece duas vezes: exclua um.</p>
+            <p id="ajudaSoAparelho"><strong>Ficam só neste aparelho:</strong> estimativas de combustível, turno em andamento e ajustes do Frete.</p>
             <p>Se você perder ou trocar o aparelho, o que fica só nele não volta pela conta. Faça backup regularmente.</p>
           </details>
           <details class="ajuda-item">
             <summary>Backup e sincronização são a mesma coisa?</summary>
-            <p>Não. A sincronização é automática depois de ativada, precisa de internet e leva só os dados listados acima. O backup é um arquivo que você salva quando quiser, em <a href="#/backup">Backup</a>. Ele também inclui clientes, serviços, atendimentos e recebimentos, e não se atualiza sozinho.</p>
+            <p>Não. A sincronização é automática depois de ativada, precisa de internet e leva só os dados listados acima. O backup é um arquivo que você salva quando quiser, em <a href="#/backup">Backup</a>. Ele inclui também clientes, serviços, atendimentos e recebimentos, mesmo sem a sincronização deles, e não se atualiza sozinho.</p>
           </details>
           <details class="ajuda-item">
             <summary>Esqueci minha senha. O que faço?</summary>
@@ -1841,6 +1851,10 @@
             <p>Sim. O preço da lista é só uma sugestão: informe um desconto ou digite o valor cobrado que quiser. Valor zero (cortesia) registra o atendimento sem lançar ganho.</p>
           </details>
           <details class="ajuda-item">
+            <summary>Como mudo o nome ou o preço de um serviço?</summary>
+            <p>Em "Meus serviços", toque em Editar. O preço novo vale para os próximos atendimentos; os já registrados não mudam.</p>
+          </details>
+          <details class="ajuda-item">
             <summary>Se eu excluir um atendimento, o que acontece?</summary>
             <p>O ganho lançado por ele no Financeiro sai junto (o app avisa antes). Excluir um serviço da lista não apaga os atendimentos já registrados.</p>
           </details>
@@ -1850,6 +1864,10 @@
           <details class="ajuda-item">
             <summary>Como ligo um atendimento a um cliente?</summary>
             <p>Cadastre o cliente em <a href="#/clientes">Clientes</a>. Depois, ao registrar o atendimento em Serviços, escolha o cliente no campo "Cliente (opcional)".</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como corrijo o nome ou o telefone de um cliente?</summary>
+            <p>Na lista de clientes, toque em Editar. O histórico e a fidelidade continuam com ele.</p>
           </details>
           <details class="ajuda-item">
             <summary>Se eu excluir um cliente, perco os atendimentos?</summary>
@@ -1894,7 +1912,7 @@
           </details>
           <details class="ajuda-item">
             <summary>O que o PRO acrescenta?</summary>
-            <p>Tudo do Free, com veículos, serviços e clientes ilimitados, programas de fidelidade ilimitados, indicadores avançados de rentabilidade no Início, produtos e materiais com estoque, comissões de profissionais, relatórios avançados e exportação em planilha (CSV). Também no PRO, clientes, serviços, atendimentos, fidelidade, produtos, materiais e comissões ficam só no aparelho e no backup. Preço: R$ 12,90 por mês ou R$ 119,90 por ano. A contratação só é possível quando o aplicativo mostrar o botão de assinatura. Veja os detalhes em <a href="#/planos">Planos</a>.</p>
+            <p>Tudo do Free, com veículos, serviços e clientes ilimitados, programas de fidelidade ilimitados, indicadores avançados de rentabilidade no Início, produtos e materiais com estoque, comissões de profissionais, relatórios avançados e exportação em planilha (CSV). No Free e no PRO, essas listas ficam só no aparelho e no backup até você ligar a sincronização delas em Conta. Preço: R$ 12,90 por mês ou R$ 119,90 por ano. A contratação só é possível quando o aplicativo mostrar o botão de assinatura. Veja os detalhes em <a href="#/planos">Planos</a>.</p>
           </details>
           <details class="ajuda-item" id="ajudaTeste" hidden>
             <summary>Existe teste grátis?</summary>
@@ -1947,7 +1965,7 @@
         <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-info"/></svg> O que é o Movix</h3>
         <p>O Movix é uma plataforma de gestão financeira e profissional para trabalhadores autônomos. Ele reúne o dinheiro que entra e sai, as despesas do trabalho separadas das pessoais e as ferramentas da sua profissão (veículo, jornada, serviços e clientes), para você saber quanto realmente ganha.</p>
         <p>Você escolhe um perfil profissional e liga só os módulos que usa. O perfil não limita a conta: dá para trocar a qualquer momento, e desligar um módulo não apaga os dados.</p>
-        <p>Funciona sem internet. Com uma conta, você pode sincronizar parte dos dados entre aparelhos; clientes, serviços e atendimentos ficam só no aparelho e no backup (veja a <a href="#/ajuda">Ajuda</a>). O Movix é uma ferramenta de organização: não é banco nem consultoria financeira.</p>
+        <p>Funciona sem internet. Com uma conta, você pode sincronizar os dados entre aparelhos; clientes, serviços e atendimentos só vão para a conta se você quiser (veja a <a href="#/ajuda">Ajuda</a>). O Movix é uma ferramenta de organização: não é banco nem consultoria financeira.</p>
       </div>
 
       <div class="jor-card sobre-recursos">

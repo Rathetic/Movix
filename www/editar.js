@@ -1,12 +1,14 @@
 /* =====================================================
    Movix – editar registros
-   Um só diálogo (#dlgEditar) para movimentações, abastecimentos, manutenções, turnos e atendimentos.
+   Um só diálogo (#dlgEditar) para movimentações, abastecimentos, manutenções, turnos, atendimentos, serviços e clientes.
 
    REGRAS
      • Registro que lançou algo no Financeiro: editar por qualquer um dos dois lados abre o registro de ORIGEM e grava os dois juntos,
        numa operação só (gravarOuDesfazer): ou mudam os dois, ou nenhum.
      • O id e os campos que não aparecem no diálogo não mudam. Nada é criado, a não ser o lançamento de uma manutenção ou de um
        atendimento que tinha valor zero e passou a ter valor.
+     • Serviço: o nome e o preço novos valem para os próximos atendimentos; os já registrados guardam a cópia do dia.
+     • Cliente: o id não muda, então o histórico, os selos e os brindes continuam com ele.
      • Abastecimento: mudar o KM acerta também o início do trecho seguinte, para a distância não ser contada duas vezes.
    Carregado depois do script.js e do sync.js.
    ===================================================== */
@@ -120,6 +122,22 @@ const EDITORES = {
       if (antes === 0 && a.valor > 0) registrarMovimentacaoDeOrigem({ tipo: "servico", id: a.id }, { descricao: a.nome, tipo: "ganho", categoria: CATEGORIA_SERVICO, valor: a.valor, data: a.data });
       else acompanharNoFinanceiro("servico", a.id, { valor: a.valor, data: a.data, ...(trocouNome ? { descricao: a.nome } : {}) });
     }
+  },
+  servicos: {
+    titulo: "Editar serviço",
+    campos: (x) => [entradaTexto("nome", "Nome do serviço", x.nome), entradaNumero("preco", "Preço sugerido (R$), para os próximos atendimentos", x.preco),
+      entradaTexto("descricao", "Descrição (opcional)", x.descricao, { max: 120 })],
+    conferir: (v, x) => (!v.nome ? "Dê um nome ao serviço." : !Number.isFinite(v.preco) || !valorValido(v.preco) ? "Informe um preço válido (zero ou maior)."
+      : x.ativo !== false && extras.servicos.some((s) => s.id !== x.id && s.ativo !== false && s.nome.toLowerCase() === v.nome.toLowerCase()) ? "Já existe um serviço com esse nome." : ""),
+    gravar(x, v) { Object.assign(x, { nome: v.nome, preco: arred(v.preco) }); if (v.descricao) x.descricao = v.descricao; else delete x.descricao; salvarExtras("servicos"); }
+  },
+  clientes: {
+    titulo: "Editar cliente",
+    campos: (c) => [entradaTexto("nome", "Nome", c.nome), entradaTexto("telefone", "Telefone (opcional)", c.telefone, { max: 20 }),
+      entradaTexto("observacao", "Observação (opcional)", c.observacao, { max: 120 })],
+    conferir: (v, c) => (!v.nome ? "Informe o nome do cliente." : !TELEFONE_VALIDO.test(v.telefone) ? "Telefone com caracteres inválidos (use números, espaço, ( ), + e -)."
+      : extras.clientes.some((o) => o.id !== c.id && o.nome.toLowerCase() === v.nome.toLowerCase() && (o.telefone || "") === v.telefone) ? "Já existe um cliente com esse nome e telefone." : ""),
+    gravar(c, v) { c.nome = v.nome; ["telefone", "observacao"].forEach((k) => { if (v[k]) c[k] = v[k]; else delete c[k]; }); salvarExtras("clientes"); }
   }
 };
 

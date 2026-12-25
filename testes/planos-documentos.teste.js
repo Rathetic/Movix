@@ -54,10 +54,10 @@ for (const pasta of ["", "www/"]) {
     }
     assert.doesNotMatch(planos.replace("A contratação do PRO estará disponível em breve", ""), /em breve/i);
   });
-  test(onde + ": Planos, Ajuda e Termos avisam que as listas do trabalho não são sincronizadas, nem no PRO", () => {
-    assert.match(cartoes[1], /ficam só neste aparelho e no backup/); assert.match(ajuda("O que o PRO acrescenta"), /ficam só no aparelho e no backup/);
-    assert.match(item(termos, "7.2."), /não são sincronizados com a conta, nem no Premium/);
-    const sync = ler(pasta + "sync.js"); for (const k of ["produtos", "movimentosProduto", "profissionais", "pagamentosComissao"]) assert.doesNotMatch(sync, new RegExp("motograna:" + k), k + " passou a sincronizar: revise os textos");
+  test(onde + ": Planos, Ajuda e Termos dizem que as listas do trabalho só sincronizam se a pessoa ligar, no Free e no PRO", () => {
+    assert.match(cartoes[1], /No Free e no PRO.*ficam só neste aparelho e no backup até você ligar/); assert.match(ajuda("O que o PRO acrescenta"), /No Free e no PRO.*ficam só no aparelho e no backup até você ligar/);
+    assert.match(item(termos, "7.2."), /só no aparelho e nos backups que você exportar, até você ligar a sincronização/);
+    assert.match(ler(pasta + "sync.js"), /const negocioLigado = \(\) => Boolean\(estadoSync && estadoSync\.negocio === true\)/, "mudou a regra da escolha: revise os textos");
   });
   test(onde + ": os Termos separam as funcionalidades futuras e não prometem data", () => {
     const f = item(termos, "7.5.");
@@ -127,9 +127,8 @@ for (const pasta of ["", "www/"]) {
   test(onde + ": a Política descreve o registro temporário do GPS enquanto o app o usar, e o que não vai ao servidor", () => {
     const js = ler(pasta + "script.js"); assert.match(js, /clearLocationLog/);
     assert.equal(/registro temporário/.test(item(d["privacidade.html"], "3.4.")), /locationLog: true/.test(js));
-    assert.match(item(d["privacidade.html"], "3.3."), /Profissionais.*porcentagem de comissão/); assert.match(item(d["privacidade.html"], "4.2."), /produtos e materiais, os profissionais e as comissões/);
+    assert.match(item(d["privacidade.html"], "3.3."), /Profissionais.*porcentagem de comissão/); assert.match(item(d["privacidade.html"], "4.2."), /Se você ligar.*clientes.*produtos e materiais, os profissionais e as comissões.*Sem essa escolha, eles não são enviados/); assert.match(item(d["privacidade.html"], "3.3."), /vem desligada/);
     assert.match(item(d["privacidade.html"], "3.6."), /servidor do MOVIX os repassa ao Asaas/); assert.doesNotMatch(item(d["privacidade.html"], "3.6."), /diretamente ao Asaas/);
-    for (const k of ["servicos", "atendimentos", "clientes", "fidelidade", "recebimentos"]) assert.doesNotMatch(ler(pasta + "sync.js"), new RegExp("motograna:" + k), k + " passou a sincronizar: revise a Política 3.3 e 4.2");
     assert.match(ler("android/app/src/main/AndroidManifest.xml"), /allowBackup="false"/);
   });
 }

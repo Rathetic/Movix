@@ -62,7 +62,7 @@ function avaliarFiltro(linha, chave, valor) {
 class SupabaseFake {
   constructor() {
     this.tabelas = {};                         // nome -> linhas
-    ["veiculos", "abastecimentos", "manutencoes", "turnos", "movimentacoes", "objetivos", "configuracoes", "migracoes"].forEach((t) => { this.tabelas[t] = []; });
+    ["veiculos", "abastecimentos", "manutencoes", "turnos", "movimentacoes", "objetivos", "configuracoes", "migracoes", "registros_negocio"].forEach((t) => { this.tabelas[t] = []; });
     this.tokens = {};                          // access_token -> user_id
     this.refresh = {};                         // refresh_token -> { id, email }
     this.relogio = Date.parse("2026-11-20T10:00:00.000Z"); this.micro = 0;
@@ -79,6 +79,8 @@ class SupabaseFake {
     linhas.forEach((l) => this.tabelas[tabela].push({ user_id: uid, deleted_at: null, ...l, updated_at: l.updated_at || fixo || this.ts() }));
   }
   linhas(tabela, uid) { return this.tabelas[tabela].filter((l) => !uid || l.user_id === uid); }
+  // jsonb devolve as chaves em outra ordem; registro excluído perde o conteúdo (gatilho da migration 021)
+  aoGravar(tabela, linhas) { if (tabela === "registros_negocio") linhas.forEach((l) => { l.dados = l.deleted_at ? {} : Object.fromEntries(Object.entries(l.dados).reverse()); }); }
   count(metodo, tabela) { return this.requisicoes.filter((r) => (!metodo || r.metodo === metodo) && (!tabela || r.tabela === tabela)).length; }
 
   fetch = async (url, opts = {}) => {
@@ -135,7 +137,9 @@ class SupabaseFake {
       const lote = Array.isArray(req.corpo) ? req.corpo : [req.corpo];
       const val = this.validadores[req.tabela];
       for (const l of lote) { const erro = val && val(l); if (erro) return resp(400, { message: erro }); }
-      const chave = req.tabela === "configuracoes" ? ["user_id"] : ["id"];
+      // PostgREST: todas as linhas de um envio precisam ter as mesmas colunas
+      const colunas = (l) => Object.keys(l).sort().join(); if (lote.some((l) => colunas(l) !== colunas(lote[0]))) return resp(400, { message: "All object keys must match", code: "PGRST102" });
+      const chave = req.tabela === "configuracoes" ? ["user_id"] : req.tabela === "registros_negocio" ? ["lista", "id"] : ["id"];
       const out = [];
       const novas = [];
       for (const l of lote) {
@@ -145,13 +149,13 @@ class SupabaseFake {
           Object.assign(existente, l, { user_id: uid, updated_at: this.ts() }); out.push(existente);
         } else { const nova = { deleted_at: null, ...l, user_id: uid, updated_at: this.ts() }; if (req.tabela === "migracoes" && !nova.id) nova.id = "mig-" + (tabela.length + 1) + "-" + this.n; novas.push(nova); out.push(nova); }
       }
-      novas.forEach((n) => tabela.push(n));
+      novas.forEach((n) => tabela.push(n)); this.aoGravar(req.tabela, out);
       return /return=representation/.test(req.prefer) ? resp(201, out.map(proj)) : resp(201);
     }
     if (req.metodo === "PATCH") {
       if (req.tabela === "migracoes" && req.corpo && req.corpo.status && this.validadores.migracoes(req.corpo)) return resp(400, { message: this.validadores.migracoes(req.corpo) });
       const alvo = visiveis().filter((l) => !this.patchIgnorarIds.has(l.id));
-      alvo.forEach((l) => { Object.assign(l, req.corpo, { updated_at: this.ts() }); });
+      alvo.forEach((l) => { Object.assign(l, req.corpo, { updated_at: this.ts() }); }); this.aoGravar(req.tabela, alvo);
       return /return=representation/.test(req.prefer) ? resp(200, alvo.map(proj)) : resp(204);
     }
     return resp(405, { message: "método não suportado" });

@@ -3,7 +3,7 @@
 
 # Termos de Uso do MOVIX
 
-**Última atualização:** 24 de dezembro de 2026 (versão 2.2)
+**Última atualização:** 25 de dezembro de 2026 (versão 2.3)
 
 Estes Termos de Uso regem o uso do aplicativo MOVIX para Android e da versão do MOVIX que funciona no navegador. Leia com atenção. A forma como o MOVIX trata seus dados pessoais está na [Política de Privacidade](privacidade.html), que faz parte destes Termos.
 
@@ -85,7 +85,7 @@ Não é permitido:
 - **Premium anual:** R$ 119,90 por ano.
 - Inclui tudo do Free, com **veículos, serviços e clientes ilimitados**, **programas de fidelidade ilimitados** e **nenhum anúncio**.
 - Inclui também os indicadores avançados de rentabilidade, o controle de **produtos e materiais** com estoque, as **comissões** de profissionais, os **relatórios avançados** e a **exportação em planilha** (CSV).
-- **O que fica só no aparelho:** nesta versão, clientes, serviços, atendimentos, programas de fidelidade, produtos, materiais e comissões não são sincronizados com a conta, nem no Premium. Ficam no aparelho em que foram registrados e nos backups que você exportar.
+- **Sincronização das listas do trabalho:** clientes, serviços, atendimentos, programas de fidelidade, recebimentos, produtos, materiais e comissões ficam só no aparelho e nos backups que você exportar, até você ligar a sincronização deles em Conta. A opção vale para o Free e para o Premium.
 - Ao deixar o Premium, os produtos, os profissionais e as comissões já registrados continuam disponíveis para consultar, editar e excluir; só não é possível cadastrar mais.
 - Os preços podem ser alterados para novas contratações e renovações futuras, com aviso prévio. Mudanças de preço não afetam o período já pago.
 

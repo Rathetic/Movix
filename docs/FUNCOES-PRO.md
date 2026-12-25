@@ -34,7 +34,7 @@ Limites:
 - "Corrigir o estoque" (perda, quebra, vencimento) não mexe no lucro.
 - Uma compra digitada à mão no Financeiro continua sendo despesa comum.
 
-As quatro listas novas ficam no aparelho, no backup e nas cópias automáticas. Não são sincronizadas: isso exige tabelas novas no servidor.
+As quatro listas novas ficam no aparelho, no backup e nas cópias automáticas. Só são sincronizadas se a pessoa ligar "Sincronizar clientes e serviços" em Conta (sync.js 7.1; no servidor, tabela registros_negocio, migration 021).
 
 ## Correção junto
 

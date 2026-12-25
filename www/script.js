@@ -2804,11 +2804,11 @@ function renderizarServicos() {
   [...extras.servicos].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).forEach((x) => {
     const inativo = x.ativo === false;
     const li = criarItem(inativo ? "serv-item com-acoes serv-inativo" : "serv-item com-acoes", x.nome, (inativo ? "Desativado (não aparece na escolha)" : "Preço sugerido") + (x.descricao ? " • " + x.descricao : ""), formatarMoeda(x.preco), () => excluirServico(x.id),
-      "Excluir este serviço do catálogo? Os atendimentos já registrados continuam.");
+      "Excluir este serviço do catálogo? Os atendimentos já registrados continuam.", () => editarRegistro("servicos", x.id));
     const b = el("button", "btn-alternar", inativo ? "Ativar" : "Desativar");
     b.type = "button";
     b.addEventListener("click", () => alternarServico(x.id));
-    li.insertBefore(b, li.querySelector(".btn-excluir"));
+    li.insertBefore(b, li.querySelector(".btn-editar"));
     cat.append(li);
   });
 }
@@ -2911,11 +2911,11 @@ function renderizarClientes() {
     const e = est.get(c.id);
     const detalhe = [c.telefone || "", e.qtd ? e.qtd + (e.qtd === 1 ? " atendimento" : " atendimentos") : "sem atendimentos", e.ultima ? "última visita " + formatarData(e.ultima) : "", textoFidelidade(c.id)].filter(Boolean).join(" • ");
     const li = criarItem("cli-item com-acoes", c.nome, detalhe, formatarMoeda(e.total), () => excluirCliente(c.id),
-      "Excluir este cliente? Os atendimentos e os ganhos dele continuam, só sem o nome do cliente.");
+      "Excluir este cliente? Os atendimentos e os ganhos dele continuam, só sem o nome do cliente.", () => editarRegistro("clientes", c.id));
     const b = el("button", "btn-ver-cliente", clienteAberto === c.id ? "Fechar" : "Histórico");
     b.type = "button";
     b.addEventListener("click", () => abrirHistoricoCliente(c.id));
-    li.insertBefore(b, li.querySelector(".btn-excluir"));
+    li.insertBefore(b, li.querySelector(".btn-editar"));
     ul.append(li);
   });
 
