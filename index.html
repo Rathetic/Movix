@@ -31,7 +31,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="style.css?v=26">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script>
@@ -41,6 +41,7 @@
       var temSessao = false, modoLocal = false;
       try { temSessao = !!localStorage.getItem("movix:sessao"); modoLocal = localStorage.getItem("movix:modo-local") === "1"; } catch (e) {}
       var link = /access_token|error_description/.test(location.hash); // link de e-mail (confirmação/recuperação)
+      try { if (/[?&]code=/.test(location.search) && sessionStorage.getItem("movix:google")) link = true; } catch (e) {} // volta do "Continuar com o Google"
       window.__movixLinkEmail = link;
       if (cfg.supabaseUrl && cfg.supabaseAnonKey && !temSessao && !modoLocal) {
         document.documentElement.classList.add("lobby-ativo");
@@ -418,8 +419,10 @@
 
 
     <section data-pagina="inicio" class="painel" id="sec-hoje" data-com-registro>
-      <h2><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Resumo de hoje</h2>
+      <details class="recolher" id="recHoje">
+      <summary><h2><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Resumo de hoje</h2></summary>
       <div id="resumoDia" class="periodo"></div>
+      </details>
     </section>
 
     <!-- FINANCEIRO (etapa 5: redesign visual; ids, campos e comportamentos preservados) -->
@@ -505,6 +508,21 @@
 
       <div class="jor-card fin-historico">
         <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Histórico</h3>
+        <div id="filtrosHistorico" class="filtros-historico" role="search" aria-label="Procurar no histórico" hidden>
+          <label for="buscaHistorico">Procurar</label>
+          <input type="search" id="buscaHistorico" maxlength="60" autocomplete="off" enterkeyhint="search" placeholder="Descrição, categoria, data ou valor">
+          <div class="filtro-tipos" id="filtroTipoHistorico" role="group" aria-label="Mostrar">
+            <button type="button" data-tipo="" aria-pressed="true">Tudo</button>
+            <button type="button" data-tipo="ganho" aria-pressed="false">Ganhos</button>
+            <button type="button" data-tipo="despesa" aria-pressed="false">Despesas</button>
+          </div>
+          <label for="filtroMesHistorico">Mês</label>
+          <select id="filtroMesHistorico"><option value="">Todos os meses</option></select>
+          <div id="filtroAtivoHistorico" class="filtro-ativo" hidden>
+            <p id="resumoFiltroHistorico" role="status"></p>
+            <button type="button" id="btnLimparFiltroHistorico" class="btn-secundario">Limpar</button>
+          </div>
+        </div>
         <ul id="listaHistorico" class="historico"></ul>
         <div id="maisHistorico" class="mais-historico" hidden>
           <p id="contagemHistorico" class="dica" role="status"></p>
@@ -514,8 +532,10 @@
     </section>
 
     <section data-pagina="inicio" class="painel" data-com-registro>
-      <h2><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Desempenho</h2>
+      <details class="recolher" id="recDesempenho">
+      <summary><h2><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Desempenho</h2></summary>
       <div id="blocoDesempenho" class="periodo"></div>
+      </details>
     </section>
 
     <!-- MOVIX 2.0, etapa 8: primeiro recurso Premium (indicadores de rentabilidade). Free vê o que o recurso mostra, sem números. -->
@@ -742,6 +762,8 @@
 
         <div class="jor-card serv-catalogo">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Meus serviços</h3>
+          <details class="recolher recolher-form" id="recServico">
+            <summary>Adicionar serviço</summary>
           <form id="formServico" class="serv-novo" novalidate>
             <div class="linha-2">
               <div><label for="servicoNome">Nome</label><input type="text" id="servicoNome" maxlength="60" placeholder="Ex.: Corte masculino"></div>
@@ -752,6 +774,7 @@
             <p id="mensagemServico" class="aviso" role="status"></p>
             <button type="submit" class="btn-secundario">Adicionar serviço</button>
           </form>
+          </details>
           <ul id="listaServicos" class="historico"></ul>
         </div>
 
@@ -854,7 +877,8 @@
 
       <div class="serv-grade">
         <div class="jor-card cli-novo">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Novo cliente</h3>
+          <details class="recolher" id="recClienteNovo">
+          <summary><h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Novo cliente</h3></summary>
           <form id="formCliente" novalidate>
             <label for="clienteNome">Nome</label>
             <input type="text" id="clienteNome" maxlength="60" placeholder="Ex.: Ana Souza">
@@ -866,6 +890,7 @@
             <p id="mensagemCliente" class="aviso" role="status"></p>
             <button type="submit" class="btn-principal">Adicionar cliente</button>
           </form>
+          </details>
         </div>
 
         <div class="jor-card cli-resumo">
@@ -881,7 +906,8 @@
         </div>
 
         <div class="jor-card cli-fidelidade" data-modulo="fidelidade">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Programa de fidelidade</h3>
+          <details class="recolher" id="recFidelidade">
+          <summary><h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Programa de fidelidade</h3></summary>
           <form id="formFidelidade" novalidate>
             <div class="linha-2">
               <div><label for="fidMeta">Brinde a cada (atendimentos)</label><input type="number" id="fidMeta" min="2" max="50" step="1" inputmode="numeric"></div>
@@ -906,6 +932,7 @@
           </form>
           <p id="mensagemFidelidadeExtra" class="aviso" role="status"></p>
           <a id="linkProgramaExtraPro" class="btn-secundario" href="#/planos" hidden>Conhecer o PRO</a>
+          </details>
         </div>
 
         <div class="jor-card cli-historico" id="blocoHistoricoCliente" hidden>
@@ -1161,7 +1188,8 @@
 
       <div class="jor-grade">
         <div class="jor-card">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar turno</h3>
+          <details class="recolher" id="recTurno">
+          <summary><h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar turno</h3></summary>
           <form id="formTurno" novalidate>
             <div class="linha">
               <div><label for="dataTurno">Data</label><input type="date" id="dataTurno"></div>
@@ -1182,10 +1210,12 @@
             <p id="mensagemTurno" class="aviso" role="status"></p>
             <button type="submit" class="btn-principal">Registrar turno</button>
           </form>
+          </details>
         </div>
 
         <div class="jor-card so-entrega">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg> Tarifa global (turnos sem fonte)</h3>
+          <details class="recolher" id="recTarifa">
+          <summary><h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg> Tarifa global (turnos sem fonte)</h3></summary>
           <p class="dica">Opcional. Vale só para turnos de <strong>entrega sem fonte</strong>: fixo + (entregas × valor por entrega). Nunca é usada em plataformas (iFood, Uber...) nem em corridas. Mudanças valem só para os próximos turnos.</p>
           <p id="avisoTarifaGlobal" class="dica aviso-tarifa" hidden>Dica: cadastre uma fonte própria de entrega em Recebimentos com a sua tarifa. Assim cada fonte tem a calculadora dela, com vários valores por turno.</p>
           <div class="linha-2">
@@ -1194,6 +1224,7 @@
           </div>
           <button type="button" id="btnSalvarRemuneracao" class="btn-secundario">Salvar remuneração</button>
           <p id="mensagemRemuneracao" class="aviso" role="status"></p>
+          </details>
         </div>
       </div>
 
@@ -1236,6 +1267,8 @@
 
         <div class="jor-card rec-pagamento">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar pagamento recebido</h3>
+          <details class="recolher recolher-form" id="recPagamento">
+            <summary>Preencher o pagamento</summary>
           <form id="formPagamentoFonte" novalidate>
             <label for="pagFonte">Fonte</label>
             <select id="pagFonte"></select>
@@ -1249,6 +1282,7 @@
             <p id="mensagemPagamento" class="aviso" role="status"></p>
             <button type="submit" class="btn-principal">Registrar pagamento</button>
           </form>
+          </details>
           <ul id="listaPagamentosFonte" class="historico"></ul>
         </div>
 
@@ -1260,7 +1294,8 @@
             <p class="rec-sub">Plataformas de corrida</p>
             <div id="preCorridas" class="chips-fontes"></div>
             <p class="dica">Plataformas registram a quantidade e o ganho real de cada turno, sem tarifa fixa.</p>
-            <p class="rec-sub">Fonte própria</p>
+            <details class="recolher recolher-form" id="recFonte">
+            <summary>Cadastrar fonte própria</summary>
             <div class="linha-2">
               <div><label for="fonteNome">Nome</label><input type="text" id="fonteNome" maxlength="40" placeholder="Ex.: Restaurante do bairro, Empresa X"></div>
               <div><label for="fonteAtividade">Atividade</label><select id="fonteAtividade"><option value="entrega">Entregas</option><option value="corrida">Corridas</option></select></div>
@@ -1277,8 +1312,9 @@
             </div>
             <label class="check"><input type="checkbox" id="fontePadrao"> Usar como fonte padrão nos turnos desta atividade</label>
             <p class="dica">Fonte é quem paga você, não a categoria do ganho. Cada turno pode trocar a fonte padrão. A padrão vale também para as plataformas que você tocar acima.</p>
-            <p id="mensagemFonte" class="aviso" role="status"></p>
             <button type="submit" class="btn-secundario">Adicionar fonte</button>
+            </details>
+            <p id="mensagemFonte" class="aviso" role="status"></p>
           </form>
           <ul id="listaFontes" class="historico"></ul>
         </div>
@@ -1349,6 +1385,14 @@
         <div class="abas" id="abasConta">
           <button type="button" class="aba ativa" data-modo="entrar">Entrar</button>
           <button type="button" class="aba" data-modo="criar">Criar conta</button>
+        </div>
+        <!-- ENTRAR COM O GOOGLE (auth.js, 5b): só no site e só quando o provedor está ligado no servidor -->
+        <div id="blocoGoogle" class="bloco-google" hidden>
+          <label class="check" id="rotuloGoogleIdade"><input type="checkbox" id="googleMaior18"> Tenho 18 anos ou mais</label>
+          <button type="button" id="btnGoogle" class="btn-google"><svg class="google-g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg> Continuar com o Google</button>
+          <p class="dica" data-documento-texto>Ao continuar, você concorda com os <a href="termos.html" data-documento="termos">Termos de Uso</a> e declara que leu a <a href="privacidade.html" data-documento="privacidade">Política de Privacidade</a>.</p>
+          <p id="mensagemGoogle" class="aviso erro-msg" role="alert"></p>
+          <p class="ou-email" aria-hidden="true"><span>ou com e-mail e senha</span></p>
         </div>
         <form id="formAuth" novalidate>
           <div id="campoNomeAuth" hidden>
@@ -1443,6 +1487,7 @@
               </ul>
               <label for="senhaExclusao">Senha da conta</label>
               <input type="password" id="senhaExclusao" autocomplete="current-password" maxlength="200">
+              <button type="button" id="btnCriarSenha" class="btn-link" hidden>Entro com o Google e não tenho senha</button>
               <label class="check"><input type="checkbox" id="confirmaExclusao"> Entendi que os dados desta conta serão apagados do servidor em 30 dias</label>
               <p id="mensagemExclusao" class="aviso" role="alert"></p>
               <button type="submit" id="btnConfirmarExclusao" class="btn-principal btn-perigo">Excluir conta</button>

@@ -5,7 +5,7 @@
    (usa $, el, toast e linhaInfo definidos lá).
    Os DADOS do app continuam no LocalStorage; a sincronização é a etapa 3.4.
    Organização: 1 Configuração • 2 Chamadas à API • 3 Sessão • 4 Ações
-                • 5 Links de e-mail • 6 Declaração de idade • 7 Tela • 8 Inicialização
+                • 5 Links de e-mail • 5b Entrar com o Google • 6 Declaração de idade • 7 Tela • 8 Inicialização
    ===================================================== */
 
 const SESSAO_CHAVE = "movix:sessao";   // não é incluída nos backups
@@ -185,6 +185,13 @@ function cancelarRenovacao() {
   falhasRenovacao = 0; esperaRenovacao = ""; retomadaUsada = false;
 }
 
+// Quem entra com o Google não preenche o nosso cadastro: o nome vem da conta Google
+function nomeDaConta(user) {
+  const m = user.user_metadata || {};
+  return String(m.nome || m.full_name || m.name || user.nome || "").trim().slice(0, 80);
+}
+const entrouComGoogle = (user) => user.google === true || Boolean(user.app_metadata && Array.isArray(user.app_metadata.providers) && user.app_metadata.providers.includes("google"));
+
 function guardarSessao(tokens, user) {
   versaoSessao++;
   cancelarRenovacao();
@@ -192,7 +199,7 @@ function guardarSessao(tokens, user) {
     access_token: tokens.access_token,
     refresh_token: tokens.refresh_token,
     expires_at: Number(tokens.expires_at) || agoraSeg() + (Number(tokens.expires_in) || 3600),
-    user: { id: user.id, email: user.email, nome: (user.user_metadata && user.user_metadata.nome) || "" }
+    user: { id: user.id, email: user.email, nome: nomeDaConta(user), ...(entrouComGoogle(user) ? { google: true } : {}) }
   };
   try { localStorage.setItem(SESSAO_CHAVE, JSON.stringify(sessao)); } catch (erro) { /* sem espaço: segue só em memória */ }
   agendarRenovacao();
@@ -486,6 +493,80 @@ async function processarLinkDoEmail() {
   if (secao) secao.scrollIntoView({ behavior: "smooth" });
 }
 
+/* ---------- 5b. Entrar com o Google ----------
+   O Supabase leva ao Google e volta com um código de uso único (?code=), trocado pela sessão com a prova que ficou nesta aba (PKCE):
+   um código aberto em outra aba ou aparelho não serve. O Movix nunca vê a senha do Google. No app Android o botão não aparece,
+   porque o Google não aceita login dentro de aplicativos como este. */
+const GOOGLE_CHAVE = "movix:google";     // sessionStorage: prova da tentativa em andamento, apagada na volta
+let consultaGoogle = null;               // uma consulta por abertura; só uma falha de rede permite outra
+
+const telaContaAberta = () => document.documentElement.classList.contains("tela-auth") || /^#\/conta\b/.test(location.hash);
+async function renderizarGoogle() {
+  const bloco = $("blocoGoogle"), visitante = !$("contaVisitante").hidden;
+  $("rotuloGoogleIdade").hidden = maioridadeDeclarada();
+  $("btnCriarSenha").hidden = !(sessao && entrouComGoogle(sessao.user));
+  if (!telaContaAberta()) return;                                          // quem só visita a página inicial não consulta o servidor
+  if (!visitante || appNativo() || !window.isSecureContext || !window.crypto || !crypto.subtle) { bloco.hidden = true; return; }
+  if (!consultaGoogle) consultaGoogle = authFetch("/settings", { metodo: "GET" }).then((c) => Boolean(c && c.external && c.external.google === true));
+  try { bloco.hidden = !(await consultaGoogle); } catch (erro) { consultaGoogle = null; bloco.hidden = true; }
+}
+
+const base64Url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const mostrarErroGoogle = (texto) => { $("mensagemGoogle").textContent = texto; };
+
+async function aoEntrarComGoogle() {
+  mostrarErroGoogle("");
+  if (!maioridadeDeclarada()) {
+    if (!$("googleMaior18").checked) { $("googleMaior18").focus(); return mostrarErroGoogle("Confirme que você tem 18 anos ou mais."); }
+    declararMaioridade();
+  }
+  const botao = $("btnGoogle");
+  botao.disabled = true;
+  try {
+    const cfg = lerConfiguracao(), prova = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const desafio = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(prova))));
+    sessionStorage.setItem(GOOGLE_CHAVE, prova);
+    irParaEndereco(cfg.url + "/auth/v1/authorize?" + new URLSearchParams({ provider: "google", redirect_to: location.origin + location.pathname, code_challenge: desafio, code_challenge_method: "s256" }));
+  } catch (erro) { mostrarErroGoogle("Não foi possível abrir o Google. Tente de novo ou entre com e-mail e senha."); }
+  finally { setTimeout(() => { botao.disabled = false; }, 4000); }
+}
+let irParaEndereco = (url) => { location.assign(url); };
+
+// Volta do Google. Devolve true se o endereço era dessa volta (e então já foi tratado).
+async function processarVoltaDoGoogle() {
+  let prova = null;
+  try { prova = sessionStorage.getItem(GOOGLE_CHAVE); } catch (erro) { /* sem armazenamento: não há tentativa */ }
+  const p = new URLSearchParams(location.search), codigo = p.get("code"), recusado = p.has("error") || p.has("error_code");
+  if (!prova || (!codigo && !recusado)) return false;
+  try { sessionStorage.removeItem(GOOGLE_CHAVE); } catch (erro) { /* ignora */ }
+  try { history.replaceState(history.state, "", location.pathname + (/access_token|error_description/.test(location.hash) ? "" : location.hash)); } catch (erro) { /* ignora */ }
+  try {
+    if (!codigo) { const e = new Error("recusado"); e.recusado = true; throw e; }
+    const d = await authFetch("/token?grant_type=pkce", { corpo: { auth_code: codigo, code_verifier: prova } });
+    if (!tokensValidos(d) || !d.user || !d.user.id) throw new Error("resposta inválida");
+    guardarSessao(d, d.user);
+    toast("Você entrou com o Google!");
+  } catch (e) {
+    mostrarErroGoogle(e.rede ? "Sem conexão com a internet. Tente novamente." : e.recusado ? "O login com o Google não foi concluído." : "Não foi possível entrar com o Google. Tente de novo ou use e-mail e senha.");
+    for (let i = 0; i < 50 && typeof aplicarTela !== "function"; i++) await new Promise((r) => setTimeout(r, 100));   // o lobby.js carrega depois deste arquivo
+    if (typeof aplicarTela === "function" && precisaLobby()) aplicarTela("auth");
+    else if (!sessao) location.hash = "#/conta";
+  }
+  return true;
+}
+
+// Excluir a conta pede a senha: quem só usa o Google cria uma pelo link que chega no e-mail da conta
+async function aoCriarSenha() {
+  const botao = $("btnCriarSenha"), aviso = $("mensagemExclusao");
+  if (!sessao) return;
+  botao.disabled = true;
+  try {
+    await authFetch("/recover" + parametroRedirecionamento(), { corpo: { email: sessao.user.email } });
+    aviso.textContent = "Enviamos um link para o seu e-mail. Crie a senha por ele e volte aqui para excluir a conta.";
+    aviso.classList.remove("erro-msg");
+  } catch (e) { aviso.textContent = traduzirErro(e); aviso.classList.add("erro-msg"); botao.disabled = false; }
+}
+
 /* ---------- 6a. Dados obrigatórios do cadastro ----------
    Nome e sobrenome vão para a conta. A data de nascimento só serve para calcular a idade no aparelho: não é guardada nem enviada,
    e sai do campo depois do envio ou quando a pessoa desiste (outra aba, outra página, app fechado). */
@@ -555,6 +636,7 @@ function renderizarConta() {
       linhaInfo("Sessão", conectado ? "Ativa" : "Sem internet (reconecta sozinha)", conectado ? "g" : "d")
     );
   }
+  renderizarGoogle();
   if (typeof renderizarSync === "function") renderizarSync();
 }
 
@@ -566,6 +648,8 @@ async function iniciarAuth() {
   $("formAuth").addEventListener("submit", aoEnviarAuth);
   $("btnEsqueci").addEventListener("click", aoEsqueciSenha);
   $("btnReenviar").addEventListener("click", aoReenviar);
+  $("btnGoogle").addEventListener("click", aoEntrarComGoogle);
+  $("btnCriarSenha").addEventListener("click", aoCriarSenha);
   $("btnIdadeSim").addEventListener("click", declararMaioridade);
   $("btnIdadeNao").addEventListener("click", aoDeclararMenor);
   $("btnSair").addEventListener("click", aoSair);
@@ -573,13 +657,14 @@ async function iniciarAuth() {
   document.addEventListener("visibilitychange", aoRetomar);
   window.addEventListener("online", aoReconectar);
   window.addEventListener("hashchange", apagarNascimento);
+  window.addEventListener("hashchange", renderizarGoogle);
   window.addEventListener("popstate", apagarNascimento);          // "Voltar" do cadastro para a tela inicial
   window.addEventListener("pagehide", apagarNascimento);
 
   definirModoAuth("entrar");
   renderizarConta();
   renderizarIdade();
-  await processarLinkDoEmail();
+  if (!(await processarVoltaDoGoogle())) await processarLinkDoEmail();
   if (sessao) {
     if (sessao.expires_at - agoraSeg() < MARGEM_RENOVACAO) await renovarSessao();
     else agendarRenovacao();
