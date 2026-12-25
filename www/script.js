@@ -2502,6 +2502,7 @@ function renderizarPerfil() {
   Object.keys(MODULOS).forEach((m) => { const c = $("modulo-" + m); if (c) c.checked = moduloAtivo(m); });
   const dica = $("dicaPerfil");
   if (dica) dica.hidden = Boolean(perfilProfissional);
+  renderizarPassos();
 }
 function aoEscolherProfissao() {   // ao trocar a profissão, sugere os módulos dela (o usuário ainda pode mudar antes de salvar)
   const p = PROFISSOES[$("perfilProfissao").value];
@@ -3691,6 +3692,59 @@ function renderizarResumoDia() {
     ...(jornada ? [linhaInfo("Tempo trabalhado", soma("minutos") > 0 ? horasTexto(soma("minutos")) : "—")] : [])
   );
   renderizarOla();
+  renderizarPassos();
+}
+
+/* --- Primeiros passos: guia do Início para quem está começando ---
+   Aparece enquanto faltar o primeiro ganho ou o primeiro gasto. Sem nenhum registro, os cartões zerados saem da tela
+   (classe "sem-registros" no <html>). Só lê os dados: nada é criado nem alterado. */
+const CHAVE_PASSOS = "movix:passos-pulados";      // "1" = a pessoa preferiu o Início completo neste aparelho
+const POUCOS_REGISTROS = 5;                        // com mais do que isso, já não é quem está começando
+let passosPulados = false;
+
+function renderizarPassos() {
+  const caixa = $("primeirosPassos");
+  if (!caixa) return;
+  const { veiculos, ...registros } = extras;       // o veículo padrão é criado sozinho: não conta
+  const total = movimentacoes.length + Object.values(registros).reduce((s, lista) => s + lista.length, 0) + (turnoAtual ? 1 : 0);
+  const feitos = { Perfil: Boolean(perfilProfissional), Ganho: movimentacoes.some((m) => m.tipo === "ganho"), Despesa: movimentacoes.some((m) => m.tipo === "despesa") };
+  const mostrar = !passosPulados && total < POUCOS_REGISTROS && !(feitos.Ganho && feitos.Despesa);
+  caixa.hidden = !mostrar;
+  document.documentElement.classList.toggle("sem-registros", mostrar && total === 0);
+  if (!mostrar) return;
+  Object.entries(feitos).forEach(([nome, feito]) => {
+    const item = $("passo" + nome), link = item.querySelector("a"), titulo = item.querySelector("b").textContent;
+    item.classList.toggle("feito", feito);
+    if (feito) link.setAttribute("aria-label", "Feito: " + titulo); else link.removeAttribute("aria-label");
+  });
+  $("passosTitulo").textContent = total ? "Boa! Falta pouco" : "Vamos começar?";
+  $("passosFrase").textContent = feitos.Ganho ? "Seu primeiro ganho já está aqui embaixo. Agora me conta um gasto do trabalho."
+    : feitos.Despesa ? "Já anotei o seu gasto. Agora me conta quanto entrou."
+    : "Eu sou o seu parceiro de contas. Com estes passos, eu já te mostro quanto sobra do seu trabalho.";
+}
+
+// O passo abre a tela e já deixa o formulário certo na frente
+function aoTocarPasso(ev) {
+  const link = ev.target.closest("[data-passo]");
+  if (!link) return;
+  const passo = link.dataset.passo;
+  setTimeout(() => {
+    if (passo !== "perfil") { const tipo = document.querySelector('input[name="tipo"][value="' + passo + '"]'); if (!tipo.checked) tipo.click(); }
+    $(passo === "perfil" ? "formPerfil" : "formMovimentacao").scrollIntoView({ block: "center" });
+    $(passo === "perfil" ? "perfilProfissao" : "descricao").focus({ preventScroll: true });
+  }, 250);
+}
+
+function iniciarPassos() {
+  try { passosPulados = localStorage.getItem(CHAVE_PASSOS) === "1"; } catch (erro) { /* mostra o guia */ }
+  $("primeirosPassos").addEventListener("click", aoTocarPasso);
+  $("btnPularPassos").addEventListener("click", () => {
+    passosPulados = true;
+    try { localStorage.setItem(CHAVE_PASSOS, "1"); } catch (erro) { /* vale só até fechar */ }
+    renderizarPassos();
+    window.scrollTo({ top: 0, left: 0 });
+  });
+  renderizarPassos();
 }
 
 /* --- O mascote abre o Início: saudação, lucro do período escolhido e um recado --- */
@@ -4684,6 +4738,7 @@ function iniciar() {
   const campoArquivo = document.getElementById("arquivoImportar");
   document.getElementById("btnExportar").addEventListener("click", exportarBackup);
   iniciarOla();
+  iniciarPassos();
   document.getElementById("btnImportar").addEventListener("click", function () {
     campoArquivo.click();
   });

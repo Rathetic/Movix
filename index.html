@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=23">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script>
@@ -284,13 +284,28 @@
 
     <!-- O MASCOTE CONTA O DIA (renderizarOla): "Hoje" traz os mesmos números do "Resumo de hoje" -->
     <section data-pagina="inicio" class="ola" aria-label="Seu resumo">
-      <div class="ola-abas" id="olaAbas" role="group" aria-label="Período">
+      <div class="ola-abas" id="olaAbas" data-com-registro role="group" aria-label="Período">
         <button type="button" data-periodo="0" aria-pressed="true">Hoje</button>
         <button type="button" data-periodo="1" aria-pressed="false">Semana</button>
         <button type="button" data-periodo="2" aria-pressed="false">Mês</button>
       </div>
       <p id="olaOi" class="ola-oi">Oi!</p>
-      <div class="ola-cartoes">
+      <!-- PRIMEIROS PASSOS (script.js, renderizarPassos): só para quem ainda tem pouco ou nada registrado -->
+      <div class="passos" id="primeirosPassos" role="region" aria-labelledby="passosTitulo" hidden>
+        <span class="passos-tela" aria-hidden="true"></span>
+        <div class="passos-corpo">
+          <h2 id="passosTitulo">Vamos começar?</h2>
+          <p id="passosFrase" class="passos-frase" role="status"></p>
+          <ol class="passos-lista">
+            <li id="passoPerfil"><a href="#/conta" data-passo="perfil"><i aria-hidden="true"></i><span><b>Me conta o que você faz</b><small>Mostro só o que serve para o seu trabalho.</small></span></a></li>
+            <li id="passoGanho"><a href="#/financeiro" data-passo="ganho"><i aria-hidden="true"></i><span><b>Registre o primeiro ganho</b><small>Uma corrida, um corte, uma venda.</small></span></a></li>
+            <li id="passoDespesa"><a href="#/financeiro" data-passo="despesa"><i aria-hidden="true"></i><span><b>Registre um gasto do trabalho</b><small>Aí eu te mostro quanto sobrou de verdade.</small></span></a></li>
+          </ol>
+          <p class="passos-ja">Já usa o Movix em outro aparelho? <a href="#/conta">Ative a sincronização</a> ou <a href="#/backup">restaure um backup</a>.</p>
+          <button type="button" id="btnPularPassos" class="passos-pular">Pular e ver o Início completo</button>
+        </div>
+      </div>
+      <div class="ola-cartoes" data-com-registro>
         <article class="ola-cartao ola-pintura">
           <span class="ola-tela" aria-hidden="true"></span>
           <small id="olaRotulo">Lucro de hoje</small>
@@ -304,11 +319,11 @@
           <strong id="olaDespesas" class="d">R$ 0,00</strong>
         </article>
       </div>
-      <div class="ola-recado">
+      <div class="ola-recado" data-com-registro>
         <span class="ola-rosto" aria-hidden="true"></span>
         <p><b>Movix</b><span id="olaFrase"></span></p>
       </div>
-      <a href="#/financeiro" class="ola-registrar"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar ganho ou despesa</a>
+      <a href="#/financeiro" class="ola-registrar" data-com-registro><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar ganho ou despesa</a>
     </section>
 
     <!-- 0. PALAVRA DE INCENTIVO -->
@@ -339,7 +354,7 @@
     <!-- 1. DASHBOARD: totais gerais (histórico completo, sem filtro de período) -->
     <p data-pagina="inicio" id="alertaManutencao" class="alerta" hidden></p>
 
-    <section data-pagina="inicio" class="cards" id="sec-resumo" aria-label="Resumo financeiro">
+    <section data-pagina="inicio" class="cards" id="sec-resumo" data-com-registro aria-label="Resumo financeiro">
       <article class="card card-lucro">
         <h2>Lucro produzido (total)</h2>
         <strong id="totalLucro">R$ 0,00</strong>
@@ -353,7 +368,7 @@
         <strong id="totalDespesas">R$ 0,00</strong>
       </article>
     </section>
-    <section data-pagina="inicio" class="cards cards-situacao" id="sec-situacao" aria-label="Situação dos ganhos">
+    <section data-pagina="inicio" class="cards cards-situacao" data-com-registro id="sec-situacao" aria-label="Situação dos ganhos">
       <article class="card card-ganho">
         <h2>Já recebido</h2>
         <strong id="totalRecebido">R$ 0,00</strong>
@@ -363,17 +378,17 @@
         <strong id="totalPendente">R$ 0,00</strong>
       </article>
     </section>
-    <p data-pagina="inicio" id="notaRecebido" class="dica"></p>
+    <p data-pagina="inicio" id="notaRecebido" data-com-registro class="dica"></p>
     <p data-pagina="inicio" id="resumoPessoal" class="dica resumo-pessoal" role="status" hidden></p>
-    <p data-pagina="inicio" id="dicaPerfil" class="dica dica-perfil" hidden>Personalize o MOVIX para a sua profissão: <a href="#/conta">escolher meu perfil</a>.</p>
+    <p data-pagina="inicio" id="dicaPerfil" data-com-registro class="dica dica-perfil" hidden>Personalize o MOVIX para a sua profissão: <a href="#/conta">escolher meu perfil</a>.</p>
 
-    <section data-pagina="inicio" class="painel" id="sec-alertas">
+    <section data-pagina="inicio" class="painel" id="sec-alertas" data-com-registro>
       <h2><svg class="icone" aria-hidden="true"><use href="#i-bell"/></svg> Central de alertas</h2>
       <ul id="listaAlertas" class="historico"></ul>
     </section>
 
 
-    <section data-pagina="inicio" class="painel" id="sec-hoje">
+    <section data-pagina="inicio" class="painel" id="sec-hoje" data-com-registro>
       <h2><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Resumo de hoje</h2>
       <div id="resumoDia" class="periodo"></div>
     </section>
@@ -469,13 +484,13 @@
       </div>
     </section>
 
-    <section data-pagina="inicio" class="painel">
+    <section data-pagina="inicio" class="painel" data-com-registro>
       <h2><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Desempenho</h2>
       <div id="blocoDesempenho" class="periodo"></div>
     </section>
 
     <!-- MOVIX 2.0, etapa 8: primeiro recurso Premium (indicadores de rentabilidade). Free vê o que o recurso mostra, sem números. -->
-    <section data-pagina="inicio" class="painel ind-painel">
+    <section data-pagina="inicio" class="painel ind-painel" data-com-registro>
       <h2><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Indicadores de rentabilidade <span class="selo-premium">PRO</span></h2>
       <div id="blocoIndicadores" class="periodo"></div>
     </section>
