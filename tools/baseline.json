@@ -625,6 +625,7 @@
     "movix:lista:",
     "movix:marca:",
     "movix:modo-local",
+    "movix:ocultar-valores",
     "movix:modulos",
     "movix:pendente:",
     "movix:plano",
