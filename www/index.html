@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=20">
+  <link rel="stylesheet" href="style.css?v=21">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script src="capacitor.js"></script>
@@ -84,41 +84,76 @@
   </svg>
   <!-- LOBBY: tela inicial para quem não está logado (conteúdo ilustrativo, sem dados reais) -->
   <div id="lobby" class="lobby">
+    <header class="lobby-topo lobby-largo">
+      <img src="img/logo-movix-finance-540.png" width="540" height="317" alt="MOVIX Finance" fetchpriority="high">
+      <nav aria-label="Página inicial">
+        <button type="button" id="lobbyVerPlanos" class="lobby-pilula" data-so-venda hidden>Planos</button>
+        <button type="button" id="lobbyEntrar" class="lobby-pilula">Entrar</button>
+      </nav>
+    </header>
     <main class="lobby-conteudo">
-      <div class="lobby-marca"><img src="img/logo-movix-finance-540.png" width="540" height="317" alt="MOVIX Finance" fetchpriority="high"></div>
-      <h1>Seu corre. Seu dinheiro. <span class="destaque">Seu controle.</span></h1>
-      <p class="lobby-sub">Organize seus ganhos, acompanhe seus gastos e tenha o controle da sua vida financeira em um só lugar.</p>
-
-      <div class="lobby-acoes">
-        <button type="button" id="lobbyCriar" class="btn-principal">Criar minha conta grátis</button>
-        <button type="button" id="lobbyEntrar" class="btn-secundario">Já tenho conta: entrar</button>
-      </div>
-      <button type="button" id="lobbyLocal" class="btn-link">Usar sem conta (só neste aparelho)</button>
-
-      <div class="lobby-previa" aria-hidden="true">
-        <div class="cards">
-          <article class="card card-lucro"><h2>Lucro líquido</h2><strong>R$ 177,00</strong></article>
-          <article class="card card-ganho"><h2>Ganhos do dia</h2><strong>R$ 245,00</strong></article>
-          <article class="card card-despesa"><h2>Despesas</h2><strong>R$ 68,00</strong></article>
-          <article class="card card-comb"><h2>⛽ Combustível</h2><strong>R$ 32,00</strong><small>100 km • 40 km/L</small></article>
+      <section class="lobby-heroi lobby-largo">
+        <div class="lobby-chamada">
+          <h1>Você faz o corre. <span class="destaque">Eu faço as contas.</span></h1>
+          <p class="lobby-sub">Me conta o que entrou e o que saiu. Eu te mostro quanto sobrou de verdade no dia, na semana e no mês.</p>
+          <div class="lobby-acoes">
+            <button type="button" id="lobbyCriar" class="btn-principal">Criar minha conta grátis</button>
+            <button type="button" id="lobbyLocal" class="btn-link">Usar sem conta (só neste aparelho)</button>
+          </div>
         </div>
-        <small class="legenda">Exemplo ilustrativo. Seus dados reais aparecem depois do login.</small>
-      </div>
+        <div class="lobby-retrato">
+          <img src="img/mascote-topo.webp" width="768" height="960" alt="Mascote do Movix: um cachorro caramelo de capacete roxo e mochila de entrega" decoding="async" loading="lazy">
+          <div class="lobby-cartao" aria-hidden="true"><small>Lucro de hoje</small><strong>R$ 177,00</strong><span><b class="mais">+ R$ 245,00</b><b class="menos">− R$ 68,00</b></span></div>
+        </div>
+        <small class="legenda">Valores de exemplo.</small>
+      </section>
 
-      <section class="lobby-secao" aria-labelledby="lobbyTituloRecursos">
-        <h2 id="lobbyTituloRecursos">O que você controla no Movix</h2>
-        <ul class="lobby-recursos">
-          <li><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg><div><h3>Ganhos e despesas</h3><p>Registre cada corrida, serviço ou gasto e veja o lucro do dia, da semana e do mês.</p></div></li>
-          <li><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg><div><h3>Combustível e garagem</h3><p>Consumo, abastecimentos e manutenções do seu veículo.</p></div></li>
-          <li><svg class="icone" aria-hidden="true"><use href="#i-timer"/></svg><div><h3>Jornada</h3><p>Marque seus turnos e acompanhe o tempo trabalhado.</p></div></li>
-          <li><svg class="icone" aria-hidden="true"><use href="#i-route"/></svg><div><h3>Frete</h3><p>Calcule o valor de um frete por quilômetro.</p></div></li>
-          <li><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg><div><h3>Serviços e clientes</h3><p>Catálogo, atendimentos e programa de fidelidade.</p></div></li>
-          <li><svg class="icone" aria-hidden="true"><use href="#i-piggy-bank"/></svg><div><h3>Metas e Cofrinho</h3><p>Defina sua meta e acompanhe quanto já guardou.</p></div></li>
+      <section class="lobby-bloco lobby-largo">
+        <div class="lobby-foto"><img src="img/mascote-abastecer.webp" width="768" height="960" alt="Cachorro caramelo de capacete roxo abastecendo uma moto" decoding="async" loading="lazy"></div>
+        <div class="lobby-texto">
+          <h2>A gasolina levou quanto? Eu sei.</h2>
+          <p>Abasteceu, registrou. Eu calculo o consumo e guardo o histórico do seu veículo.</p>
+          <ul class="plano-lista">
+            <li>Consumo e custo do combustível</li>
+            <li>Manutenções e lembretes</li>
+            <li>Frete calculado por quilômetro</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="lobby-bloco lobby-largo">
+        <div class="lobby-foto"><img src="img/mascote-meta.webp" width="768" height="960" alt="Cachorro caramelo contando moedas ao lado de um cofrinho roxo" decoding="async" loading="lazy"></div>
+        <div class="lobby-texto">
+          <h2>Falta pouco pra meta. Bora?</h2>
+          <p>Diz quanto você quer fazer. Eu mostro o quanto já andou e quanto ainda falta.</p>
+          <ul class="plano-lista">
+            <li>Meta semanal e mensal</li>
+            <li>Cofrinho para o que você quer guardar</li>
+            <li>Gráficos e recordes do seu trabalho</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="lobby-secao lobby-largo" aria-labelledby="lobbyTituloGente">
+        <h2 id="lobbyTituloGente">Feito para quem trabalha por conta</h2>
+        <ul class="lobby-gente">
+          <li><img src="img/mascote-jornada.webp" width="768" height="960" alt="Cachorro caramelo de capacete roxo pilotando uma moto" decoding="async" loading="lazy"><strong>Motoboy e entregador</strong><span>Turnos, entregas, combustível e frete por quilômetro.</span></li>
+          <li><img src="img/mascote-motorista.webp" width="768" height="960" alt="Tucano ao volante de um carro à noite" decoding="async" loading="lazy"><strong>Motorista</strong><span>Ganhos por aplicativo, gastos do carro e manutenção.</span></li>
+          <li><img src="img/mascote-barbeira.webp" width="768" height="960" alt="Capivara barbeira com avental roxo" decoding="async" loading="lazy"><strong>Quem presta serviço</strong><span>Catálogo, clientes, atendimentos e fidelidade.</span></li>
+        </ul>
+      </section>
+
+      <section class="lobby-secao lobby-largo" aria-labelledby="lobbyTituloSeguro">
+        <h2 id="lobbyTituloSeguro">No seu dinheiro eu não mexo</h2>
+        <ul class="lobby-seguro">
+          <li><svg class="icone" aria-hidden="true"><use href="#i-wallet"/></svg><strong>Sem senha de banco</strong><span>O Movix não se conecta ao seu banco nem faz pagamentos por você.</span></li>
+          <li><svg class="icone" aria-hidden="true"><use href="#i-user"/></svg><strong>Só você vê</strong><span>Cada conta acessa apenas os próprios registros.</span></li>
+          <li><svg class="icone" aria-hidden="true"><use href="#i-download"/></svg><strong>Seus dados são seus</strong><span>Faça backup quando quiser e exclua a conta se decidir sair.</span></li>
         </ul>
       </section>
 
       <!-- Preços: só no site e com as vendas ligadas (lobby.js tira o hidden). O app Android não vende nem aponta para a compra. -->
-      <section class="lobby-secao" id="lobbyPlanos" aria-labelledby="lobbyTituloPlanos" hidden>
+      <section class="lobby-secao lobby-largo" id="lobbyPlanos" data-so-venda aria-labelledby="lobbyTituloPlanos" hidden>
         <h2 id="lobbyTituloPlanos">Comece grátis. Vá para o PRO se precisar.</h2>
         <div class="lobby-planos">
           <article class="conta-card">
@@ -145,6 +180,22 @@
             <button type="button" id="lobbyQueroPro" class="btn-principal btn-largo">Testar o PRO por 7 dias</button>
           </article>
         </div>
+      </section>
+
+      <section class="lobby-secao lobby-largo" aria-labelledby="lobbyTituloFaq">
+        <h2 id="lobbyTituloFaq">Ficou com dúvida?</h2>
+        <div class="lobby-faq">
+          <details><summary>O Movix é grátis mesmo?</summary><p>É. O plano Free é gratuito para sempre e já registra ganhos, despesas, jornada, combustível, frete e metas.</p></details>
+          <details><summary>Ele se conecta ao meu banco?</summary><p>Não. O Movix nunca pede senha de banco e não movimenta o seu dinheiro. Você registra o que ganhou e gastou, e ele faz as contas.</p></details>
+          <details><summary>Preciso criar conta?</summary><p>Não. Você pode usar sem conta, e tudo fica só neste aparelho. Com conta, suas movimentações, veículos, turnos, Cofrinho e metas aparecem também em outro aparelho. Clientes, serviços e atendimentos ficam só no aparelho e no backup.</p></details>
+          <details><summary>Funciona sem internet?</summary><p>Sim. Depois de aberto uma vez com internet, o Movix abre e registra mesmo sem sinal.</p></details>
+          <details data-so-venda hidden><summary>Posso desistir do PRO?</summary><p>Pode. Você tem até 7 dias depois da contratação para desistir e receber o valor de volta.</p></details>
+        </div>
+      </section>
+
+      <section class="lobby-final lobby-largo">
+        <img src="img/mascote-descanso.webp" width="1152" height="768" alt="Cachorro caramelo descansando no sofá depois do trabalho, com o capacete ao lado" decoding="async" loading="lazy">
+        <div><h2>Bora saber quanto sobrou?</h2><button type="button" id="lobbyCriarFim" class="btn-principal">Criar minha conta grátis</button></div>
       </section>
     </main>
     <footer class="lobby-rodape">
