@@ -650,9 +650,68 @@ function mostrarMaisHistorico() {
   const primeiro = listaHistorico.children[antes] && listaHistorico.children[antes].querySelector("button");
   if (primeiro) primeiro.focus();                      // quem usa teclado ou leitor de tela continua de onde estava
 }
+
+/* Procurar no histórico: texto, ganho ou despesa e mês. Vale só enquanto o app está aberto e não muda nenhum registro nem total. */
+const FILTROS_A_PARTIR_DE = 6;                         // com poucas movimentações, a lista já se lê de uma vez
+const filtroHistorico = { texto: "", tipo: "", mes: "" };
+const semAcento = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const nomeDoMesHistorico = (m) => { const [ano, mes] = m.split("-").map(Number), t = new Date(ano, mes - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); return t[0].toUpperCase() + t.slice(1); };
+function filtrarHistorico(lista, filtro) {
+  const palavras = semAcento(filtro.texto).replace(/r\$/g, " ").split(/\s+/).filter(Boolean);
+  return lista.filter((m) => {
+    if ((filtro.tipo && m.tipo !== filtro.tipo) || (filtro.mes && m.data.slice(0, 7) !== filtro.mes)) return false;
+    if (!palavras.length) return true;
+    const valor = Number(m.valor).toFixed(2), alvo = semAcento([m.descricao, m.categoria, formatarData(m.data), formatarMoeda(m.valor), valor, valor.replace(".", ",")].join(" "));
+    return palavras.every((p) => alvo.includes(p));
+  });
+}
+function atualizarFiltrosHistorico() {
+  const meses = [...new Set(movimentacoes.map((m) => m.data.slice(0, 7)))].sort().reverse(), seletor = $("filtroMesHistorico");
+  if (filtroHistorico.mes && !meses.includes(filtroHistorico.mes)) filtroHistorico.mes = "";      // o último registro daquele mês foi excluído
+  if ([...seletor.options].slice(1).map((o) => o.value).join() !== meses.join()) {
+    seletor.length = 1;
+    meses.forEach((m) => { const o = el("option", "", nomeDoMesHistorico(m)); o.value = m; seletor.append(o); });
+  }
+  seletor.value = filtroHistorico.mes;
+  $("filtroTipoHistorico").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tipo === filtroHistorico.tipo)));
+  const ativo = Boolean(filtroHistorico.texto.trim() || filtroHistorico.tipo || filtroHistorico.mes);
+  $("filtrosHistorico").hidden = movimentacoes.length < FILTROS_A_PARTIR_DE && !ativo;
+  return ativo;
+}
+function mudarFiltroHistorico(parte) {
+  Object.assign(filtroHistorico, parte);
+  historicoVisivel = HISTORICO_PARTE;
+  renderizarHistorico();
+}
+function limparFiltroHistorico() {
+  $("buscaHistorico").value = "";
+  mudarFiltroHistorico({ texto: "", tipo: "", mes: "" });
+  $("buscaHistorico").focus({ preventScroll: true });
+}
+function iniciarFiltrosHistorico() {
+  $("buscaHistorico").addEventListener("input", (ev) => mudarFiltroHistorico({ texto: ev.target.value }));
+  $("filtroMesHistorico").addEventListener("change", (ev) => mudarFiltroHistorico({ mes: ev.target.value }));
+  $("filtroTipoHistorico").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (b) mudarFiltroHistorico({ tipo: b.dataset.tipo }); });
+  $("btnLimparFiltroHistorico").addEventListener("click", limparFiltroHistorico);
+}
+
+/* Partes que recolhem (details.recolher): no celular começam fechadas, para a tela caber em menos rolagem; no computador, abertas. */
+function abrirRecolhido(id) { for (let d = $(id).closest("details"); d; d = d.parentElement.closest("details")) d.open = true; }
+function iniciarRecolhidos() {
+  if (window.matchMedia && window.matchMedia("(min-width: 900px)").matches) document.querySelectorAll("details.recolher").forEach((d) => { d.open = true; });
+}
+
 function renderizarHistorico() {
-  $("maisHistorico").hidden = movimentacoes.length <= historicoVisivel;
-  $("contagemHistorico").textContent = "Mostrando " + Math.min(historicoVisivel, movimentacoes.length) + " de " + movimentacoes.length + " movimentações.";
+  const filtrando = atualizarFiltrosHistorico(), achadas = filtrando ? filtrarHistorico(movimentacoes, filtroHistorico) : movimentacoes;
+  $("maisHistorico").hidden = achadas.length <= historicoVisivel;
+  $("contagemHistorico").textContent = "Mostrando " + Math.min(historicoVisivel, achadas.length) + " de " + achadas.length + " movimentações.";
+  $("filtroAtivoHistorico").hidden = !filtrando;
+  if (filtrando) {
+    const soma = (tipo) => arred(achadas.reduce((s, m) => s + (m.tipo === tipo ? m.valor : 0), 0));
+    const partes = [achadas.length === 1 ? "1 movimentação" : achadas.length + " movimentações"];
+    ["ganho", "despesa"].forEach((t) => { if (achadas.some((m) => m.tipo === t)) partes.push((t === "ganho" ? "ganhos " : "despesas ") + formatarMoeda(soma(t))); });
+    $("resumoFiltroHistorico").textContent = partes.join(" • ");
+  }
   listaHistorico.innerHTML = "";
 
   if (movimentacoes.length === 0) {
@@ -663,7 +722,9 @@ function renderizarHistorico() {
     return;
   }
 
-  const ordenadas = movimentacoes.slice().sort(function (a, b) {
+  if (achadas.length === 0) return void listaHistorico.appendChild(el("li", "vazio", "Nada encontrado com essa busca."));
+
+  const ordenadas = achadas.slice().sort(function (a, b) {
     return b.data.localeCompare(a.data) || b.id.localeCompare(a.id);
   });
 
@@ -676,7 +737,8 @@ function renderizarHistorico() {
     const titulo = document.createElement("strong");
     titulo.textContent = m.descricao;
     const detalhe = document.createElement("small");
-    detalhe.textContent = m.categoria + " • " + formatarData(m.data) + (m.origem && m.origem.tipo === "comissao" ? " • conta no lucro no dia do atendimento" : m.tipo === "despesa" && m.origem && m.origem.tipo === "produto" && registroLigado(m) ? " • fora do lucro: o custo conta na venda ou no uso" : "");
+    const dia = el("span", "sem-quebra", formatarData(m.data));
+    detalhe.append(m.categoria + " • ", dia, m.origem && m.origem.tipo === "comissao" ? " • conta no lucro no dia do atendimento" : m.tipo === "despesa" && m.origem && m.origem.tipo === "produto" && registroLigado(m) ? " • fora do lucro: o custo conta na venda ou no uso" : "");
     info.append(titulo, detalhe);
 
     const valor = document.createElement("span");
@@ -3172,6 +3234,7 @@ function preencherFormularioDoTurno(t) {
   atividadeFormTurno = atividadeValida(t.atividade) ? t.atividade : undefined;   // a atividade do turno encerrado
   escolherFonteNoSelect("fonteTurno", t.fonteId);                     // a fonte escolhida no início do turno
   renderizarCalculadora("fonteTurno");
+  abrirRecolhido("formTurno");
   $("formTurno").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
@@ -4368,7 +4431,8 @@ function irParaCadastroDeFontes() {
   setTimeout(() => {
     const form = $("formFonte");
     if (!form) return;
-    form.scrollIntoView({ behavior: "smooth", block: "center" });
+    abrirRecolhido("fonteNome");
+    $("fonteNome").scrollIntoView({ behavior: "smooth", block: "center" });
     $("fonteNome").focus({ preventScroll: true });
   }, 250);
 }
@@ -4758,6 +4822,8 @@ function iniciar() {
   });
   listaHistorico.addEventListener("click", aoClicarNoHistorico);
   $("btnMaisHistorico").addEventListener("click", mostrarMaisHistorico);
+  iniciarFiltrosHistorico();
+  iniciarRecolhidos();
 
   // Meta semanal e palavra de incentivo
   document.getElementById("btnSalvarMeta").addEventListener("click", aoSalvarMeta);
