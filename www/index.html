@@ -26,7 +26,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=24">
+  <link rel="stylesheet" href="style.css?v=25">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script src="capacitor.js"></script>
@@ -190,7 +190,7 @@
               <li>Tudo do Free, sem limite de veículos, serviços, clientes e programas de fidelidade</li>
               <li>Indicadores de rentabilidade e relatórios avançados</li>
               <li>Produtos e materiais, com estoque, e comissões</li>
-              <li>Exportação em planilha (CSV)</li>
+              <li>Exportação em planilha (Excel ou CSV)</li>
             </ul>
             <p class="dica">Teste sem cartão e sem cobrança ao final, uma vez por conta. Depois dele, a conta volta ao Free.</p>
             <button type="button" id="lobbyQueroPro" class="btn-principal btn-largo">Testar o PRO por 7 dias</button>
@@ -637,9 +637,27 @@
         <div class="jor-card frete-orcamento">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Orçamento</h3>
           <div id="resultadoFrete" class="periodo resultado"></div>
-          <div class="botoes-backup" id="acoesFrete" hidden>
+          <div id="acoesFrete" hidden>
+          <details class="orc-personalizar" id="orcPersonalizar">
+            <summary>Personalizar a mensagem</summary>
+            <label for="orcNome">Seu nome ou do seu negócio</label>
+            <input type="text" id="orcNome" autocomplete="off" placeholder="Ex.: Fretes do João">
+            <label for="orcContato">Telefone, Pix ou rede social</label>
+            <input type="text" id="orcContato" autocomplete="off" placeholder="Ex.: (31) 90000-0000">
+            <label for="orcRecado">Recado para o cliente</label>
+            <textarea id="orcRecado" rows="3" placeholder="Ex.: Orçamento válido por 7 dias. Pagamento na entrega."></textarea>
+            <p class="orc-titulo">O que o cliente vê</p>
+            <label class="check"><input type="checkbox" id="orcVerDistancia" checked> Distância</label>
+            <label class="check"><input type="checkbox" id="orcVerPrecoKm" checked> Valor por km</label>
+            <label class="check"><input type="checkbox" id="orcVerExtras" checked> Pedágio e taxa separados</label>
+            <p class="dica">Fica guardado só neste aparelho e vale para os próximos orçamentos.</p>
+          </details>
+          <p class="orc-titulo" id="orcPreviaTitulo">Como o cliente recebe</p>
+          <div id="orcPrevia" class="orc-previa" role="group" aria-labelledby="orcPreviaTitulo"></div>
+          <div class="botoes-backup">
             <button type="button" class="btn-secundario" id="freteCopiar"><svg class="icone" aria-hidden="true"><use href="#i-copy"/></svg> Copiar orçamento</button>
             <button type="button" class="btn-principal" id="freteWhats"><svg class="icone" aria-hidden="true"><use href="#i-message-circle"/></svg> Enviar no WhatsApp</button>
+          </div>
           </div>
         </div>
       </form>
@@ -1524,7 +1542,7 @@
             <li>Produtos e materiais, com estoque</li>
             <li>Comissões de profissionais</li>
             <li>Relatórios avançados</li>
-            <li>Exportação em planilha (CSV)</li>
+            <li>Exportação em planilha (Excel ou CSV)</li>
           </ul>
           <p id="planoSoAparelho" class="dica">Também no PRO, clientes, serviços, atendimentos, fidelidade, produtos, materiais e comissões ficam só neste aparelho e no backup: não são sincronizados com a conta.</p>
           <div id="blocoAssinar" class="plano-assinar" hidden>
@@ -1600,11 +1618,24 @@
       <!-- EXPORTAÇÃO EM PLANILHA (PRO, negocio.js). O backup acima continua grátis para todos. -->
       <div id="cardPlanilha" class="pro-planilha" hidden>
         <h3 class="subtitulo"><svg class="icone" aria-hidden="true"><use href="#i-download"/></svg> Exportar em planilha <span class="selo-premium">PRO</span></h3>
-        <p class="dica">Gera um arquivo CSV, que abre no Excel, no Google Planilhas e no LibreOffice. Serve para consultar e somar; para restaurar os dados no app, use o backup.</p>
+        <p class="dica">Gera um arquivo que abre no Excel, no Google Planilhas e no LibreOffice. Serve para consultar e somar; para restaurar os dados no app, use o backup.</p>
         <label for="planilhaDados">O que exportar</label>
         <select id="planilhaDados"></select>
         <label for="planilhaPeriodo">Período</label>
         <select id="planilhaPeriodo"></select>
+        <details class="orc-personalizar" id="planilhaPersonalizar">
+          <summary>Personalizar a planilha</summary>
+          <label for="planilhaFormato">Formato</label>
+          <select id="planilhaFormato"><option value="excel">Excel formatado (.xlsx)</option><option value="csv">CSV simples, sem cores nem título</option></select>
+          <div id="planilhaSoExcel">
+            <label for="planilhaNome">Seu nome ou do seu negócio, no topo</label>
+            <input type="text" id="planilhaNome" maxlength="60" autocomplete="off" placeholder="Ex.: Barbearia do João">
+            <label for="planilhaCor">Cor do cabeçalho</label>
+            <select id="planilhaCor"></select>
+          </div>
+          <fieldset class="planilha-colunas"><legend>Colunas desta lista</legend><div id="planilhaColunas"></div></fieldset>
+          <p class="dica">Formato, nome e cor valem também para o relatório de Gráficos. Fica guardado só neste aparelho.</p>
+        </details>
         <p id="notaPlanilha" class="dica" hidden></p>
         <button type="button" id="btnPlanilha" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-download"/></svg> Baixar planilha</button>
         <p id="mensagemPlanilha" class="aviso" role="status"></p>

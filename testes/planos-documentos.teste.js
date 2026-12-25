@@ -45,7 +45,7 @@ for (const pasta of ["", "www/"]) {
   });
   test(onde + ": tudo o que o código libera no PRO está nos três textos, e nada do que já existe continua como Em breve", () => {
     const recursos = Object.keys(new Function("return " + ler(pasta + "planos.js").match(/RECURSOS = Object\.freeze\((\{[^}]*\})\)/)[1])());
-    const nomes = { indicadores: /indicadores (avançados )?de rentabilidade|indicadores avançados/i, produtos: /produtos e materiais/i, comissoes: /comissões/i, relatorios: /relatórios avançados/i, planilha: /planilha.{0,3}\(CSV\)/i };
+    const nomes = { indicadores: /indicadores (avançados )?de rentabilidade|indicadores avançados/i, produtos: /produtos e materiais/i, comissoes: /comissões/i, relatorios: /relatórios avançados/i, planilha: /planilha.{0,3}\((Excel ou )?CSV\)/i };
     assert.deepEqual(recursos.sort(), Object.keys(nomes).sort(), "função nova no PRO: cite em Planos, Ajuda e Termos 7.2");
     for (const t of [cartoes[1], ajuda("O que o PRO acrescenta"), item(termos, "7.2.")]) {
       for (const k of recursos) assert.match(t, nomes[k], k);

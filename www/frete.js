@@ -8,7 +8,7 @@
    à mão (modo manual) e o cálculo continua igual.
 
    Guarda neste aparelho (localStorage, NÃO sincroniza e NÃO entra no backup):
-     preço por km e a última origem digitada. Não guarda histórico de orçamentos.
+     preço por km, a última origem digitada e a personalização do orçamento. Não guarda histórico de orçamentos.
    Depende de script.js ($, el, linhaInfo, toast, formatarMoeda) e config.js.
    ===================================================== */
 (function () {
@@ -70,20 +70,33 @@
   const moeda = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const km1 = (n) => n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " km";
 
+  // Personalização do orçamento: textos de quem envia e quais linhas o cliente vê. Sem nada escolhido, a mensagem é a de sempre.
+  const LIMITE_TEXTO = { nome: 60, contato: 60, recado: 300 };
+  function lerPersonalizacao(p) {
+    const o = p && typeof p === "object" ? p : {}, texto = (k) => (typeof o[k] === "string" ? o[k].trim().slice(0, LIMITE_TEXTO[k]) : "");
+    return { nome: texto("nome"), contato: texto("contato"), recado: texto("recado"), distancia: o.distancia !== false, precoKm: o.precoKm !== false, extras: o.extras !== false };
+  }
+
   // Texto do orçamento (copiar / WhatsApp). Pedágio e taxa só aparecem se forem maiores que zero.
-  function montarMensagem(r, origem, destino) {
-    const linhas = ["*Orçamento de frete* 🏍️"];
+  function montarMensagem(r, origem, destino, personalizacao) {
+    const p = lerPersonalizacao(personalizacao), linhas = ["*Orçamento de frete* 🏍️"];
+    if (p.nome) linhas.push(p.nome.replace(/\s+/g, " "), "");
     if (origem) linhas.push("📍 Origem: " + origem);
     if (destino) linhas.push("🏁 Destino: " + destino);
-    linhas.push(r.idaVolta
+    if (p.distancia) linhas.push(r.idaVolta
       ? "🛣️ Distância: " + km1(r.distanciaIda) + " (ida) • " + km1(r.distanciaTotal) + " (ida e volta)"
       : "🛣️ Distância: " + km1(r.distanciaIda) + " (somente ida)");
-    linhas.push("💵 Valor por km: " + moeda(r.precoKm));
-    if (r.pedagio > 0) linhas.push(r.idaVolta
+    if (p.precoKm) linhas.push("💵 Valor por km: " + moeda(r.precoKm));
+    if (p.extras && r.pedagio > 0) linhas.push(r.idaVolta
       ? "🧾 Pedágio: " + moeda(r.pedagio) + " por trecho × 2 = " + moeda(r.pedagioTotal)
       : "🧾 Pedágio: " + moeda(r.pedagio));
-    if (r.taxa > 0) linhas.push("➕ Taxa adicional: " + moeda(r.taxa));
+    if (p.extras && r.taxa > 0) linhas.push("➕ Taxa adicional: " + moeda(r.taxa));
     linhas.push("", "*Total estimado: " + moeda(r.valor) + "*");
+    // o cliente sempre sabe o que está dentro do total, mesmo sem ver os valores separados
+    const dentro = p.extras ? [] : [r.pedagio > 0 ? "pedágio" : "", r.taxa > 0 ? "taxa adicional" : ""].filter(Boolean);
+    if (dentro.length) linhas.push("(" + dentro.join(" e ") + (dentro.length > 1 ? " já incluídos)" : dentro[0] === "taxa adicional" ? " já incluída)" : " já incluído)"));
+    if (p.recado) linhas.push("", p.recado);
+    if (p.contato) linhas.push("", "📞 " + p.contato.replace(/\s+/g, " "));
     return linhas.join("\n");
   }
 
@@ -208,6 +221,7 @@
 
     // Valores guardados neste aparelho
     const salvo = lerConfigFrete();
+    let personalizacao = lerPersonalizacao(salvo.orcamento);
     campos.preco.value = Number.isFinite(lerNumero(salvo.precoKm)) && lerNumero(salvo.precoKm) > 0 ? salvo.precoKm : PRECO_KM_PADRAO;
     const origemSalva = salvo.origem && salvo.origem.texto && (salvo.origemDigitada || codigoTexto(salvo.origem.texto) !== CODIGO_ORIGEM_ANTIGA) ? salvo.origem : null;
     campos.origem.value = origemSalva ? origemSalva.texto : "";
@@ -278,6 +292,7 @@
         linhaInfo("Taxa adicional", moeda(r.taxa)),
         linhaInfo("Total estimado", moeda(r.valor), "l g")
       );
+      mostrarPrevia();
     }
 
     /* --- calcular a distância pela API --- */
@@ -378,7 +393,26 @@
       return ok;
     }
 
-    const mensagemAtual = () => (estado.ultimo ? montarMensagem(estado.ultimo.r, estado.ultimo.origem, estado.ultimo.destino) : "");
+    const mensagemAtual = () => (estado.ultimo ? montarMensagem(estado.ultimo.r, estado.ultimo.origem, estado.ultimo.destino, personalizacao) : "");
+
+    /* --- personalizar o orçamento (guardado neste aparelho) --- */
+    // *assim* vira negrito, como no WhatsApp
+    function mostrarPrevia() {
+      const nos = mensagemAtual().split(/(\*[^*\n]+\*)/).map((t) => {
+        if (!/^\*[^*\n]+\*$/.test(t)) return document.createTextNode(t);
+        const forte = document.createElement("strong"); forte.textContent = t.slice(1, -1); return forte;
+      });
+      $("orcPrevia").replaceChildren(...nos);
+    }
+    function aoPersonalizar() {
+      const novo = { nome: $("orcNome").value, contato: $("orcContato").value, recado: $("orcRecado").value,
+        distancia: $("orcVerDistancia").checked, precoKm: $("orcVerPrecoKm").checked, extras: $("orcVerExtras").checked };
+      personalizacao = lerPersonalizacao(novo);
+      salvarConfigFrete({ orcamento: personalizacao });
+      mostrarPrevia();
+    }
+    ["nome", "contato", "recado"].forEach((k) => { const c = $("orc" + k[0].toUpperCase() + k.slice(1)); c.maxLength = LIMITE_TEXTO[k]; c.value = personalizacao[k]; c.addEventListener("input", aoPersonalizar); });
+    [["orcVerDistancia", "distancia"], ["orcVerPrecoKm", "precoKm"], ["orcVerExtras", "extras"]].forEach(([id, k]) => { $(id).checked = personalizacao[k]; $(id).addEventListener("change", aoPersonalizar); });
 
     $("freteCopiar").addEventListener("click", async () => {
       const texto = mensagemAtual();
@@ -412,7 +446,7 @@
 
   // Para testes fora do navegador
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { calcularFrete, montarMensagem, lerNumero, distanciaPorEstrada, resolverLugar, sugerirLugares, lerLugares };
+    module.exports = { calcularFrete, montarMensagem, lerPersonalizacao, lerNumero, distanciaPorEstrada, resolverLugar, sugerirLugares, lerLugares };
   }
 
   iniciarFrete();
