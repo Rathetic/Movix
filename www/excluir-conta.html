@@ -53,6 +53,16 @@
   .aviso { min-height: 1em; margin: 10px 0 0; }
   .aviso.erro-msg { color: #FF8A80; }
   </style>
+  <script>
+    /* Contra clickjacking: dentro de uma moldura (iframe) de OUTRO site, a página some e tenta sair dela, para ninguém ser levado a
+       tocar em botões escondidos. O cabeçalho HTTP que faria isso não existe no GitHub Pages. O app abre os documentos em moldura própria (permitido). */
+    (function () {
+      if (window.self === window.top) return;
+      try { if (window.top.location.origin === location.origin) return; } catch (e) {}
+      document.documentElement.style.setProperty("display", "none", "important");
+      try { window.top.location.replace(location.href); } catch (e) {}
+    })();
+  </script>
   <script src="config.js"></script>
   <script src="excluir-conta.js" defer></script>
 </head>
