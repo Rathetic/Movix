@@ -6,10 +6,8 @@
         Áreas dentro de uma página (sub-rotas, 04/12/2026): #/garagem/combustivel, #/garagem/manutencao, #/garagem/historico.
         Cada área tem data-area="rota/area" e cada aba data-aba-area="rota/area"; #/garagem abre a área padrão (Visão geral).
         Funciona no GitHub Pages (não precisa de servidor) e com Voltar/Avançar do navegador.
-     2. Marca o item ativo (aria-current="page") na barra lateral, na barra inferior e no "Mais".
-     3. Celular: abre e fecha o painel "Mais".
-     4. Computador: botão para recolher a barra lateral (a escolha vale só nesta sessão do navegador).
-     5. Tablet / barra recolhida: dica com o nome do destino.
+     2. Marca o item ativo (aria-current="page") no menu de cima, na barra inferior e no "Mais".
+     3. Abre e fecha o painel "Mais" (o mesmo no celular, no tablet e no computador).
    O que este arquivo NÃO faz: não mexe em login, Lobby, sincronização, cálculos, banco
    nem LocalStorage. Só mostra/esconde seções que já existem.
    Depende apenas do HTML (não usa funções dos outros .js). Carregado por último, depois do lobby.js.
@@ -44,7 +42,7 @@
   // Rotas que deixaram de existir e para onde levam hoje (links e favoritos antigos continuam funcionando)
   const ROTAS_ANTIGAS = { combustivel: { rota: "garagem", area: "combustivel" } };
   const ROTA_PADRAO = "inicio";
-  // Rotas que no celular ficam dentro do botão "Mais" (para ele ficar destacado quando uma delas está aberta)
+  // Rotas que ficam dentro do botão "Mais" (para ele ficar destacado quando uma delas está aberta)
   const ROTAS_DO_MAIS = ["clientes", "recebimentos", "graficos", "garagem", "cofrinho", "recordes", "planos", "conta", "backup", "ajuda", "sobre"];
   // Endereços antigos (#sec-...) continuam funcionando: levam para a página que hoje contém a seção
   const ENDERECOS_ANTIGOS = {
@@ -54,7 +52,6 @@
     "sec-recordes": "recordes", "sec-conta": "conta", "sec-backup": "backup",
     "sec-ajuda": "ajuda", "sec-sobre": "sobre"
   };
-  const CHAVE_MENU_RECOLHIDO = "movix-menu-recolhido";   // sessionStorage (não é LocalStorage)
 
   const raiz = document.documentElement;
   // módulos do perfil profissional (MOVIX 2.0, etapa 2): o script.js põe estas classes no <html> quando o módulo está desligado
@@ -63,7 +60,6 @@
   let rotaAtual = null;
   let areaAtual = null;    // área aberta dentro da página (null = página sem áreas)
   let eraLobby = raiz.classList.contains("lobby-ativo");
-  let temporizadorDica = null;
 
   const emLobby = () => raiz.classList.contains("lobby-ativo");
   const porId = (id) => document.getElementById(id);
@@ -127,18 +123,16 @@
       el.classList.toggle("ativa", ativa);
       if (ativa) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current");
     });
-    const botaoMais = porId("btnMais");
-    if (botaoMais) botaoMais.classList.toggle("tem-ativo", ROTAS_DO_MAIS.indexOf(rota) !== -1);
+    botoesMais().forEach((b) => b.classList.toggle("tem-ativo", ROTAS_DO_MAIS.indexOf(rota) !== -1));
     raiz.dataset.rota = rota;
     if (area) raiz.dataset.area = area; else delete raiz.dataset.area;
     const nomeArea = area && area !== AREAS[rota].padrao ? AREAS[rota].nomes[area] + " – " : "";
     document.title = nomeArea + ROTAS[rota] + " – Movix";
     fecharMais(false);
-    esconderDica();
     if (mudou) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     else if (mudouArea) {   // trocou só de aba: mantém as abas à vista em vez de voltar ao topo da página
       const abas = document.querySelector('[data-aba-area^="' + rota + '/"]');
-      if (abas && abas.parentElement.getBoundingClientRect().top < 0) abas.parentElement.scrollIntoView({ block: "start", behavior: "instant" });
+      if (abas && abas.parentElement.getBoundingClientRect().top < 90) abas.parentElement.scrollIntoView({ block: "start", behavior: "instant" });
     }
     // O gráfico mede a largura da tela ao desenhar; escondido ele mede 0. Ao abrir a página, pede para redesenhar.
     if (rota === "graficos") requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
@@ -155,87 +149,45 @@
     if (corrigir && e.tipo !== "rota" && !emLobby()) gravarEndereco(rota, e.area);
   }
 
-  /* ---------- 3. Painel "Mais" (celular) ---------- */
+  /* ---------- 3. Painel "Mais" ---------- */
+
+  // Um botão por layout (barra de baixo no celular, menu de cima nas telas maiores): só um deles aparece por vez
+  function botoesMais() { return ["btnMais", "btnMaisTopo"].map(porId).filter(Boolean); }
+  const visivel = (el) => el.getClientRects().length > 0;
+  const linksDoMais = () => Array.from(porId("menuMais").querySelectorAll("a")).filter(visivel);   // sem os módulos desligados nem os que já estão no menu
 
   function maisAberto() { const p = porId("menuMais"); return Boolean(p) && !p.hidden; }
 
   function abrirMais() {
-    const painel = porId("menuMais"), botao = porId("btnMais");
-    if (!painel || !botao) return;
+    const painel = porId("menuMais");
+    if (!painel) return;
     painel.hidden = false;
     porId("maisFundo").hidden = false;
-    botao.setAttribute("aria-expanded", "true");
-    const primeiro = painel.querySelector("a");
+    botoesMais().forEach((b) => b.setAttribute("aria-expanded", "true"));
+    const primeiro = linksDoMais()[0];
     if (primeiro) primeiro.focus();
   }
 
   function fecharMais(devolverFoco) {
-    const painel = porId("menuMais"), botao = porId("btnMais");
+    const painel = porId("menuMais");
     if (!painel || painel.hidden) return;
     painel.hidden = true;
     porId("maisFundo").hidden = true;
-    botao.setAttribute("aria-expanded", "false");
-    if (devolverFoco) botao.focus();
+    botoesMais().forEach((b) => b.setAttribute("aria-expanded", "false"));
+    const botao = botoesMais().find(visivel);
+    if (devolverFoco && botao) botao.focus();
   }
 
   // Mantém o Tab dentro do painel enquanto ele está aberto
   function prenderFoco(ev) {
-    const itens = porId("menuMais").querySelectorAll("a");
+    const itens = linksDoMais();
     if (!itens.length) return;
     const primeiro = itens[0], ultimo = itens[itens.length - 1];
     if (ev.shiftKey && document.activeElement === primeiro) { ev.preventDefault(); ultimo.focus(); }
     else if (!ev.shiftKey && document.activeElement === ultimo) { ev.preventDefault(); primeiro.focus(); }
   }
 
-  /* ---------- 4. Barra lateral recolhível (computador) ---------- */
-
-  function aplicarMenuRecolhido(recolhido, guardar) {
-    raiz.classList.toggle("menu-recolhido", recolhido);
-    const botao = porId("btnMenuRecolher");
-    if (botao) {
-      botao.setAttribute("aria-expanded", String(!recolhido));
-      botao.setAttribute("aria-label", recolhido ? "Expandir menu" : "Recolher menu");
-      const rotulo = botao.querySelector(".rotulo");
-      if (rotulo) rotulo.textContent = recolhido ? "Expandir menu" : "Recolher menu";
-    }
-    esconderDica();
-    if (guardar) { try { sessionStorage.setItem(CHAVE_MENU_RECOLHIDO, recolhido ? "1" : "0"); } catch (erro) { /* ignora */ } }
-  }
-
-  /* ---------- 5. Dica com o nome do destino (barra compacta) ---------- */
-
-  // A barra está só com ícones? (tablet, ou computador com a barra recolhida)
-  function barraCompacta() {
-    if (window.matchMedia("(min-width: 701px) and (max-width: 1023px)").matches) return true;
-    return window.matchMedia("(min-width: 1024px)").matches && raiz.classList.contains("menu-recolhido");
-  }
-
-  function dicaElemento() {
-    let d = porId("dicaMenu");
-    if (!d) { d = document.createElement("div"); d.id = "dicaMenu"; d.className = "dica-menu"; d.setAttribute("aria-hidden", "true"); document.body.appendChild(d); }
-    return d;
-  }
-
-  function mostrarDica(alvo, tempoMs) {
-    if (!barraCompacta()) return;
-    const rotulo = alvo.querySelector(".rotulo");
-    if (!rotulo) return;
-    const d = dicaElemento(), r = alvo.getBoundingClientRect();
-    d.textContent = rotulo.textContent;
-    d.style.left = Math.round(r.right + 10) + "px";
-    d.style.top = Math.round(r.top + r.height / 2) + "px";
-    d.classList.add("mostrar");
-    clearTimeout(temporizadorDica);
-    if (tempoMs) temporizadorDica = setTimeout(esconderDica, tempoMs);   // toque: some sozinha
-  }
-
-  function esconderDica() {
-    clearTimeout(temporizadorDica);
-    const d = porId("dicaMenu");
-    if (d) d.classList.remove("mostrar");
-  }
-
-  /* ---------- 6. Ligações ---------- */
+  /* ---------- 4. Ligações ---------- */
 
   function iniciarNavegacao() {
     // Clique em qualquer link de rota: fecha o "Mais"; se já está nessa página (na área padrão), só volta ao topo.
@@ -248,7 +200,7 @@
         if (link.dataset.rota === rotaAtual && naPadrao) { ev.preventDefault(); window.scrollTo({ top: 0, left: 0, behavior: "smooth" }); }
         return;
       }
-      if (ev.target.closest && ev.target.closest("#btnMais")) { maisAberto() ? fecharMais(true) : abrirMais(); return; }
+      if (ev.target.closest && ev.target.closest("#btnMais, #btnMaisTopo")) { maisAberto() ? fecharMais(true) : abrirMais(); return; }
       if (ev.target === porId("maisFundo")) fecharMais(true);
     });
 
@@ -271,8 +223,8 @@
     // perfil profissional mudou (módulos ligados/desligados): se a página aberta foi desligada, volta ao Início
     document.addEventListener("movix:modulos", () => { if (rotaAtual && moduloDesligado(rotaAtual)) seguirEndereco(true); });
 
-    // Girar o celular / redimensionar: o painel "Mais" só existe no layout de celular
-    window.matchMedia("(max-width: 700px)").addEventListener("change", (mq) => { if (!mq.matches) fecharMais(false); esconderDica(); });
+    // Girar o celular / redimensionar: o painel "Mais" muda de lugar entre os layouts, então fecha
+    window.matchMedia("(max-width: 700px)").addEventListener("change", () => fecharMais(false));
 
     // Celular com o teclado na tela: a barra inferior fixa subiria junto e cobriria o formulário (caixas e botões
     // logo abaixo do campo). Enquanto um campo de texto tem o foco, ela sai; volta quando o foco sai dos campos.
@@ -288,22 +240,6 @@
     };
     document.addEventListener("focusin", atualizarTeclado);
     document.addEventListener("focusout", () => setTimeout(atualizarTeclado, 0));   // de um campo para outro: sem piscar
-
-    // Dicas (mouse e teclado)
-    const menu = porId("menuLateral");
-    menu.addEventListener("mouseover", (ev) => { const a = ev.target.closest("a, button"); if (a && menu.contains(a)) mostrarDica(a); });
-    menu.addEventListener("mouseleave", esconderDica);
-    menu.addEventListener("focusin", (ev) => { const a = ev.target.closest("a, button"); if (a) mostrarDica(a); });
-    menu.addEventListener("focusout", esconderDica);
-    menu.addEventListener("scroll", esconderDica);
-    // Dica ao toque (tablet): aparece por instantes ao tocar
-    menu.addEventListener("pointerdown", (ev) => { if (ev.pointerType === "touch") { const a = ev.target.closest("a, button"); if (a) mostrarDica(a, 1400); } });
-
-    // Botão de recolher
-    porId("btnMenuRecolher").addEventListener("click", () => aplicarMenuRecolhido(!raiz.classList.contains("menu-recolhido"), true));
-    let guardado = null;
-    try { guardado = sessionStorage.getItem(CHAVE_MENU_RECOLHIDO); } catch (erro) { /* ignora */ }
-    aplicarMenuRecolhido(guardado === "1", false);
 
     // Saiu do Lobby/login e entrou no app (login, criar conta, "Usar sem conta"): começa no Início
     new MutationObserver(() => {

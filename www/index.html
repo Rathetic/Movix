@@ -26,7 +26,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=27">
+  <link rel="stylesheet" href="style.css?v=28">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script src="capacitor.js"></script>
@@ -91,7 +91,6 @@
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
     <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
     <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
-    <symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
     <symbol id="i-log-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
@@ -233,42 +232,19 @@
     <a class="topo-planos" id="topoPlanos" href="#/planos" hidden>Planos <svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg></a>
   </header>
 
-  <!-- NAVEGAÇÃO (etapa 2). Computador/tablet: barra lateral. Celular: barra inferior + "Mais".
+  <!-- NAVEGAÇÃO (etapa 2). Computador/tablet: menu em cima. Celular: barra inferior. Os dois abrem o mesmo painel "Mais".
        Cada link usa o endereço #/rota; o nav.js mostra só a página escolhida (ver data-pagina nas seções). -->
-  <nav class="menu" id="menuLateral" aria-label="Navegação principal">
-    <div class="brand">
-      <img class="brand-completo" src="img/logo-movix-finance-540.png" width="540" height="317" alt="MOVIX Finance" decoding="async">
-      <img class="brand-icone" src="img/apple-touch-icon.png" width="40" height="40" alt="MOVIX Finance" decoding="async">
-    </div>
-    <div class="menu-grupo" role="group" aria-label="Principal">
-      <p class="menu-titulo" aria-hidden="true">Principal</p>
-      <a href="#/inicio" data-rota="inicio"><svg class="icone" aria-hidden="true"><use href="#i-house"/></svg><span class="rotulo">Início</span></a>
-      <a href="#/jornada" data-rota="jornada"><svg class="icone" aria-hidden="true"><use href="#i-timer"/></svg><span class="rotulo">Jornada</span></a>
-      <a href="#/servicos" data-rota="servicos"><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg><span class="rotulo">Serviços</span></a>
-      <a href="#/clientes" data-rota="clientes"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg><span class="rotulo">Clientes</span></a>
-    </div>
-    <div class="menu-grupo" role="group" aria-label="Financeiro">
-      <p class="menu-titulo" aria-hidden="true">Financeiro</p>
-      <a href="#/financeiro" data-rota="financeiro"><svg class="icone" aria-hidden="true"><use href="#i-wallet"/></svg><span class="rotulo">Financeiro</span></a>
-      <a href="#/recebimentos" data-rota="recebimentos"><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg><span class="rotulo">Recebimentos</span></a>
-      <a href="#/graficos" data-rota="graficos"><svg class="icone" aria-hidden="true"><use href="#i-chart-column"/></svg><span class="rotulo">Gráficos</span></a>
-      <a href="#/cofrinho" data-rota="cofrinho"><svg class="icone" aria-hidden="true"><use href="#i-piggy-bank"/></svg><span class="rotulo">Cofrinho</span></a>
-      <a href="#/recordes" data-rota="recordes"><svg class="icone" aria-hidden="true"><use href="#i-trophy"/></svg><span class="rotulo">Recordes</span></a>
-    </div>
-    <div class="menu-grupo" role="group" aria-label="Ferramentas">
-      <p class="menu-titulo" aria-hidden="true">Ferramentas</p>
-      <a href="#/frete" data-rota="frete"><svg class="icone" aria-hidden="true"><use href="#i-route"/></svg><span class="rotulo">Frete</span></a>
-      <a href="#/garagem" data-rota="garagem"><svg class="icone" aria-hidden="true"><use href="#i-car"/></svg><span class="rotulo">Garagem</span></a>
-    </div>
-    <div class="menu-grupo" role="group" aria-label="Sistema">
-      <p class="menu-titulo" aria-hidden="true">Sistema</p>
-      <a href="#/planos" data-rota="planos"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg><span class="rotulo">Planos</span></a>
-      <a href="#/conta" data-rota="conta"><svg class="icone" aria-hidden="true"><use href="#i-user"/></svg><span class="rotulo">Conta</span></a>
-      <a href="#/backup" data-rota="backup"><svg class="icone" aria-hidden="true"><use href="#i-hard-drive"/></svg><span class="rotulo">Backup</span></a>
-      <a href="#/ajuda" data-rota="ajuda"><svg class="icone" aria-hidden="true"><use href="#i-circle-help"/></svg><span class="rotulo">Ajuda e suporte</span></a>
-      <a href="#/sobre" data-rota="sobre"><svg class="icone" aria-hidden="true"><use href="#i-info"/></svg><span class="rotulo">Sobre o Movix</span></a>
-    </div>
-    <button type="button" id="btnMenuRecolher" class="menu-recolher" aria-expanded="true" aria-label="Recolher menu"><svg class="icone" aria-hidden="true"><use href="#i-panel-left"/></svg><span class="rotulo">Recolher menu</span></button>
+  <nav class="menu" id="menuTopo" aria-label="Navegação principal">
+    <div class="brand"><img src="img/logo-movix-finance-540.png" width="540" height="317" alt="MOVIX Finance" decoding="async"></div>
+    <a href="#/inicio" data-rota="inicio">Início</a>
+    <a href="#/jornada" data-rota="jornada">Jornada</a>
+    <a href="#/servicos" data-rota="servicos">Serviços</a>
+    <a href="#/clientes" data-rota="clientes" class="so-larga">Clientes</a>
+    <a href="#/financeiro" data-rota="financeiro">Financeiro</a>
+    <a href="#/recebimentos" data-rota="recebimentos" class="so-larga">Recebimentos</a>
+    <a href="#/frete" data-rota="frete">Frete</a>
+    <a href="#/garagem" data-rota="garagem" class="so-larga">Garagem</a>
+    <button type="button" id="btnMaisTopo" class="menu-mais-botao" aria-haspopup="dialog" aria-expanded="false" aria-controls="menuMais"><span>Mais</span></button>
   </nav>
 
   <nav class="menu-inferior" id="menuInferior" aria-label="Navegação principal">
