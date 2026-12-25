@@ -3,6 +3,7 @@ package br.com.movixfinance.app;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
+import android.util.Base64;
 
 import androidx.activity.result.ActivityResult;
 
@@ -30,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 public class BackupFilePlugin extends Plugin {
 
     private static final String PREFIXO = "backup-pendente-";
+    private static final String TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private static final long VALIDADE_MS = 24L * 60 * 60 * 1000;
 
     @PluginMethod
@@ -54,9 +56,10 @@ public class BackupFilePlugin extends Plugin {
             temporario = File.createTempFile(PREFIXO, ".json", getContext().getFilesDir());
 
             try (OutputStream output = new FileOutputStream(temporario)) {
-                output.write(content.getBytes(StandardCharsets.UTF_8));
+                // planilha do Excel: os bytes chegam em base64; backup e CSV são texto
+                output.write("base64".equals(call.getString("encoding")) ? Base64.decode(content, Base64.DEFAULT) : content.getBytes(StandardCharsets.UTF_8));
             }
-        } catch (IOException error) {
+        } catch (IOException | IllegalArgumentException error) {
             apagar(temporario);
             call.reject("Não foi possível preparar o backup: " + error.getMessage());
             return;
@@ -67,8 +70,9 @@ public class BackupFilePlugin extends Plugin {
 
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        // planilha (CSV) ou backup (JSON): qualquer outro tipo é tratado como backup
-        intent.setType("text/csv".equals(call.getString("mimeType")) ? "text/csv" : "application/json");
+        // planilha (CSV ou Excel) ou backup (JSON): qualquer outro tipo é tratado como backup
+        String tipo = call.getString("mimeType");
+        intent.setType("text/csv".equals(tipo) || TIPO_XLSX.equals(tipo) ? tipo : "application/json");
         intent.putExtra(Intent.EXTRA_TITLE, fileName);
 
         startActivityForResult(call, intent, "handleSaveResult");

@@ -1,5 +1,5 @@
 /* =====================================================
-   Movix – funções do PRO: produtos e materiais, comissões, relatórios avançados e planilha (CSV)
+   Movix – funções do PRO: produtos e materiais, comissões, relatórios avançados e planilha (Excel ou CSV)
    Carregado depois do script.js, do editar.js e do copias.js.
 
    REGRAS
@@ -498,17 +498,138 @@ function movimentacoesParaPlanilha() {
 }
 function montarPlanilha(chave, periodo, hoje = new Date()) {
   const [, temPeriodo, cabecalho, linhas] = PLANILHAS[chave], i = periodo === "tudo" ? { ini: "", fim: "9999-12-31" } : intervaloPro(periodo, hoje), lista = chave === "movimentacoes" ? movimentacoesParaPlanilha() : listaDaMemoria(chave), dados = linhas(temPeriodo ? maisRecentes(noPeriodo(lista, i.ini, i.fim)) : []);
-  return { total: dados.length, csv: paraCsv([cabecalho, ...dados]) };
+  const fora = cfgPlanilha.fora[chave] || [], fica = cabecalho.map((c, n) => n).filter((n) => !fora.includes(cabecalho[n])), so = (l) => fica.map((n) => l[n]);
+  return { total: dados.length, csv: paraCsv([cabecalho, ...dados].map(so)), cabecalho: so(cabecalho), dados: dados.map(so), resumo: resumoDaPlanilha(chave, cabecalho, dados), ...i };
 }
+
+/* --- Personalização: { formato, nome, cor, fora: { lista: [colunas escondidas] } }, só neste aparelho --- */
+const CHAVE_PLANILHA = "movix:planilha";
+const CORES_PLANILHA = Object.freeze({ roxo: ["Roxo do Movix", "5B21B6", "F3EEFF"], azul: ["Azul", "1D4ED8", "EEF4FF"], verde: ["Verde", "047857", "ECFDF5"], grafite: ["Grafite", "374151", "F3F4F6"] });
+let cfgPlanilha = normalizarCfgPlanilha(null);
+function normalizarCfgPlanilha(c) {
+  const o = c && typeof c === "object" ? c : {}, fora = {};
+  Object.keys(PLANILHAS).forEach((k) => {
+    const l = o.fora && Array.isArray(o.fora[k]) ? PLANILHAS[k][2].filter((x) => o.fora[k].includes(x)) : [];
+    if (l.length && l.length < PLANILHAS[k][2].length) fora[k] = l;      // nunca uma planilha sem coluna
+  });
+  return { formato: o.formato === "csv" ? "csv" : "excel", nome: typeof o.nome === "string" ? o.nome.trim().slice(0, 60) : "", cor: Object.prototype.hasOwnProperty.call(CORES_PLANILHA, o.cor) ? o.cor : "roxo", fora };
+}
+function lerCfgPlanilha() { try { return normalizarCfgPlanilha(JSON.parse(localStorage.getItem(CHAVE_PLANILHA))); } catch (erro) { return normalizarCfgPlanilha(null); } }
+function mudarCfgPlanilha(parte) {
+  cfgPlanilha = normalizarCfgPlanilha({ ...cfgPlanilha, ...parte });
+  try { localStorage.setItem(CHAVE_PLANILHA, JSON.stringify(cfgPlanilha)); } catch (erro) { /* vale só até fechar */ }
+  $("planilhaSoExcel").hidden = cfgPlanilha.formato === "csv";
+}
+function mostrarColunasPlanilha() {
+  const chave = $("planilhaDados").value, box = $("planilhaColunas"), fora = cfgPlanilha.fora[chave] || [];
+  box.innerHTML = "";
+  PLANILHAS[chave][2].forEach((nome) => {
+    const l = el("label", "check"), c = el("input");
+    c.type = "checkbox"; c.value = nome; c.checked = !fora.includes(nome);
+    c.addEventListener("change", () => {
+      const marcadas = [...box.querySelectorAll("input")].filter((x) => x.checked).length;
+      if (!marcadas) { c.checked = true; return aviso("mensagemPlanilha", "Deixe pelo menos uma coluna.", true); }
+      aviso("mensagemPlanilha", "", false);
+      mudarCfgPlanilha({ fora: { ...cfgPlanilha.fora, [chave]: [...box.querySelectorAll("input")].filter((x) => !x.checked).map((x) => x.value) } });
+    });
+    l.append(c, document.createTextNode(" " + nome)); box.append(l);
+  });
+}
+
+/* --- Excel (.xlsx): um zip sem compressão com os XML do formato, montado aqui, sem biblioteca nem internet ---
+   Todo texto vai como texto (inlineStr): nada que alguém digitou vira fórmula. */
+const COLUNAS_REAIS = new Set(["Valor", "Preço de tabela", "Desconto", "Valor cobrado", "Comissão", "Custo dos materiais", "Ganhos", "Preço por litro", "Total gasto", "Custo", "Preço de venda", "Custo do que foi vendido"]);
+const COLUNAS_SOMADAS = Object.freeze({ atendimentos: ["Desconto", "Valor cobrado", "Comissão", "Custo dos materiais"], turnos: ["Minutos", "Ganhos", "Entregas ou corridas", "Km"], combustivel: ["Valor"], manutencoes: ["Valor"], clientes: ["Atendimentos", "Total gasto"], pagamentosComissao: ["Valor"] });
+// Linhas de total. No Financeiro, a mesma conta das telas: Receita menos Trabalho = lucro. Listas que misturam entradas e saídas não têm soma.
+function resumoDaPlanilha(chave, cabecalho, dados) {
+  const total = (n, filtro = () => true) => arred(dados.filter(filtro).reduce((s, l) => s + (ehNumero(l[n]) ? l[n] : 0), 0));
+  if (chave === "movimentacoes") {
+    const g = (nome) => total(5, (l) => l[2] === nome), receita = g("Receita"), trabalho = g("Trabalho"), pessoal = g("Pessoal");
+    return [["Ganhos", { r: receita }], ["Despesas do trabalho", { r: trabalho }], ["Lucro", { r: arred(receita - trabalho) }], ...(pessoal > 0 ? [["Despesas pessoais", { r: pessoal }]] : [])];
+  }
+  return (COLUNAS_SOMADAS[chave] || []).map((c) => { const v = total(cabecalho.indexOf(c)); return ["Total: " + c, COLUNAS_REAIS.has(c) ? { r: v } : v]; });
+}
+const xmlTexto = (t) => String(t).replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const letraColuna = (n) => (n > 25 ? letraColuna(Math.floor(n / 26) - 1) : "") + String.fromCharCode(65 + n % 26);
+// estilos (posição em cellXfs): 0 comum, 1 nome, 2 subtítulo, 3 cabeçalho, 4 texto, 5 número, 6 reais, 7 data; +4 = linha com fundo; 12 rótulo do total, 13 total em reais, 14 total em número, 15 cabeçalho de coluna de números
+function estilosXlsx(cor) {
+  const [, forte, claro] = CORES_PLANILHA[cor], borda = '<border><left/><right/><top/><bottom style="thin"><color rgb="FFE5E7EB"/></bottom><diagonal/></border>';
+  const xf = (num, fonte, fundo, bordaId, extra = "") => `<xf numFmtId="${num}" fontId="${fonte}" fillId="${fundo}" borderId="${bordaId}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"${extra ? ` applyAlignment="1">${extra}</xf>` : "/>"}`;
+  const quebra = '<alignment horizontal="left" vertical="top" wrapText="1" indent="1"/>', topo = '<alignment vertical="top"/>', corpo = (f) => xf(0, 0, f, 1, quebra) + xf(0, 0, f, 1, topo) + xf(164, 0, f, 1, topo) + xf(165, 0, f, 1, '<alignment horizontal="left" vertical="top" indent="1"/>');
+  return '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="[$R$-416]\\ #,##0.00;[Red]\\-[$R$-416]\\ #,##0.00"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/></numFmts>'
+    + `<fonts count="5"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="18"/><color rgb="FF${forte}"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FF6B7280"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF${forte}"/><name val="Calibri"/></font></fonts>`
+    + `<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF${forte}"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FF${claro}"/></patternFill></fill></fills>`
+    + `<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>${borda}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="16">`
+    + xf(0, 0, 0, 0) + xf(0, 1, 0, 0) + xf(0, 2, 0, 0) + xf(0, 3, 2, 0, '<alignment horizontal="left" vertical="center" wrapText="1" indent="1"/>') + corpo(0) + corpo(3) + xf(0, 4, 3, 1, '<alignment horizontal="left" indent="1"/>') + xf(164, 4, 3, 1) + xf(0, 4, 3, 1) + xf(0, 3, 2, 0, '<alignment horizontal="right" vertical="center" wrapText="1"/>')
+    + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+}
+/* folha: { nome, topo: [linhas de texto], cabecalho, dados, resumo } */
+function folhaXlsx(f) {
+  const linhas = [], larguras = f.cabecalho.map((c) => Math.min(24, String(c).length + 4));
+  const celula = (n, linha, v, estilo) => {
+    const ref = `r="${letraColuna(n)}${linha}" s="${estilo}"`;
+    return typeof v === "number" ? `<c ${ref}><v>${v}</v></c>` : v === "" ? `<c ${ref}/>` : `<c ${ref} t="inlineStr"><is><t xml:space="preserve">${xmlTexto(v)}</t></is></c>`;
+  };
+  const linha = (celulas, altura) => { const n = linhas.length + 1; linhas.push(`<row r="${n}"${altura ? ` ht="${altura}" customHeight="1"` : ""}>${celulas(n)}</row>`); };
+  f.topo.forEach((t, i) => linha((n) => celula(0, n, t, i ? 2 : 1), i ? 0 : 27));
+  linha(() => "");
+  const cab = linhas.length + 1;
+  linha((n) => f.cabecalho.map((c, i) => celula(i, n, c, f.dados.some((l) => typeof l[i] === "number" || (l[i] && typeof l[i] === "object")) ? 15 : 3)).join(""), 24);
+  f.dados.forEach((l, k) => linha((n) => l.map((c, i) => {
+    let v = c && typeof c === "object" ? c.r : c, tipo = 0;
+    if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) v = "";
+    if (typeof v === "number") tipo = typeof c === "object" || COLUNAS_REAIS.has(f.cabecalho[i]) ? 2 : 1;
+    else { const m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(v); if (m && ["Data", "Última visita"].includes(f.cabecalho[i])) { v = Date.UTC(+m[3], m[2] - 1, +m[1]) / 86400000 + 25569; tipo = 3; } }
+    larguras[i] = Math.max(larguras[i], Math.min(42, tipo === 2 ? textoDaCelula({ r: v }).length + 6 : tipo === 3 ? 13 : String(v).length + 4));
+    return celula(i, n, v, 4 + tipo + (k % 2 ? 4 : 0));
+  }).join("")));
+  const fim = linhas.length;
+  if (f.resumo && f.resumo.length) { linha(() => ""); f.resumo.forEach(([nome, v]) => linha((n) => celula(0, n, nome, 12) + celula(1, n, typeof v === "object" ? v.r : v, typeof v === "object" ? 13 : 14))); larguras[0] = Math.max(larguras[0], ...f.resumo.map(([nome]) => nome.length + 3)); larguras[1] = Math.max(larguras[1] || 0, 16); }
+  return '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
+    + `<sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="${cab}" topLeftCell="A${cab + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${larguras.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>`
+    + `<sheetData>${linhas.join("")}</sheetData>${f.dados.length ? `<autoFilter ref="A${cab}:${letraColuna(f.cabecalho.length - 1)}${fim}"/>` : ""}<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="${f.cabecalho.length > 6 ? "landscape" : "portrait"}" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+}
+function montarXlsx(folhas, cor = cfgPlanilha.cor) {
+  const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', P = "http://schemas.openxmlformats.org/", nomes = folhas.map((f) => f.nome.replace(/[[\]:*?/\\]/g, " ").slice(0, 31));
+  return zipSemCompressao([
+    ["[Content_Types].xml", X + `<Types xmlns="${P}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${folhas.map((f, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],
+    ["_rels/.rels", X + `<Relationships xmlns="${P}package/2006/relationships"><Relationship Id="rId1" Type="${P}officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml", X + `<workbook xmlns="${P}spreadsheetml/2006/main" xmlns:r="${P}officeDocument/2006/relationships"><sheets>${nomes.map((n, i) => `<sheet name="${xmlTexto(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels", X + `<Relationships xmlns="${P}package/2006/relationships">${folhas.map((f, i) => `<Relationship Id="rId${i + 1}" Type="${P}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${folhas.length + 1}" Type="${P}officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ["xl/styles.xml", X + estilosXlsx(cor)],
+    ...folhas.map((f, i) => ["xl/worksheets/sheet" + (i + 1) + ".xml", X + folhaXlsx(f)])
+  ]);
+}
+const TABELA_CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = TABELA_CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipSemCompressao(arquivos) {
+  const cod = new TextEncoder(), partes = [], indice = []; let pos = 0;
+  const cabecalho = (assinatura, campos) => { const v = new DataView(new ArrayBuffer(4 + campos.reduce((s, [t]) => s + t, 0))); let p = 4; v.setUint32(0, assinatura, true); campos.forEach(([t, x]) => { if (t === 2) v.setUint16(p, x, true); else v.setUint32(p, x, true); p += t; }); return new Uint8Array(v.buffer); };
+  const DATA = 0x21;                                   // 01/01/1980: o arquivo não precisa contar a hora em que foi feito
+  arquivos.forEach(([nome, texto]) => {
+    const n = cod.encode(nome), b = cod.encode(texto), crc = crc32(b), comum = [[2, 20], [2, 0x800], [2, 0], [2, 0], [2, DATA], [4, crc], [4, b.length], [4, b.length], [2, n.length], [2, 0]];
+    partes.push(cabecalho(0x04034b50, comum), n, b);
+    indice.push(cabecalho(0x02014b50, [[2, 20], ...comum, [2, 0], [2, 0], [2, 0], [4, 0], [4, pos]]), n);
+    pos += 30 + n.length + b.length;
+  });
+  const tam = indice.reduce((s, x) => s + x.length, 0), tudo = [...partes, ...indice, cabecalho(0x06054b50, [[2, 0], [2, 0], [2, arquivos.length], [2, arquivos.length], [4, tam], [4, pos], [2, 0]])];
+  const saida = new Uint8Array(tudo.reduce((s, x) => s + x.length, 0)); let p = 0;
+  tudo.forEach((x) => { saida.set(x, p); p += x.length; });
+  return saida;
+}
+const paraBase64 = (b) => { let t = ""; for (let i = 0; i < b.length; i += 8190) t += btoa(String.fromCharCode(...b.subarray(i, i + 8190))); return t; };   // 8190 é múltiplo de 3: os pedaços se juntam sem sobra
+const TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const topoDaPlanilha = (titulo, detalhe) => [cfgPlanilha.nome || "Movix", titulo + (detalhe ? " • " + detalhe : ""), "Gerado em " + formatarData(dataParaTexto(new Date()))];
 // No app Android, o seletor de arquivos do sistema (mesmo plugin do backup); no navegador, download. Devolve "salvo", "cancelado" ou "erro".
-async function salvarPlanilha(nome, csv) {
+async function salvarPlanilha(nome, conteudo) {          // texto (CSV) ou bytes (Excel)
+  const excel = typeof conteudo !== "string";
   if (appNativo()) {
     try {
-      const r = await window.Capacitor.registerPlugin("BackupFile").save({ fileName: nome, content: csv, mimeType: "text/csv" });
+      const r = await window.Capacitor.registerPlugin("BackupFile").save(excel ? { fileName: nome, content: paraBase64(conteudo), encoding: "base64", mimeType: TIPO_XLSX } : { fileName: nome, content: conteudo, mimeType: "text/csv" });
       return r && r.saved ? "salvo" : r && r.cancelled ? "cancelado" : "erro";
     } catch (erro) { console.error("Erro ao salvar a planilha:", erro); return "erro"; }
   }
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })), a = el("a");
+  const url = URL.createObjectURL(new Blob([conteudo], { type: excel ? TIPO_XLSX : "text/csv;charset=utf-8" })), a = el("a");
   a.href = url; a.download = nome;
   document.body.append(a); a.click(); a.remove();
   URL.revokeObjectURL(url);
@@ -520,12 +641,20 @@ async function aoExportarPlanilha() {
   if (!recursoLiberado("planilha")) return aviso(id, "Exportar em planilha é do PRO.", true);
   const p = montarPlanilha(chave, $("planilhaPeriodo").value);
   if (!p.total) return aviso(id, "Não há nada para exportar nesse período.", true);
-  const r = await salvarPlanilha("movix-" + chave.toLowerCase() + "-" + dataParaTexto(new Date()) + ".csv", p.csv);
+  const excel = cfgPlanilha.formato === "excel", ate = p.fim === "9999-12-31";
+  const r = await salvarPlanilha("movix-" + chave.toLowerCase() + "-" + dataParaTexto(new Date()) + (excel ? ".xlsx" : ".csv"),
+    excel ? montarXlsx([{ nome: PLANILHAS[chave][0], topo: topoDaPlanilha(PLANILHAS[chave][0], !PLANILHAS[chave][1] ? "" : ate ? "todo o período" : "de " + formatarData(p.ini) + " a " + formatarData(p.fim)), cabecalho: p.cabecalho, dados: p.dados, resumo: p.resumo }]) : p.csv);
   aviso(id, MENSAGEM_PLANILHA[r] + (r === "salvo" ? " com " + p.total + (p.total === 1 ? " linha." : " linhas.") : ""), r === "erro");
 }
 async function aoExportarRelatorio() {
   const i = intervaloDoRelatorio();
   if (!i || !recursoLiberado("planilha") || !recursoLiberado("relatorios")) return;
+  if (cfgPlanilha.formato === "excel") {
+    const periodo = "de " + formatarData(i.ini) + " a " + formatarData(i.fim) + ", comparado com " + formatarData(i.antesIni) + " a " + formatarData(i.antesFim);
+    const folhas = tabelasDoRelatorio(montarRelatorio(i)).map(([titulo, cabecalho, dados]) => ({ nome: titulo, topo: topoDaPlanilha(titulo, periodo), cabecalho, dados }));
+    const x = await salvarPlanilha("movix-relatorio-" + i.ini + "-a-" + i.fim + ".xlsx", montarXlsx(folhas));
+    return aviso("mensagemRelatorio", MENSAGEM_PLANILHA[x] + (x === "salvo" ? "." : ""), x === "erro");
+  }
   const linhas = [["Relatório do Movix", formatarData(i.ini) + " a " + formatarData(i.fim)], ["Comparado com", formatarData(i.antesIni) + " a " + formatarData(i.antesFim)]];
   tabelasDoRelatorio(montarRelatorio(i)).forEach(([titulo, cabecalho, l]) => linhas.push([], [titulo], cabecalho, ...l));
   const r = await salvarPlanilha("movix-relatorio-" + i.ini + "-a-" + i.fim + ".csv", paraCsv(linhas));
@@ -537,6 +666,7 @@ function ajustarPlanilha() {
   const pessoas = ["clientes", "atendimentos", "pagamentosComissao"].includes(chave);
   nota.textContent = [temPeriodo ? "" : "Esta lista sai completa, sem período.", pessoas ? "O arquivo leva nomes de outras pessoas e não tem senha: guarde em um lugar só seu." : ""].filter(Boolean).join(" ");
   nota.hidden = !nota.textContent;
+  mostrarColunasPlanilha();
 }
 
 /* ---------- 8. Tela e início ---------- */
@@ -565,6 +695,13 @@ function iniciarNegocio() {
   ["relPeriodo", "relInicio", "relFim"].forEach((id) => $(id).addEventListener("change", renderizarRelatorios));
   $("btnRelatorioPlanilha").addEventListener("click", aoExportarRelatorio);
   $("planilhaDados").addEventListener("change", ajustarPlanilha);
+  opcoes("planilhaCor", Object.entries(CORES_PLANILHA).map(([k, c]) => [k, c[0]]));
+  cfgPlanilha = lerCfgPlanilha();
+  $("planilhaFormato").value = cfgPlanilha.formato; $("planilhaNome").value = cfgPlanilha.nome; $("planilhaCor").value = cfgPlanilha.cor;
+  $("planilhaSoExcel").hidden = cfgPlanilha.formato === "csv";
+  $("planilhaFormato").addEventListener("change", (ev) => mudarCfgPlanilha({ formato: ev.target.value }));
+  $("planilhaCor").addEventListener("change", (ev) => mudarCfgPlanilha({ cor: ev.target.value }));
+  $("planilhaNome").addEventListener("input", (ev) => mudarCfgPlanilha({ nome: ev.target.value }));
   $("btnPlanilha").addEventListener("click", aoExportarPlanilha);
   document.addEventListener("movix:plano", renderizarNegocio);
   ajustarPlanilha();

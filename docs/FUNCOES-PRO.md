@@ -24,7 +24,7 @@ produtos ou comissões continua vendo, editando e excluindo o que gravou, sem ca
 | Profissional com comissão pendente | Não pode ser excluído; pode ser desativado |
 | Exclusão | Excluir a venda, a compra ou o pagamento exclui o lançamento ligado, e vice-versa |
 | Relatórios | Comparam com o período anterior de mesmo tamanho. Não mostram "lucro por serviço", que não está decidido |
-| Planilha | CSV com ponto e vírgula, vírgula decimal e UTF-8. Texto que parece fórmula recebe um apóstrofo |
+| Planilha | CSV com ponto e vírgula, vírgula decimal e UTF-8. Texto que parece fórmula recebe um apóstrofo. Desde 25/12/2026 o padrão é um arquivo do Excel (.xlsx) formatado, com nome no topo, cor, totais e colunas à escolha; o CSV continua como opção. As escolhas ficam só no aparelho (`movix:planilha`) |
 
 O lucro com comissão e custo é sempre calculado (`movimentosDoLucro`), nunca gravado: dados antigos se corrigem sozinhos. Na planilha de movimentações, Receita menos
 Trabalho dá o lucro das telas; o pagamento da comissão sai como "Já descontado", e a compra como "Compra de estoque".

@@ -261,10 +261,12 @@ test("no app Android a planilha usa o seletor do sistema com o tipo CSV; cancela
   const a = await abrir({ seed: SEED }), pedidos = []; let resposta = { saved: true };
   a.w.Capacitor = { isNativePlatform: () => true, Plugins: {}, registerPlugin: (n) => ({ save: async (x) => { pedidos.push([n, x]); if (!resposta) throw new Error("x"); return resposta; } }) };
   a.w.console.error = () => {};
-  a.por({ planilhaDados: "produtos" }); a.mudar("planilhaDados"); assert.equal($(a, "planilhaPeriodo").disabled, true);
+  a.por({ planilhaDados: "produtos", planilhaFormato: "csv" }); a.mudar("planilhaDados"); a.mudar("planilhaFormato"); assert.equal($(a, "planilhaPeriodo").disabled, true);
   for (const [r, texto] of [[{ saved: true }, /gerada com 1 linha\./], [{ cancelled: true }, /cancelada/], [null, /Não foi possível/]]) { resposta = r; await a.ev("aoExportarPlanilha()"); assert.match($(a, "mensagemPlanilha").textContent, texto); }
   assert.equal(pedidos[0][0], "BackupFile"); assert.equal(pedidos[0][1].mimeType, "text/csv"); assert.match(pedidos[0][1].fileName, /^movix-produtos-\d{4}-\d\d-\d\d\.csv$/);
-  assert.match(fs.readFileSync(path.join(RAIZ, "android/app/src/main/java/br/com/movixfinance/app/BackupFilePlugin.java"), "utf8"), /"text\/csv"\.equals\(call\.getString\("mimeType"\)\) \? "text\/csv" : "application\/json"/);
+  a.por({ planilhaFormato: "excel" }); a.mudar("planilhaFormato"); resposta = { saved: true }; await a.ev("aoExportarPlanilha()"); const x = pedidos.at(-1)[1];
+  assert.match(x.mimeType, /spreadsheetml\.sheet$/); assert.match(x.fileName, /\.xlsx$/); assert.equal(x.encoding, "base64"); assert.equal(Buffer.from(x.content, "base64").readUInt32LE(0), 0x04034b50);
+  assert.match(fs.readFileSync(path.join(RAIZ, "android/app/src/main/java/br/com/movixfinance/app/BackupFilePlugin.java"), "utf8"), /"text\/csv"\.equals\(tipo\) \|\| TIPO_XLSX\.equals\(tipo\) \? tipo : "application\/json"/);
 });
 
 test("os lançamentos que podem sincronizar não levam nome de profissional; as listas novas não sincronizam", () => {
