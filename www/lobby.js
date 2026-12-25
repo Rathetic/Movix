@@ -84,9 +84,11 @@ const mostrarPlanosNoLobby = () => typeof MOVIX_CONFIG === "object" && Boolean(M
 let irParaPlanos = false;   // tocou em "Testar o PRO" (ou abriu #/planos sem login): depois de entrar, abre a tela Planos
 
 function iniciarLobby() {
-  $("lobbyPlanos").hidden = !mostrarPlanosNoLobby();
+  document.querySelectorAll("#lobby [data-so-venda]").forEach((e) => { e.hidden = !mostrarPlanosNoLobby(); });
+  $("lobbyVerPlanos").addEventListener("click", () => $("lobbyPlanos").scrollIntoView({ block: "start", behavior: "smooth" }));
   $("lobbyEntrar").addEventListener("click", () => abrirAuth("entrar"));
   $("lobbyCriar").addEventListener("click", () => { irParaPlanos = false; abrirAuth("criar"); });
+  $("lobbyCriarFim").addEventListener("click", () => { irParaPlanos = false; abrirAuth("criar"); });
   $("lobbyComecarFree").addEventListener("click", () => { irParaPlanos = false; abrirAuth("criar"); });
   $("lobbyQueroPro").addEventListener("click", () => { irParaPlanos = true; abrirAuth("criar"); });
   $("lobbyLocal").addEventListener("click", usarSemConta);

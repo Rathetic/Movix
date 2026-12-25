@@ -548,6 +548,68 @@ html.tela-auth .so-lobby { display: inline-block; margin: 0 0 var(--sp-2); }
   .lobby-recursos, .lobby-planos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
 }
 
+/* Página inicial com o mascote: fotos grandes, blocos arredondados e brilho colorido no topo */
+#lobby { padding-left: 0; padding-right: 0; }
+#lobbyLocal { color: #d3cce6; }
+#lobby::before { top: -220px; width: 900px; height: 720px; background: radial-gradient(closest-side at 32% 48%, rgba(255, 61, 129, .55), transparent), radial-gradient(closest-side at 66% 44%, rgba(76, 92, 255, .6), transparent), radial-gradient(closest-side at 50% 70%, rgba(139, 92, 246, .6), transparent); filter: blur(30px); }
+.lobby-largo { width: 100%; max-width: 1080px; margin-left: auto; margin-right: auto; padding-left: var(--sp-5); padding-right: var(--sp-5); }
+.lobby-topo { position: relative; display: flex; align-items: center; justify-content: space-between; }
+.lobby-topo img { width: 84px; height: auto; }
+.lobby-topo nav { display: flex; gap: var(--sp-2); }
+.lobby-pilula { min-height: var(--alvo-toque); padding: 0 18px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 999px; background: rgba(7, 5, 13, .72); color: var(--texto); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.lobby-pilula:hover { border-color: var(--violeta-claro); }
+.lobby-conteudo { max-width: none; margin: 0; gap: 72px; text-align: left; }
+.lobby-conteudo h1 { font-size: clamp(2.3rem, 10vw, 4rem); line-height: 1.04; letter-spacing: -.035em; }
+.lobby-heroi { display: grid; gap: var(--sp-5); padding-top: var(--sp-5); }
+.lobby-chamada { display: grid; gap: var(--sp-4); }
+.lobby-sub { max-width: 34em; color: #d3cce6; }
+.lobby-acoes { grid-template-columns: 1fr; gap: var(--sp-1); }
+.lobby-retrato { position: relative; }
+.lobby-retrato > img, .lobby-foto img, .lobby-gente img, .lobby-final > img { display: block; width: 100%; height: auto; object-fit: cover; border-radius: 28px; background: var(--painel); }
+.lobby-cartao { position: absolute; left: 14px; bottom: 14px; display: grid; gap: 2px; padding: 14px 18px; border-radius: 22px; background: rgba(12, 8, 24, .86); border: 1px solid rgba(255, 255, 255, .14); }
+.lobby-cartao small { color: #c4bbdb; }
+.lobby-cartao strong { font-size: 1.7rem; letter-spacing: -.02em; }
+.lobby-cartao span { display: flex; gap: var(--sp-3); font-size: var(--fs-sm); }
+.lobby-cartao .mais { color: var(--verde); } .lobby-cartao .menos { color: var(--vermelho); }
+.lobby-heroi .legenda { color: var(--texto-suave); font-size: var(--fs-xs); }
+.lobby-secao { margin-top: 0; margin-bottom: 0; gap: var(--sp-5); }
+.lobby-secao > h2, .lobby-bloco h2, .lobby-final h2 { font-size: clamp(1.75rem, 6.5vw, 2.6rem); line-height: 1.1; letter-spacing: -.025em; text-align: left; text-transform: none; color: var(--texto); }
+.lobby-bloco { display: grid; gap: var(--sp-5); align-items: center; }
+.lobby-foto img { aspect-ratio: 1; object-position: 50% 15%; }
+.lobby-heroi h1 .destaque { background: none; color: #dccfff; }
+.lobby-texto { display: grid; gap: var(--sp-3); }
+.lobby-texto p { color: #d3cce6; font-size: 1.05rem; line-height: 1.5; }
+.lobby-texto .plano-lista { margin: 0; font-size: var(--fs-base); }
+.lobby-gente { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5) var(--sp-3); }
+.lobby-gente li, .lobby-seguro li { display: grid; gap: var(--sp-1); align-content: start; }
+.lobby-gente img { aspect-ratio: 4 / 5; margin-bottom: var(--sp-2); border-radius: 24px; }
+.lobby-gente span, .lobby-seguro span { color: var(--texto-suave); font-size: var(--fs-sm); line-height: 1.45; }
+.lobby-seguro { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+.lobby-seguro li { padding: var(--sp-5); border-radius: 24px; background: var(--painel); border: 1px solid var(--borda); }
+.lobby-seguro .icone { width: 1.6rem; height: 1.6rem; margin-bottom: var(--sp-2); color: var(--violeta-claro); }
+.lobby-planos .conta-card { border-radius: 24px; }
+.lobby-faq { display: grid; gap: var(--sp-2); }
+.lobby-faq details { border-radius: 20px; background: var(--painel); border: 1px solid var(--borda); }
+.lobby-faq summary { padding: var(--sp-4) var(--sp-5); font-weight: 600; cursor: pointer; }
+.lobby-faq p { padding: 0 var(--sp-5) var(--sp-4); color: var(--texto-suave); line-height: 1.5; }
+.lobby-final { position: relative; }
+.lobby-final > div { display: grid; gap: var(--sp-4); margin-top: var(--sp-4); }
+.lobby-rodape { margin-top: 56px; padding-left: var(--sp-5); padding-right: var(--sp-5); }
+@media (min-width: 800px) {
+  .lobby-conteudo { gap: 120px; }
+  .lobby-topo img { width: 110px; }
+  .lobby-heroi { grid-template-columns: 1.1fr .9fr; align-items: center; column-gap: 56px; }
+  .lobby-heroi .legenda { grid-column: 2; }
+  .lobby-acoes { justify-items: start; } .lobby-acoes .btn-principal { padding-left: 32px; padding-right: 32px; }
+  #lobbyLocal { justify-self: start; }
+  .lobby-bloco { grid-template-columns: 1fr 1fr; column-gap: 56px; }
+  .lobby-bloco:nth-of-type(odd) .lobby-foto { order: 2; }
+  .lobby-gente, .lobby-seguro { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lobby-final > div { position: absolute; left: 56px; bottom: 40px; justify-items: start; }
+  .lobby-final > img { aspect-ratio: 2 / 1; }
+}
+@media (max-width: 799px) { .lobby-gente li:first-child { grid-column: 1 / -1; } .lobby-gente li:first-child img { aspect-ratio: 1; object-position: 50% 12%; } }
+
 /* ===== 12. Frete por km, diálogo do turno ===== */
 .sugestoes {
   margin-top: 6px; list-style: none; max-height: 220px; overflow-y: auto;

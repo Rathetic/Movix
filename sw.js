@@ -9,7 +9,8 @@
 const PREFIXO = "movix-offline-", COMPLETO = "/__copia-completa";
 const ARQUIVOS = ["index.html", "style.css", "config.js", "registro.js", "guarda.js", "backup-local.js", "catalogo-veiculos.js", "script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "nav.js",
   "privacidade.html", "termos.html", "excluir-conta.html", "excluir-conta.js", "manual.html", "fonts/inter-400.woff", "fonts/inter-600.woff", "fonts/inter-700.woff", "fonts/inter-800.woff",
-  "img/logo-movix-finance-540.png", "img/apple-touch-icon.png", "img/favicon-16.png", "img/favicon-32.png", "img/favicon.ico"];
+  "img/logo-movix-finance-540.png", "img/mascote-topo.webp", "img/mascote-abastecer.webp", "img/mascote-meta.webp", "img/mascote-jornada.webp", "img/mascote-motorista.webp", "img/mascote-barbeira.webp", "img/mascote-descanso.webp",
+  "img/apple-touch-icon.png", "img/favicon-16.png", "img/favicon-32.png", "img/favicon.ico"];
 const MESMA_PUBLICACAO_MS = 60000;   // o GitHub Pages marca todos os arquivos de uma publicação com poucos segundos de diferença
 const semRede = new Set();           // páginas abertas a partir da cópia
 const endereco = (arquivo) => new URL(arquivo, self.registration.scope).href;
