@@ -1669,6 +1669,27 @@ html[data-rota]:not(.lobby-ativo) body::before { left: 0; }
 .ola-rosto { flex: none; width: 48px; height: 48px; border-radius: 50%; }
 .ola-registrar { display: flex; align-items: center; gap: var(--sp-3); min-height: 60px; padding: 0 var(--sp-5); border: 1px solid var(--borda-forte); border-radius: var(--r-pill); background: linear-gradient(#26232f, #131118); color: #dedae8; font-size: 1.05rem; text-decoration: none; }
 .ola-registrar .icone { width: 1.5rem; height: 1.5rem; color: var(--violeta-claro); }
+
+/* Primeiros passos (quem está começando): o caramelo no lugar dos cartões zerados */
+html.sem-registros [data-com-registro] { display: none !important; }
+.passos { overflow: hidden; border-radius: 28px; background: var(--painel); }
+.passos[hidden] { display: none; }
+.passos-tela { display: block; height: 190px; background: url("img/tela-ajuda.webp") 100% 22% / cover, var(--painel-2); }
+html:not(.sem-registros) .passos { grid-template-columns: 1fr !important; } html:not(.sem-registros) .passos-tela { display: none; }   /* já há registro: os valores ficam mais perto */
+.passos-corpo { display: grid; gap: var(--sp-3); padding: var(--sp-5) var(--sp-4) var(--sp-4); }
+.passos h2 { margin: 0; font-size: 1.6rem; font-weight: 800; line-height: 1.1; letter-spacing: -.03em; }
+.passos-frase { color: #dedae8; line-height: 1.45; }
+.passos-lista { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; counter-reset: passo; }
+.passos-lista li { counter-increment: passo; }
+.passos-lista a { display: flex; align-items: center; gap: var(--sp-3); min-height: 68px; padding: var(--sp-3); border-radius: 20px; background: var(--painel-2); color: #fff; text-decoration: none; }
+.passos-lista span { display: grid; gap: 2px; } .passos-lista b { font-weight: 700; line-height: 1.25; }
+.passos-lista small { color: #c9c3d9; font-size: var(--fs-sm); line-height: 1.35; }
+.passos-lista i { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 50%; background: #6d3df5; color: #fff; font-style: normal; font-weight: 800; }
+.passos-lista i::before { content: counter(passo); }
+.passos-lista .feito a { background: transparent; } .passos-lista .feito b { color: var(--texto-suave); text-decoration: line-through; } .passos-lista .feito small { display: none; }
+.passos-lista .feito i { background: #16392d; color: var(--verde); } .passos-lista .feito i::before { content: "\2713"; }
+.passos-ja { color: var(--texto-suave); font-size: var(--fs-sm); line-height: 1.5; } .passos-ja a { color: var(--violeta-claro); }
+.passos-pular { justify-self: start; min-height: var(--alvo-toque); padding: 0; border: 0; background: none; color: #dedae8; font: inherit; font-size: var(--fs-sm); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .versiculo { padding: var(--sp-4) var(--sp-5); border: 0; background: var(--painel); }
 .versiculo p { font-size: var(--fs-base); }
 .versiculo .btn-link { margin-top: 0; }
@@ -1747,6 +1768,7 @@ html:not(.tela-auth) .jor-cabecalho .jor-sub { margin-top: 6px; color: #dedae8; 
 }
 @media (min-width: 701px) {
   :root { --largura-conteudo: 1000px; }
+  .passos { display: grid; grid-template-columns: 1.15fr 1fr; } .passos-tela { order: 2; height: auto; background-position: 88% center; } .passos-corpo { padding: var(--sp-5); }
   .ola-oi { margin-top: 96px; font-size: 3.4rem; }
   .ola-cartoes { grid-template-columns: 1.5fr 1fr; }
   .ola-cartao { min-height: 330px; padding: var(--sp-5); }
