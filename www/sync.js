@@ -33,6 +33,8 @@
      ser enviado (E.enviando) e, ANTES de aplicar uma página, o que vai ser aplicado (E.aplicando). Ao reabrir, a nuvem
      é consultada antes de reenviar: se o envio já tinha chegado e outro aparelho mudou o registro depois, vale a nuvem.
    • Várias abas: só uma sincroniza por vez (Web Lock) e o estado gravado por outra aba é relido no início do ciclo.
+   • Clientes, serviços e as outras listas do trabalho (têm dados de terceiros) só entram quando a pessoa liga isso em Conta
+     (estadoSync.negocio, seção 7.1). Sem essa escolha, tudo funciona como antes e nada delas sai do aparelho.
    Organização: 1 Estado • 2 Tabelas • 3 API REST • 4 Enviar • 5 Receber
                 • 6 Orquestração • 7 Ativação • 8 Tela • 9 Inicialização
    ===================================================== */
@@ -50,10 +52,15 @@ const INATIVIDADE_MS = 30000, LIMITE_TOTAL_MS = 180000;
 const CHAVES_DADOS = ["motograna:movimentacoes", "motograna:combustivel", "motograna:manutencoes", "motograna:turnos", "motograna:objetivos",
   "motograna:veiculos", "motograna:metaSemanal", "motograna:metaMensal", "motograna:remuneracao", "motograna:perfil"];
 
+// Listas do trabalho: vão inteiras para registros_negocio (migration 021), só com a escolha da pessoa
+const LISTAS_NEGOCIO = ["servicos", "clientes", "atendimentos", "fontes", "turnoFontes", "pagamentosFonte", "produtos", "movimentosProduto", "profissionais", "pagamentosComissao"];
+const ORIGENS_NEGOCIO = ["servico", "produto", "comissao"];
+const chaveQueSincroniza = (k) => CHAVES_DADOS.includes(k) || (negocioLigado() && (k === CHAVE_FIDELIDADE || LISTAS_NEGOCIO.some((n) => CHAVES_EXTRAS[n] === k)));
+
 const TRAVA_SYNC = "movix-sync", ESTADO_V = 2;
 let textoEstado = null;     // o estado como esta aba o leu ou gravou pela última vez (diferente do gravado = outra aba mexeu)
 let aplicacaoAoLer = false; // o estado lido tinha uma página pela metade: precisa ser relido depois das listas
-let estadoSync = null;      // { v, ativo, usuario, ultimoPull:{}, snapshot:{}, enviando:{}, aplicando, ultimaSync }
+let estadoSync = null;      // { v, ativo, negocio (true, false = "agora não" ou ausente = não escolheu), usuario, ultimoPull:{}, snapshot:{}, enviando:{}, aplicando, ultimaSync }
 let sincronizando = false, refazer = false, timerSync = null, aplicandoRemoto = false;
 let ultimoErroAvisado = "";
 let falhasSeguidas = 0;       // falhas temporárias consecutivas (posição em ESPERAS_RETRY_MS)
@@ -67,6 +74,7 @@ const paginasAplicadas = new WeakMap();   // ultimoPull -> { [tabela]: { ultima,
 let resultadoSync = { erro: "", offline: false, rejeitados: [], descartados: [], enviados: {}, recebidos: {} };
 
 /* ---------- 1. Estado ---------- */
+const negocioLigado = () => Boolean(estadoSync && estadoSync.negocio === true);
 const hashTexto = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return h.toString(36) + ":" + s.length; };
 const hashLinha = (t, item) => hashTexto(JSON.stringify(t.paraLinha(item)));
 const numOuNulo = (v) => (typeof v === "number" && isFinite(v) ? v : null);
@@ -138,6 +146,19 @@ const podeSincronizar = () => Boolean(estadoSync && estadoSync.ativo && usuarioA
 // paraLinha: local -> banco (só colunas gravávelis; colunas calculadas ficam de fora)
 // paraLocal: banco -> local.  Ordem importa por causa das chaves estrangeiras
 // (turnos vem ANTES de movimentacoes: o ganho do turno aponta para o turno por turno_id).
+// A ligação do lançamento só entra na linha quando existe: a nuvem mantém a que já tem se este aparelho não a conhece.
+const origemNaLinha = (m) => (negocioLigado() && m.origem && ORIGENS_NEGOCIO.includes(m.origem.tipo) ? { origem_tipo: m.origem.tipo, origem_id: m.origem.id } : {});
+// O banco (jsonb) devolve as chaves em outra ordem: a comparação usa sempre a ordem alfabética. Metade de um emoji cortado o banco recusa.
+const emOrdem = (v) => (Array.isArray(v) ? v.map(emOrdem) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => [k, emOrdem(v[k])]))
+  : typeof v === "string" ? v.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]|\u0000/g, "$1") : v);
+const linhaNegocio = (i) => ({ id: i.id, dados: emOrdem(i) });
+const doNegocio = (nome) => ({ nome, local: nome, negocio: true, lista: () => extras[nome], gravar: (l, daNuvem) => { extras[nome] = l; return salvarExtras(nome, daNuvem); },
+  validar: (i) => itemExtraValido(nome, i), paraLinha: linhaNegocio, paraLocal: (r) => ({ ...r.dados, id: r.id }) });
+// Programa de fidelidade: uma configuração só, tratada como uma lista de um registro
+const programaNoAparelho = () => { try { return normalizarPrograma(JSON.parse(localStorage.getItem(CHAVE_FIDELIDADE))); } catch (erro) { return null; } };
+const FIDELIDADE = { nome: "fidelidade", local: "fidelidade", negocio: true, lista: () => { const p = programaNoAparelho(); return p ? [{ id: "programa", ...p }] : []; },
+  gravar: (l) => { const p = normalizarPrograma(l[0]); return p ? salvarPrograma(p) : true; }, validar: (i) => i.id === "programa" && Boolean(normalizarPrograma(i)),
+  paraLinha: linhaNegocio, paraLocal: (r) => ({ id: r.id, ...normalizarPrograma(r.dados) }) };
 const TABELAS = [
   { nome: "veiculos", local: "veiculos", lista: () => extras.veiculos, gravar: (l, daNuvem) => { extras.veiculos = l; return salvarExtras("veiculos", daNuvem); },
     validar: (i) => itemExtraValido("veiculos", i),
@@ -155,17 +176,21 @@ const TABELAS = [
     validar: (i) => itemExtraValido("turnos", i),
     paraLinha: (t) => ({ id: t.id, data: t.data, inicio: t.inicio, fim: t.fim, minutos: t.minutos, ganhos: t.ganhos, entregas: t.entregas, pausa_min: t.pausaMin || 0, registro: t.registro === "automático" ? "automatico" : "manual", km: numOuNulo(t.km), veiculo_id: typeof t.veiculoId === "string" && t.veiculoId ? t.veiculoId : null }),
     paraLocal: (r) => { const t = { id: r.id, data: r.data, inicio: String(r.inicio).slice(0, 5), fim: String(r.fim).slice(0, 5), minutos: Number(r.minutos), ganhos: Number(r.ganhos), entregas: Number(r.entregas), pausaMin: Number(r.pausa_min), registro: r.registro === "automatico" ? "automático" : "manual", veiculoId: r.veiculo_id || null }; if (r.km != null) t.km = Number(r.km); return t; } },
+  ...LISTAS_NEGOCIO.map(doNegocio), FIDELIDADE,      // antes das movimentações: o lançamento encontra o registro que o criou
   { nome: "movimentacoes", local: "movimentacoes", lista: () => movimentacoes, gravar: (l, daNuvem) => { movimentacoes = l; return salvarDados(daNuvem); },
     validar: (i) => registroValido(i),
     paraLinha: (m) => ({ id: m.id, descricao: String(m.descricao).trim().slice(0, 60) || "Sem descrição", tipo: m.tipo, categoria: String(m.categoria).slice(0, 40), valor: m.valor, data: m.data,
       abastecimento_id: m.origem && m.origem.tipo === "combustivel" ? m.origem.id : null, manutencao_id: m.origem && m.origem.tipo === "manutencao" ? m.origem.id : null,
-      turno_id: m.origem && m.origem.tipo === "turno" ? m.origem.id : null }),
-    paraLocal: (r) => { const m = { id: r.id, descricao: r.descricao, tipo: r.tipo, categoria: r.categoria, valor: Number(r.valor), data: r.data }; if (r.abastecimento_id) m.origem = { tipo: "combustivel", id: r.abastecimento_id }; else if (r.manutencao_id) m.origem = { tipo: "manutencao", id: r.manutencao_id }; else if (r.turno_id) m.origem = { tipo: "turno", id: r.turno_id }; return m; } },
+      turno_id: m.origem && m.origem.tipo === "turno" ? m.origem.id : null, ...origemNaLinha(m) }),
+    paraLocal: (r) => { const m = { id: r.id, descricao: r.descricao, tipo: r.tipo, categoria: r.categoria, valor: Number(r.valor), data: r.data }; if (r.abastecimento_id) m.origem = { tipo: "combustivel", id: r.abastecimento_id }; else if (r.manutencao_id) m.origem = { tipo: "manutencao", id: r.manutencao_id }; else if (r.turno_id) m.origem = { tipo: "turno", id: r.turno_id }; else if (negocioLigado() && ORIGENS_NEGOCIO.includes(r.origem_tipo) && r.origem_id) m.origem = { tipo: r.origem_tipo, id: r.origem_id }; return m; } },
   { nome: "objetivos", local: "objetivos", lista: () => extras.objetivos, gravar: (l, daNuvem) => { extras.objetivos = l; return salvarExtras("objetivos", daNuvem); },
     validar: (i) => itemExtraValido("objetivos", i),
     paraLinha: (o) => ({ id: o.id, nome: String(o.nome).slice(0, 40), meta: o.meta, guardado: o.guardado }),
     paraLocal: (r) => ({ id: r.id, nome: r.nome, meta: Number(r.meta), guardado: Number(r.guardado) }) }
 ];
+const tabelasEmUso = () => TABELAS.filter((t) => !t.negocio || negocioLigado());
+// Endereço de uma tabela na API: as listas do trabalho dividem uma tabela só
+const rota = (t, filtro) => (t.negocio ? "registros_negocio?lista=eq." + t.nome + "&" : t.nome + "?") + filtro;
 
 /* ---------- 3. Chamadas à API REST do Supabase (PostgREST) ---------- */
 // Valor entre aspas para filtros do PostgREST: ids com vírgula, parêntese ou aspas não conseguem alterar a consulta
@@ -244,7 +269,8 @@ async function restFetch(caminho, { metodo = "GET", corpo, prefer, usuario, fora
 async function enviarLote(t, lote, E) {
   const snap = E.snapshot[t.nome], env = E.enviando[t.nome];
   try {
-    await restFetch(t.nome + "?on_conflict=user_id,id", { metodo: "POST", prefer: "resolution=merge-duplicates,return=minimal", corpo: lote.map((x) => ({ ...x.linha, deleted_at: null })) });
+    await restFetch(t.negocio ? "registros_negocio?on_conflict=user_id,lista,id" : t.nome + "?on_conflict=user_id,id", { metodo: "POST", prefer: "resolution=merge-duplicates,return=minimal",
+      corpo: lote.map((x) => ({ ...(t.negocio ? { lista: t.nome } : {}), ...x.linha, deleted_at: null })) });
     checar();
     lote.forEach((x) => { snap[x.linha.id] = x.h; delete env[x.linha.id]; });
     contar("enviados", t.nome, lote.length);
@@ -263,7 +289,7 @@ async function enviarLote(t, lote, E) {
 async function lerDaNuvem(t, ids) {
   const mapa = new Map();
   for (let k = 0; k < ids.length; k += 100) {
-    const linhas = await restFetch(t.nome + "?select=*&id=in." + listaFiltro(ids.slice(k, k + 100)));
+    const linhas = await restFetch(rota(t, "select=*&id=in." + listaFiltro(ids.slice(k, k + 100))));
     if (!Array.isArray(linhas)) throw new Error("resposta inesperada do servidor ao conferir " + t.nome);
     linhas.forEach((r) => { if (r && typeof r.id === "string") mapa.set(r.id, r); });
   }
@@ -291,13 +317,13 @@ function confirmarExclusao(t, id, snap, env) {
 // Só o que a nuvem confirma (ou já tinha como excluído) sai do snapshot; o resto continua pendente e é reportado.
 async function excluirLogicamente(t, ids, E) {
   const snap = E.snapshot[t.nome], env = E.enviando[t.nome];
-  const atualizadas = await restFetch(t.nome + "?select=id&deleted_at=is.null&id=in." + listaFiltro(ids),
+  const atualizadas = await restFetch(rota(t, "select=id&deleted_at=is.null&id=in." + listaFiltro(ids)),
     { metodo: "PATCH", prefer: "return=representation", corpo: { deleted_at: new Date().toISOString() } });
   const feitos = new Set(Array.isArray(atualizadas) ? atualizadas.map((r) => String(r.id)) : []);
   const faltando = ids.filter((id) => !feitos.has(id));
   const jaExcluidos = new Set();
   if (faltando.length) {              // não foram atualizadas agora: já estavam excluídas, não existem, ou o acesso foi negado
-    const vistas = await restFetch(t.nome + "?select=id,deleted_at&id=in." + listaFiltro(faltando));
+    const vistas = await restFetch(rota(t, "select=id,deleted_at&id=in." + listaFiltro(faltando)));
     (Array.isArray(vistas) ? vistas : []).forEach((r) => { if (r.deleted_at) jaExcluidos.add(String(r.id)); });
   }
   checar();
@@ -364,8 +390,10 @@ async function enviarTabela(t, E) {
   if (conferir.length) gravarProgresso(E);
 
   if (t.nome === "veiculos" && enviar.length) await protegerKmAntesDeEnviar(t, enviar, nuvem);
-  for (let k = 0; k < enviar.length; k += LOTE) {
-    const lote = enviar.slice(k, k + LOTE);
+  // a API exige as mesmas colunas em todas as linhas de um envio: as que levam a ligação com o trabalho vão à parte
+  const comLigacao = enviar.filter((x) => x.linha.origem_tipo), semLigacao = enviar.filter((x) => !x.linha.origem_tipo), lotes = [];
+  [semLigacao, comLigacao].forEach((l) => { for (let k = 0; k < l.length; k += LOTE) lotes.push(l.slice(k, k + LOTE)); });
+  for (const lote of lotes) {
     lote.forEach((x) => { env[x.linha.id] = { h: x.h, ...(x.v !== undefined ? { v: x.v } : {}), ...(x.b ? { b: x.b } : {}) }; });
     gravarProgresso(E);                                   // anotado ANTES de enviar
     await confirmarNoAparelho();
@@ -447,7 +475,7 @@ async function enviarVeiculoAtivo(E) {
 // O que vai ser aplicado é anotado (E.aplicando) antes de gravar os dados e entra no snapshot, também gravado, logo depois.
 function aplicarLinhas(t, linhas, E) {
   const snap = (E.snapshot[t.nome] = E.snapshot[t.nome] || {});
-  atualizarDeOutrasAbas(t.local);          // parte do que as outras abas já gravaram
+  if (t.local !== "fidelidade") atualizarDeOutrasAbas(t.local);          // parte do que as outras abas já gravaram
   const mapa = new Map(t.lista().map((i) => [i.id, i]));
   const ganhos = [];                       // [antes, depois] de ganhos de atendimento que a nuvem mudou
   const marcas = [];                       // [id, hash | null]: aplicadas ao snapshot só depois de gravar
@@ -464,8 +492,9 @@ function aplicarLinhas(t, linhas, E) {
     let novo;
     try { novo = t.paraLocal(r); } catch (erro) { novo = null; }
     if (!novo || !t.validar(novo)) { resultadoSync.descartados.push({ tabela: t.nome, id: r.id, motivo: "registro da nuvem em formato inválido" }); return; }
-    // ganho de um atendimento (origem "servico", MOVIX 2.0 etapa 4): o servidor ainda não tem a coluna (migration 009),
-    // então a linha volta sem origem; o vínculo local é mantido para excluir atendimento e ganho juntos.
+    const hNuvem = hashLinha(t, novo);           // o que a nuvem tem: se a ligação só existe aqui, ela ainda será enviada
+    // sem a sincronização do trabalho (ou com o lançamento gravado antes dela), a linha volta sem a ligação com o atendimento, a venda ou
+    // a comissão: o vínculo local é mantido para excluir os dois juntos.
     if (t.nome === "movimentacoes" && !novo.origem && local && local.origem && ["servico", "estimativa", "produto", "comissao"].includes(local.origem.tipo)) novo.origem = { ...local.origem };
     const h = hashLinha(t, novo);
     const ehVeiculo = t.nome === "veiculos" && local;
@@ -484,7 +513,8 @@ function aplicarLinhas(t, linhas, E) {
       return;
     }
     if (!local || hashLocal !== h) { mapa.set(r.id, novo); mudou = true; if (!local) contar("recebidos", t.nome, 1); else if (novo.origem && ["servico", "produto", "comissao"].includes(novo.origem.tipo)) ganhos.push([local, novo]); }
-    marcas.push([r.id, h]);
+    marcas.push([r.id, hNuvem]);
+    if (hNuvem !== h) refazer = true;
   });
   if (mudou) {
     E.aplicando = { tabela: t.nome, marcas };
@@ -499,7 +529,7 @@ function aplicarLinhas(t, linhas, E) {
   return mudou;
 }
 
-// O atendimento fica só neste aparelho, mas o ganho dele sincroniza e pode ter sido editado em outro: o atendimento acompanha.
+// O ganho de um atendimento sincroniza e pode ter sido editado num aparelho que não sincroniza os atendimentos: o atendimento acompanha.
 // Só muda o que a nuvem mudou. Vai antes do ganho: se o app fechar entre os dois, a página é aplicada de novo e dá no mesmo.
 function acertarAtendimentos(ganhos) {
   if (!ganhos.length) return;
@@ -545,7 +575,7 @@ async function receberTabela(t, E) {
     const filtro = ultima
       ? "&or=" + encodeURIComponent("(updated_at.gt." + ultima.updated_at + ",and(updated_at.eq." + ultima.updated_at + ",id.gt." + aspasFiltro(ultima.id) + "))")
       : "&updated_at=gte." + encodeURIComponent(inicio);
-    const linhas = await restFetch(t.nome + "?select=*&order=updated_at.asc,id.asc&limit=" + LIMITE_PAGINA + filtro);
+    const linhas = await restFetch(rota(t, "select=*&order=updated_at.asc,id.asc&limit=" + LIMITE_PAGINA + filtro));
     if (!Array.isArray(linhas)) throw new Error("resposta inesperada do servidor ao receber " + t.nome);
     if (!linhas.length) break;
     if (linhas.some((r) => !r || typeof r.id !== "string" || typeof r.updated_at !== "string")) throw new Error("página sem id/updated_at em " + t.nome + ": não é seguro avançar");
@@ -720,10 +750,10 @@ async function executarCiclo() {
   renderizarSync();
   try {
     let mudou = mudouEmOutraAba;
-    for (const t of TABELAS) { checar(); mudou = (await enviarTabela(t, E)) || mudou; }
+    for (const t of tabelasEmUso()) { checar(); mudou = (await enviarTabela(t, E)) || mudou; }
     checar(); await enviarConfig(E);
     checar(); await enviarVeiculoAtivo(E);
-    for (const t of TABELAS) mudou = (await receberTabela(t, E)) || mudou;
+    for (const t of tabelasEmUso()) mudou = (await receberTabela(t, E)) || mudou;
     checar(); mudou = (await receberConfig(E)) || mudou;
     checar(); if (removerVeiculoPadraoVazio()) mudou = true;
     await confirmarNoAparelho();
@@ -822,7 +852,7 @@ async function ativarSincronizacao() {
     const { pacote, copiaInterna, arquivo } = criarBackupPreventivo();
     toast(copiaInterna || arquivo ? "Backup de segurança salvo. Sincronizando..." : "Cópia de segurança independente criada. Sincronizando...");
 
-    const local = Object.fromEntries(TABELAS.map((t) => [t.nome, t.lista().length]));
+    const local = Object.fromEntries(TABELAS.filter((t) => !t.negocio).map((t) => [t.nome, t.lista().length]));
     const migracao = { id: null, checksum: await calcularChecksum(JSON.stringify(pacote)), local, enviados: {}, recebidos: {}, rejeitados: [], descartados: [], jaFeita: false, rodadas: 0, iniciadaEm: new Date().toISOString() };
     if (usuarioAtual() !== uid) { toast("A conta mudou durante a ativação. Nada foi enviado.", true); return; }
     try {                                   // sem internet? o registro é criado na primeira sincronização completa
@@ -835,7 +865,8 @@ async function ativarSincronizacao() {
     else {
       const anterior = estadoSync && estadoSync.usuario === uid ? estadoSync : {}, confirmadas = Array.isArray(anterior.exclusoes) ? anterior.exclusoes : [];
       limparMarcas();                       // começa do zero: nada excluído antes da ativação é excluído na nuvem...
-      estadoSync = { v: ESTADO_V, ativo: true, usuario: uid, ultimoPull: {}, snapshot: {}, enviando: {}, ultimaSync: null, migracao };
+      estadoSync = { v: ESTADO_V, ativo: true, usuario: uid, ...(typeof anterior.negocio === "boolean" ? { negocio: anterior.negocio } : {}),   // a escolha é da conta: outra conta escolhe de novo
+        ultimoPull: {}, snapshot: {}, enviando: {}, ultimaSync: null, migracao };
       retomarExclusoes(confirmadas);        // ...a não ser o que a pessoa confirmou uma a uma (script.js, registros que sumiram)
       if (anterior.outraConta) retomarEdicoes(anterior.pendentes);
     }
@@ -905,6 +936,81 @@ function retomarEdicoes(p) {
   else if (c.base !== undefined) snap.configuracoes = { hash: c.base };
 }
 
+/* ---------- 7.1 Clientes, serviços e as outras listas do trabalho ---------- */
+// Mesmas proteções da ativação: cópia de segurança antes; na primeira vez, o que já está na nuvem vale mais que a cópia daqui
+// (os dois aparelhos podem ter vindo do mesmo backup) e nada excluído antes de ligar é excluído lá.
+let ligandoNegocio = false;
+// A escolha muda o formato dos lançamentos ligados a um atendimento, venda ou comissão. Os que não tinham mudança por enviar continuam
+// assim: sem isto, uma cópia antiga daqui passaria por cima do que outro aparelho editou.
+function trocarNegocio(E, ligar) {
+  const t = TABELAS.find((x) => x.nome === "movimentacoes"), snap = (E.snapshot.movimentacoes = E.snapshot.movimentacoes || {}), env = (E.enviando.movimentacoes = E.enviando.movimentacoes || {});
+  const limpos = t.lista().filter((m) => m.origem && ORIGENS_NEGOCIO.includes(m.origem.tipo) && snap[m.id] === hashLinha(t, m));
+  E.negocio = ligar;
+  limpos.forEach((m) => { const h = hashLinha(t, m); if (ligar) env[m.id] = { h }; else { snap[m.id] = h; delete env[m.id]; } });
+}
+async function ligarNegocio() {
+  const uid = usuarioAtual();
+  if (ligandoNegocio || !podeSincronizar() || negocioLigado()) return;
+  if (!confirm("Sincronizar clientes, serviços e as listas do trabalho?\n\n"
+    + "• Vão para a sua conta: clientes (nome, telefone e observação), serviços, atendimentos, fidelidade, fontes e pagamentos recebidos, produtos, profissionais e comissões.\n"
+    + "• Eles aparecem nos seus outros aparelhos em que você também ligar esta opção.\n"
+    + "• Cada conta só vê os próprios dados. Você continua responsável pelos dados dos seus clientes e profissionais.\n"
+    + "• Se você cadastrou o mesmo cliente ou serviço em dois aparelhos, ele aparece duas vezes: exclua um.\n\nNada é apagado deste aparelho.")) return;
+  ligandoNegocio = true;
+  try {
+    if (!navigator.onLine) return toast("Sem internet. Conecte-se e tente de novo.", true);
+    const prot = await garantirBackupAtivacao();
+    if (!prot.ok) return toast("Não foi possível criar a cópia de segurança deste aparelho. Nada foi enviado.", true);
+    let nuvem;
+    try { nuvem = await restFetch(rota(FIDELIDADE, "select=dados,deleted_at&limit=1"), { usuario: uid, foraDoCiclo: true }); }
+    catch (e) { return toast(e.status === 404 ? "Esta opção ainda não está disponível no servidor. Nada foi enviado." : "Não foi possível falar com o servidor agora. Nada foi enviado. Tente de novo.", true); }
+    if (usuarioAtual() !== uid || !podeSincronizar()) return toast("A conta mudou. Nada foi enviado.", true);
+    cancelarCiclo("listas_mudaram");
+    atualizarTudoDeOutrasAbas(); atualizarEstadoDeOutraAba();
+    const E = estadoSync, primeira = LISTAS_NEGOCIO.every((n) => !E.ultimoPull[n]);
+    trocarNegocio(E, true);
+    if (primeira) {
+      LISTAS_NEGOCIO.forEach((n) => { try { listarMarcas(n).forEach(esquecerMarca); } catch (erro) { /* ignora */ } });
+      juntarFidelidade(nuvem && nuvem[0] && !nuvem[0].deleted_at ? nuvem[0].dados : null);
+      TABELAS.filter((t) => t.negocio && t !== FIDELIDADE).forEach((t) => { const env = (E.enviando[t.nome] = {}); E.snapshot[t.nome] = {}; t.lista().forEach((i) => { env[i.id] = { h: hashLinha(t, i) }; }); });
+    }
+    E.ultimoPull = { ...E.ultimoPull }; delete E.ultimoPull.movimentacoes;      // relê os lançamentos para trazer a ligação de cada um
+    if (!salvarEstadoSync()) { trocarNegocio(E, false); return toast("Sem espaço neste aparelho para ligar. Nada foi enviado.", true); }
+    renderizarSync();
+    await sincronizar();
+    if (!sincronizando && !resultadoSync.erro && !resultadoSync.offline) toast("Clientes e serviços sincronizados com a sua conta.");
+  } finally { ligandoNegocio = false; renderizarSync(); }
+}
+// A regra principal da nuvem vale; os programas adicionais dos dois lados ficam
+function juntarFidelidade(daNuvem) {
+  const la = normalizarPrograma(daNuvem), aqui = programaNoAparelho();
+  if (!la || !aqui) return;
+  const tem = new Set(extrasDoPrograma(la).map((p) => p.id));
+  salvarPrograma(comExtras(la, [...extrasDoPrograma(la), ...extrasDoPrograma(aqui).filter((p) => !tem.has(p.id))]));
+}
+function desligarNegocio() {
+  if (!estadoSync) return;
+  if (negocioLigado() && !confirm("Parar de sincronizar clientes, serviços e as listas do trabalho neste aparelho?\n\n• O que está neste aparelho continua aqui.\n• O que já foi enviado continua na sua conta. Para apagar de lá, exclua os registros antes de parar.")) return;
+  if (!sincronizando) atualizarEstadoDeOutraAba();
+  if (!estadoSync) return;
+  if (negocioLigado()) { cancelarCiclo("listas_mudaram"); trocarNegocio(estadoSync, false); }
+  estadoSync.negocio = false;
+  salvarEstadoSync();
+  renderizarSync();
+}
+function renderizarSyncNegocio(ativo) {
+  const b = $("blocoSyncNegocio"), ligado = negocioLigado();
+  if (b) {
+    b.hidden = !ativo;
+    $("textoSyncNegocio").textContent = ligado ? "Clientes, serviços, atendimentos, fidelidade, recebimentos, produtos e comissões também são sincronizados."
+      : "Clientes, serviços, atendimentos, fidelidade, recebimentos, produtos e comissões estão só neste aparelho. Você pode guardá-los também na sua conta para usar em outro aparelho.";
+    $("btnNegocioLigar").hidden = ligado; $("btnNegocioDepois").hidden = ligado || (estadoSync && estadoSync.negocio === false); $("btnNegocioParar").hidden = !ligado;
+    $("btnNegocioLigar").disabled = ligandoNegocio;
+  }
+  document.querySelectorAll("[data-onde-negocio]").forEach((x) => { x.textContent = ativo && ligado ? "Sincronizados com a sua conta." : "Ficam neste aparelho e no seu backup."
+    + (usuarioAtual() ? " Para usar em outro aparelho, ligue a sincronização deles em Conta." : ""); });
+}
+
 function pausarSincronizacao() {
   if (!sincronizando) atualizarEstadoDeOutraAba();   // não grava por cima do progresso de outra aba
   if (!estadoSync) return;
@@ -920,7 +1026,7 @@ function pausarSincronizacao() {
 function contarPendencias() {
   if (!estadoSync) return 0;
   let n = 0;
-  TABELAS.forEach((t) => {
+  tabelasEmUso().forEach((t) => {
     const snap = estadoSync.snapshot[t.nome] || {}, ids = new Set();
     t.lista().forEach((i) => { ids.add(i.id); if (snap[i.id] !== hashLinha(t, i)) n++; });
     Object.keys(snap).forEach((id) => { if (!ids.has(id)) n++; });
@@ -934,6 +1040,7 @@ function renderizarSync() {
   const status = $("statusSync");
   if (!status) return;
   const logado = Boolean(usuarioAtual()), ativo = podeSincronizar(), emExclusao = logado && contaEmExclusao();
+  renderizarSyncNegocio(ativo);
   const outraConta = estadoSync && estadoSync.usuario !== usuarioAtual();
   status.innerHTML = "";
   $("btnSyncAtivar").hidden = !logado || ativo || emExclusao;
@@ -973,7 +1080,9 @@ function renderizarSync() {
 // gera um relatório e pode ser desfeita localmente com o backup preventivo.
 const RELATORIO_CHAVE = "movix:relatorio-migracao";
 const BACKUP_ANTES_RESTAURAR_CHAVE = "movix:backup-antes-restauracao";
-const NOMES_TABELAS = { veiculos: "Veículos", abastecimentos: "Abastecimentos", manutencoes: "Manutenções", movimentacoes: "Movimentações", turnos: "Turnos", objetivos: "Objetivos" };
+const NOMES_TABELAS = { veiculos: "Veículos", abastecimentos: "Abastecimentos", manutencoes: "Manutenções", movimentacoes: "Movimentações", turnos: "Turnos", objetivos: "Objetivos", servicos: "Serviços", clientes: "Clientes", atendimentos: "Atendimentos",
+  fontes: "Fontes de recebimento", turnoFontes: "Fonte de cada turno", pagamentosFonte: "Pagamentos das fontes", produtos: "Produtos e materiais", movimentosProduto: "Vendas e compras de produtos",
+  profissionais: "Profissionais", pagamentosComissao: "Pagamentos de comissão", fidelidade: "Programa de fidelidade" };
 
 const lerJson = (chave) => { try { return JSON.parse(localStorage.getItem(chave)); } catch (erro) { return null; } };
 const contar = (tipo, nome, n) => { resultadoSync[tipo][nome] = (resultadoSync[tipo][nome] || 0) + n; };
@@ -1189,7 +1298,7 @@ function renderizarRelatorioMigracao() {
 function instalarObservadorStorage() {
   if (Storage.prototype.setItem.__movixSync) return;
   const setOriginal = Storage.prototype.setItem, removeOriginal = Storage.prototype.removeItem;
-  const observar = (alvo, k) => { try { if (alvo === localStorage && CHAVES_DADOS.includes(String(k))) agendar(); } catch (erro) { /* ignora */ } };
+  const observar = (alvo, k) => { try { if (alvo === localStorage && chaveQueSincroniza(String(k))) agendar(); } catch (erro) { /* ignora */ } };
   const novoSet = function (k, v) { setOriginal.call(this, k, v); observar(this, k); };
   const novoRemove = function (k) { removeOriginal.call(this, k); observar(this, k); };
   novoSet.__movixSync = novoRemove.__movixSync = true;
@@ -1223,6 +1332,7 @@ function iniciarSync() {
   $("btnSyncAtivar").addEventListener("click", ativarSincronizacao);
   $("btnSyncAgora").addEventListener("click", () => { falhasSeguidas = 0; sincronizar(); });
   $("btnSyncPausar").addEventListener("click", pausarSincronizacao);
+  if ($("blocoSyncNegocio")) { $("btnNegocioLigar").addEventListener("click", ligarNegocio); $("btnNegocioDepois").addEventListener("click", desligarNegocio); $("btnNegocioParar").addEventListener("click", desligarNegocio); }
   // plano/exclusão atualizados pelo servidor: exclusão agendada para a sync; cancelada, ela volta
   // (só reage quando a situação da exclusão muda: as consultas normais do plano não disparam sincronização)
   let exclusaoVista = false;
@@ -1258,7 +1368,7 @@ function iniciarSync() {
       renderizarSync();
     }
     // Quem gravou envia. Se aquela aba fechar antes, esta envia o que tiver sobrado.
-    if (CHAVES_DADOS.includes(ev.key)) { clearTimeout(timerOutraAba); timerOutraAba = setTimeout(() => { if (podeSincronizar() && contarPendencias() > 0) agendar(); }, ESPERA_OUTRA_ABA_MS); }
+    if (chaveQueSincroniza(ev.key)) { clearTimeout(timerOutraAba); timerOutraAba = setTimeout(() => { if (podeSincronizar() && contarPendencias() > 0) agendar(); }, ESPERA_OUTRA_ABA_MS); }
   });
   window.addEventListener("online", () => { falhasSeguidas = 0; sincronizar(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { falhasSeguidas = 0; sincronizar(); } });
