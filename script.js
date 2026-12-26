@@ -23,15 +23,16 @@ const CHAVE_STORAGE = "motograna:movimentacoes";
 // Os nomes antigos não mudam (dados já gravados e sincronizados continuam com o mesmo significado).
 const GRUPOS_DESPESA = Object.freeze([
   { nome: "Trabalho", categorias: ["Alimentação", "Outros"] },
-  { nome: "Veículo", categorias: ["Combustível", "Manutenção", "Manutenção veicular", "Aluguel do veículo", "Pedágio", "Documentação/IPVA", "Multa"] },
+  { nome: "Veículo", categorias: ["Combustível", "Manutenção", "Manutenção veicular", "Aluguel do veículo", "Financiamento do veículo", "Pedágio", "Documentação/IPVA", "Multa"] },
   { nome: "Pessoal", categorias: ["Moradia", "Água", "Energia", "Internet", "Gás", "Telefone", "Assinaturas e serviços", "Saúde", "Educação",
     "Alimentação (casa)", "Compras pessoais", "Lazer", "Outras despesas pessoais"] }
 ]);
 const CATEGORIAS_PESSOAIS = Object.freeze(GRUPOS_DESPESA[2].categorias);
 // Categorias do veículo: só os fluxos da Garagem lançam (abastecimento, manutenção e "outras despesas do veículo"). O
-// formulário manual do Financeiro não as oferece. CATEGORIAS continua com todas: registros antigos e sincronizados valem.
+// formulário manual do Financeiro só oferece o financiamento (parcela não tem registro próprio, então não há lançamento em dobro). CATEGORIAS continua com todas: registros antigos e sincronizados valem.
 const CATEGORIAS_VEICULO = Object.freeze(GRUPOS_DESPESA[1].categorias);
-const CATEGORIAS_OUTRAS_VEICULO = Object.freeze(["Aluguel do veículo", "Pedágio", "Documentação/IPVA", "Multa"]);
+const CATEGORIAS_OUTRAS_VEICULO = Object.freeze(["Aluguel do veículo", "Financiamento do veículo", "Pedágio", "Documentação/IPVA", "Multa"]);
+const CATEGORIAS_SO_DA_GARAGEM = Object.freeze(CATEGORIAS_VEICULO.filter((c) => c !== "Financiamento do veículo"));
 // Recebimentos profissionais (MOVIX 2.0, etapa 3): as receitas também se dividem em grupos, e o perfil escolhe quais
 // aparecem no formulário (sem perfil: todos). Toda receita entra no lucro do trabalho; os nomes antigos não mudam.
 const GRUPOS_RECEITA = Object.freeze([
@@ -41,7 +42,7 @@ const GRUPOS_RECEITA = Object.freeze([
 ]);
 const CATEGORIAS = {
   ganho: GRUPOS_RECEITA.flatMap((g) => g.categorias),
-  despesa: ["Combustível", "Manutenção", "Manutenção veicular", "Alimentação", "Aluguel do veículo", "Pedágio", "Documentação/IPVA", "Multa", "Outros",
+  despesa: ["Combustível", "Manutenção", "Manutenção veicular", "Alimentação", "Aluguel do veículo", "Financiamento do veículo", "Pedágio", "Documentação/IPVA", "Multa", "Outros",
     ...CATEGORIAS_PESSOAIS]
 };
 // A descrição só é obrigatória quando a categoria (ou o tipo da manutenção) não diz o que foi. Em branco, o registro guarda a própria categoria.
@@ -518,7 +519,7 @@ function validarFormulario() {
   const valor = parseFloat(campoValor.value);
 
   if (descricao === "" && pedeDescricao(campoCategoria.value)) return "Nesta categoria, diga o que foi na descrição.";
-  if (tipoSelecionado() === "despesa" && CATEGORIAS_VEICULO.includes(campoCategoria.value)) return "Despesas do veículo são registradas na Garagem.";
+  if (tipoSelecionado() === "despesa" && CATEGORIAS_SO_DA_GARAGEM.includes(campoCategoria.value)) return "Despesas do veículo são registradas na Garagem.";
   if (!CATEGORIAS[tipoSelecionado()].includes(campoCategoria.value)) return "Escolha uma categoria.";
   if (!isFinite(valor) || !(arred(valor) > 0)) return "Informe um valor maior que zero.";
   if (campoData.value === "" || isNaN(new Date(campoData.value + "T00:00:00"))) return "Informe uma data válida.";
@@ -545,8 +546,7 @@ function atualizarCategorias() {
   };
   if (tipoSelecionado() === "despesa") {
     GRUPOS_DESPESA.forEach(function (g) {            // grupos Trabalho, Veículo e Pessoal (mesmas categorias de CATEGORIAS.despesa)
-      if (g.nome === "Veículo") return;   // despesas do veículo só pela Garagem (que lança no Financeiro)
-      grupoNoSelect(g);
+      grupoNoSelect({ nome: g.nome, categorias: g.categorias.filter((c) => !CATEGORIAS_SO_DA_GARAGEM.includes(c)) });   // as outras do veículo, só pela Garagem
     });
   } else {
     const visiveis = gruposDeReceitaDoPerfil();      // etapa 3: grupos de receita conforme a profissão
@@ -1521,7 +1521,7 @@ async function aoRegistrarAbastecimento(ev) {
   aviso("mensagemAbastecimento", "Abastecimento registrado! " + formatarMoeda(valor) + " lançados no Financeiro.", false);
   atualizarTela();
 }
-// Outras despesas do veículo (aluguel, pedágio, documentação/IPVA, multa): lançamento simples no Financeiro
+// Outras despesas do veículo (aluguel, financiamento, pedágio, documentação/IPVA, multa): lançamento simples no Financeiro
 async function aoRegistrarDespesaVeiculo(ev) {
   ev.preventDefault();
   const categoria = $("despVeicCategoria").value, valor = parseFloat($("despVeicValor").value), data = $("despVeicData").value;

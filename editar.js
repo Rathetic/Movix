@@ -35,7 +35,7 @@ const EDITORES = {
     campos: (m) => [
       entradaTexto("descricao", "Descrição (opcional, menos em Outros)", m.descricao === m.categoria ? "" : m.descricao),
       { nome: "categoria", rotulo: "Categoria", tipo: "select", valor: m.categoria,
-        opcoes: [...new Set([...CATEGORIAS[m.tipo].filter((c) => m.tipo !== "despesa" || !CATEGORIAS_VEICULO.includes(c)), m.categoria])] },
+        opcoes: [...new Set([...CATEGORIAS[m.tipo].filter((c) => m.tipo !== "despesa" || !CATEGORIAS_SO_DA_GARAGEM.includes(c)), m.categoria])] },
       entradaNumero("valor", "Valor (R$)", m.valor), entradaData("data", "Data", m.data)],
     conferir: (v) => (!v.descricao && pedeDescricao(v.categoria) ? "Nesta categoria, diga o que foi na descrição." : !(v.valor > 0) ? "Informe um valor maior que zero." : ""),
     gravar: (m, v) => { Object.assign(m, { descricao: v.descricao || v.categoria, categoria: v.categoria, valor: arred(v.valor), data: v.data }); salvarDados(); }
