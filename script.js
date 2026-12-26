@@ -925,7 +925,7 @@ function mostrarAvisoBackup(texto, ehErro) {
 function montarPacoteBackup() {
   // Remuneração é uma configuração local (não altera turnos antigos), mas precisa
   // acompanhar o backup exportado para não se perder ao trocar/restaurar aparelho.
-  return { app: "Movix", versao: 2, movimentacoes, metaSemanal, combustivel: extras.combustivel, estimativas: extras.estimativas, manutencoes: extras.manutencoes, turnos: extras.turnos, objetivos: extras.objetivos, veiculos: extras.veiculos, servicos: extras.servicos, atendimentos: extras.atendimentos, clientes: extras.clientes, fontes: extras.fontes, turnoFontes: extras.turnoFontes, pagamentosFonte: extras.pagamentosFonte, produtos: extras.produtos, movimentosProduto: extras.movimentosProduto, profissionais: extras.profissionais, pagamentosComissao: extras.pagamentosComissao, agenda: extras.agenda, fidelidade: programaSalvo ? { ...programaFidelidade } : null, metaMensal, remuneracao: { ...remuneracao }, perfil: perfilProfissional ? { ...perfilProfissional, modulos: { ...perfilProfissional.modulos } } : null };
+  return { app: "Movix", versao: 2, movimentacoes, metaSemanal, combustivel: extras.combustivel, estimativas: extras.estimativas, manutencoes: extras.manutencoes, turnos: extras.turnos, objetivos: extras.objetivos, veiculos: extras.veiculos, servicos: extras.servicos, atendimentos: extras.atendimentos, clientes: extras.clientes, fontes: extras.fontes, turnoFontes: extras.turnoFontes, pagamentosFonte: extras.pagamentosFonte, produtos: extras.produtos, movimentosProduto: extras.movimentosProduto, profissionais: extras.profissionais, pagamentosComissao: extras.pagamentosComissao, agenda: extras.agenda, contas: extras.contas, fidelidade: programaSalvo ? { ...programaFidelidade } : null, metaMensal, remuneracao: { ...remuneracao }, perfil: perfilProfissional ? { ...perfilProfissional, modulos: { ...perfilProfissional.modulos } } : null };
 }
 
 // Baixa um arquivo .json com todas as movimentações
@@ -1105,7 +1105,8 @@ const CHAVES_EXTRAS = {
   movimentosProduto: "motograna:movimentosProduto",      // compras, vendas e ajustes de estoque
   profissionais: "motograna:profissionais",              // quem recebe comissão
   pagamentosComissao: "motograna:pagamentosComissao",
-  agenda: "motograna:agenda"                 // horários marcados (agenda.js)
+  agenda: "motograna:agenda",                // horários marcados (agenda.js)
+  contas: "motograna:contas"                 // contas que se repetem (contas.js)
 };
 // Campos numéricos obrigatórios de cada tipo (valida dados salvos e importados)
 const CAMPOS_NUM = {
@@ -1125,10 +1126,11 @@ const CAMPOS_NUM = {
   movimentosProduto: ["qtd", "valor"],
   profissionais: ["percentual"],
   pagamentosComissao: ["valor"],
-  agenda: ["minutos", "preco"]
+  agenda: ["minutos", "preco"],
+  contas: ["valor", "dia"]
 };
 const TIPOS_MANUTENCAO = ["Troca de óleo", "Pneus", "Kit relação", "Freios", "Corrente", "Outra"];
-const extras = { combustivel: [], estimativas: [], manutencoes: [], turnos: [], objetivos: [], veiculos: [], servicos: [], atendimentos: [], clientes: [], fontes: [], turnoFontes: [], pagamentosFonte: [], produtos: [], movimentosProduto: [], profissionais: [], pagamentosComissao: [], agenda: [] };
+const extras = { combustivel: [], estimativas: [], manutencoes: [], turnos: [], objetivos: [], veiculos: [], servicos: [], atendimentos: [], clientes: [], fontes: [], turnoFontes: [], pagamentosFonte: [], produtos: [], movimentosProduto: [], profissionais: [], pagamentosComissao: [], agenda: [], contas: [] };
 
 const COR_VERDE = "#34d399", COR_VERMELHO = "#f87171", COR_VIOLETA = "#a78bfa", COR_TEXTO = "#a79fc2", COR_GRADE = "#2b2050";
 let tipoGrafico = "barras";
@@ -1335,8 +1337,8 @@ const maisRecentes = (lista) => [...lista].sort((a, b) => b.data.localeCompare(a
 /* --- Persistência dos dados novos --- */
 function itemExtraValido(nome, i) {
   return Boolean(i) && typeof i.id === "string"
-    && (["objetivos", "veiculos", "servicos", "clientes", "fontes", "turnoFontes", "produtos", "profissionais"].includes(nome) || /^\d{4}-\d{2}-\d{2}$/.test(i.data))
-    && (!["servicos", "atendimentos", "clientes", "fontes", "produtos", "movimentosProduto", "profissionais", "pagamentosComissao", "agenda"].includes(nome) || (typeof i.nome === "string" && i.nome.trim() !== ""))
+    && (["objetivos", "veiculos", "servicos", "clientes", "fontes", "turnoFontes", "produtos", "profissionais", "contas"].includes(nome) || /^\d{4}-\d{2}-\d{2}$/.test(i.data))
+    && (!["servicos", "atendimentos", "clientes", "fontes", "produtos", "movimentosProduto", "profissionais", "pagamentosComissao", "agenda", "contas"].includes(nome) || (typeof i.nome === "string" && i.nome.trim() !== ""))
     && !(nome === "atendimentos" && i.brinde === true && i.valor !== 0)   // brinde de fidelidade sempre tem valor zero
     && !(nome === "atendimentos" && i.recebido !== undefined && typeof i.recebido !== "boolean")
     && (nome !== "fontes" || (/^\d{4}-\d{2}-\d{2}$/.test(i.dataInicio) && typeof i.ativa === "boolean"
@@ -1352,6 +1354,9 @@ function itemExtraValido(nome, i) {
     && (nome !== "profissionais" || (i.percentual >= 0 && i.percentual <= 100))
     && (nome !== "pagamentosComissao" || (typeof i.profissionalId === "string" && i.valor > 0))
     && (nome !== "agenda" || (/^([01]\d|2[0-3]):[0-5]\d$/.test(i.hora) && Number.isInteger(i.minutos) && i.minutos > 0 && i.minutos <= 1440 && i.preco >= 0))
+    && (nome !== "contas" || (i.valor > 0 && Number.isInteger(i.dia) && i.dia >= 1 && i.dia <= 31 && /^\d{4}-(0[1-9]|1[0-2])$/.test(i.inicio) && typeof i.categoria === "string"
+      && (i.vezes === undefined || (Number.isInteger(i.vezes) && i.vezes >= 1 && i.vezes <= 480)) && Boolean(i.feitos) && typeof i.feitos === "object" && !Array.isArray(i.feitos)
+      && Object.values(i.feitos).every((v) => typeof v === "string")))
     && CAMPOS_NUM[nome].every((c) => typeof i[c] === "number" && isFinite(i[c]));
 }
 
@@ -3955,6 +3960,7 @@ function renderizarAlertas() {
   const ul = $("listaAlertas"), itens = [], p = obterPeriodos();
   ul.innerHTML = "";
   if (typeof alertasDaAgenda === "function") itens.push(...alertasDaAgenda());
+  if (typeof alertasDasContas === "function") itens.push(...alertasDasContas());
   if (moduloAtivo("garagem")) calcularLembretes().filter((l) => l.estado !== "ok").forEach((l) => itens.push([l.estado, "🔧 " + l.m.descricao + " • " + nomeDoVeiculo(l.m.veiculoId), l.texto]));
   if (turnoAtual) {
     // Tempo EFETIVO (sem pausas): só passa de 12 h quem realmente trabalhou mais que isso. Turno aberto há mais de 24 h
@@ -4668,6 +4674,7 @@ function atualizarExtras() {
   renderizarAlertas();
   if (typeof renderizarNegocio === "function") renderizarNegocio();   // funções do PRO (negocio.js)
   if (typeof renderizarAgenda === "function") renderizarAgenda();
+  if (typeof renderizarContas === "function") renderizarContas();
 }
 
 function iniciarExtras() {

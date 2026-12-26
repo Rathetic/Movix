@@ -3,7 +3,7 @@
 
 # Política de Privacidade do MOVIX
 
-**Última atualização:** 25 de dezembro de 2026 (versão 2.6)
+**Última atualização:** 25 de dezembro de 2026 (versão 2.7)
 
 Esta Política explica, de forma direta, quais dados o MOVIX trata, para quê, onde eles ficam, com quem são compartilhados e como você exerce os seus direitos. Ela vale para o aplicativo MOVIX para Android e para a versão do MOVIX que funciona no navegador.
 
@@ -34,7 +34,7 @@ O MOVIX é desenvolvido e mantido por **Rennan Da Silva Moreira Afonso**, pessoa
 
 ### 3.2. Registros que você faz no aplicativo
 
-- **Dados financeiros que você digita:** ganhos e despesas (descrição, tipo, categoria, valor e data), metas semanal e mensal, objetivos do Cofrinho (nome, valor da meta e valor guardado) e valores de remuneração por turno (ganho fixo e valor por entrega). As despesas podem ser **pessoais** (por exemplo, moradia, contas, saúde e educação), que ficam separadas do resultado do trabalho. O MOVIX registra só a categoria, a descrição e o valor que você digitar: não pede nem trata documentos, exames ou outros detalhes dessas despesas.
+- **Dados financeiros que você digita:** ganhos e despesas (descrição, tipo, categoria, valor e data), contas que se repetem (nome, categoria, valor, dia do vencimento e parcelas), metas semanal e mensal, objetivos do Cofrinho (nome, valor da meta e valor guardado) e valores de remuneração por turno (ganho fixo e valor por entrega). As despesas podem ser **pessoais** (por exemplo, moradia, contas, saúde e educação), que ficam separadas do resultado do trabalho. O MOVIX registra só a categoria, a descrição e o valor que você digitar: não pede nem trata documentos, exames ou outros detalhes dessas despesas.
 - **Perfil profissional:** a profissão escolhida e os módulos ligados ou desligados (Garagem, Jornada, Frete, Serviços, Clientes e Fidelidade). O perfil só organiza as telas: trocar a profissão ou desligar um módulo não apaga dados.
 - **Veículos:** tipo, marca, modelo, ano, placa (opcional), apelido e quilometragem.
 - **Abastecimentos:** data, veículo, km inicial e final, consumo, preço do litro, distância, litros e custo.
@@ -115,7 +115,7 @@ Os dados do aparelho continuam nele até você apagá-los, limpar os dados do ap
 
 ### 4.2. No servidor (só com conta)
 
-Com uma conta, o servidor guarda os dados da conta e o perfil da conta (item 3.1). Com a sincronização ativa, guarda também os registros do item 3.2 (veículos, abastecimentos, manutenções, turnos, movimentações, objetivos, metas, remuneração e o veículo ativo), no banco de dados do MOVIX no **Supabase**. Cada conta só tem acesso aos próprios dados, por regras de acesso no banco de dados.
+Com uma conta, o servidor guarda os dados da conta e o perfil da conta (item 3.1). Com a sincronização ativa, guarda também os registros do item 3.2 (veículos, abastecimentos, manutenções, turnos, movimentações, contas que se repetem, objetivos, metas, remuneração e o veículo ativo), no banco de dados do MOVIX no **Supabase**. Cada conta só tem acesso aos próprios dados, por regras de acesso no banco de dados.
 
 **Se você ligar "Sincronizar clientes e serviços"** (item 3.3), o servidor guarda também: o catálogo de serviços, a agenda, os atendimentos, os clientes, os programas de fidelidade, os produtos e materiais, os profissionais e as comissões, as fontes de recebimento, a fonte de cada turno e os pagamentos recebidos. Sem essa escolha, eles não são enviados.
 

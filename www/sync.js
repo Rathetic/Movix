@@ -50,7 +50,7 @@ const INATIVIDADE_MS = 30000, LIMITE_TOTAL_MS = 180000;
 // Chaves do LocalStorage que representam dados sincronizáveis. As demais chaves "motograna:" (veiculoAtivo, frete,
 // turnoAtual, turnoEncerrado) são preferências/estado do aparelho: gravá-las não dispara envio.
 const CHAVES_DADOS = ["motograna:movimentacoes", "motograna:combustivel", "motograna:manutencoes", "motograna:turnos", "motograna:objetivos",
-  "motograna:veiculos", "motograna:metaSemanal", "motograna:metaMensal", "motograna:remuneracao", "motograna:perfil"];
+  "motograna:veiculos", "motograna:metaSemanal", "motograna:metaMensal", "motograna:remuneracao", "motograna:perfil", "motograna:contas"];
 
 // Listas do trabalho: vão inteiras para registros_negocio (migration 021), só com a escolha da pessoa
 const LISTAS_NEGOCIO = ["servicos", "clientes", "atendimentos", "fontes", "turnoFontes", "pagamentosFonte", "produtos", "movimentosProduto", "profissionais", "pagamentosComissao", "agenda"];
@@ -154,6 +154,10 @@ const emOrdem = (v) => (Array.isArray(v) ? v.map(emOrdem) : v && typeof v === "o
 const linhaNegocio = (i) => ({ id: i.id, dados: emOrdem(i) });
 const doNegocio = (nome) => ({ nome, local: nome, negocio: true, lista: () => extras[nome], gravar: (l, daNuvem) => { extras[nome] = l; return salvarExtras(nome, daNuvem); },
   validar: (i) => itemExtraValido(nome, i), paraLinha: linhaNegocio, paraLocal: (r) => ({ ...r.dados, id: r.id }) });
+// Contas que se repetem (contas.js): dividem a tabela registros_negocio (migration 023), mas vão com as movimentações, sem a escolha
+// das listas do trabalho, porque são do mesmo tipo de dado que já sincroniza
+const CONTAS = { ...doNegocio("contas"), negocio: false, naUnica: true };
+const naTabelaUnica = (t) => Boolean(t.negocio || t.naUnica);
 // Programa de fidelidade: uma configuração só, tratada como uma lista de um registro
 const programaNoAparelho = () => { try { return normalizarPrograma(JSON.parse(localStorage.getItem(CHAVE_FIDELIDADE))); } catch (erro) { return null; } };
 const FIDELIDADE = { nome: "fidelidade", local: "fidelidade", negocio: true, lista: () => { const p = programaNoAparelho(); return p ? [{ id: "programa", ...p }] : []; },
@@ -176,7 +180,7 @@ const TABELAS = [
     validar: (i) => itemExtraValido("turnos", i),
     paraLinha: (t) => ({ id: t.id, data: t.data, inicio: t.inicio, fim: t.fim, minutos: t.minutos, ganhos: t.ganhos, entregas: t.entregas, pausa_min: t.pausaMin || 0, registro: t.registro === "automático" ? "automatico" : "manual", km: numOuNulo(t.km), veiculo_id: typeof t.veiculoId === "string" && t.veiculoId ? t.veiculoId : null }),
     paraLocal: (r) => { const t = { id: r.id, data: r.data, inicio: String(r.inicio).slice(0, 5), fim: String(r.fim).slice(0, 5), minutos: Number(r.minutos), ganhos: Number(r.ganhos), entregas: Number(r.entregas), pausaMin: Number(r.pausa_min), registro: r.registro === "automatico" ? "automático" : "manual", veiculoId: r.veiculo_id || null }; if (r.km != null) t.km = Number(r.km); return t; } },
-  ...LISTAS_NEGOCIO.map(doNegocio), FIDELIDADE,      // antes das movimentações: o lançamento encontra o registro que o criou
+  CONTAS, ...LISTAS_NEGOCIO.map(doNegocio), FIDELIDADE,      // antes das movimentações: o lançamento encontra o registro que o criou
   { nome: "movimentacoes", local: "movimentacoes", lista: () => movimentacoes, gravar: (l, daNuvem) => { movimentacoes = l; return salvarDados(daNuvem); },
     validar: (i) => registroValido(i),
     paraLinha: (m) => ({ id: m.id, descricao: String(m.descricao).trim().slice(0, 60) || "Sem descrição", tipo: m.tipo, categoria: String(m.categoria).slice(0, 40), valor: m.valor, data: m.data,
@@ -190,7 +194,7 @@ const TABELAS = [
 ];
 const tabelasEmUso = () => TABELAS.filter((t) => !t.negocio || negocioLigado());
 // Endereço de uma tabela na API: as listas do trabalho dividem uma tabela só
-const rota = (t, filtro) => (t.negocio ? "registros_negocio?lista=eq." + t.nome + "&" : t.nome + "?") + filtro;
+const rota = (t, filtro) => (naTabelaUnica(t) ? "registros_negocio?lista=eq." + t.nome + "&" : t.nome + "?") + filtro;
 
 /* ---------- 3. Chamadas à API REST do Supabase (PostgREST) ---------- */
 // Valor entre aspas para filtros do PostgREST: ids com vírgula, parêntese ou aspas não conseguem alterar a consulta
@@ -269,8 +273,8 @@ async function restFetch(caminho, { metodo = "GET", corpo, prefer, usuario, fora
 async function enviarLote(t, lote, E) {
   const snap = E.snapshot[t.nome], env = E.enviando[t.nome];
   try {
-    await restFetch(t.negocio ? "registros_negocio?on_conflict=user_id,lista,id" : t.nome + "?on_conflict=user_id,id", { metodo: "POST", prefer: "resolution=merge-duplicates,return=minimal",
-      corpo: lote.map((x) => ({ ...(t.negocio ? { lista: t.nome } : {}), ...x.linha, deleted_at: null })) });
+    await restFetch(naTabelaUnica(t) ? "registros_negocio?on_conflict=user_id,lista,id" : t.nome + "?on_conflict=user_id,id", { metodo: "POST", prefer: "resolution=merge-duplicates,return=minimal",
+      corpo: lote.map((x) => ({ ...(naTabelaUnica(t) ? { lista: t.nome } : {}), ...x.linha, deleted_at: null })) });
     checar();
     lote.forEach((x) => { snap[x.linha.id] = x.h; delete env[x.linha.id]; });
     contar("enviados", t.nome, lote.length);
@@ -1080,7 +1084,7 @@ function renderizarSync() {
 // gera um relatório e pode ser desfeita localmente com o backup preventivo.
 const RELATORIO_CHAVE = "movix:relatorio-migracao";
 const BACKUP_ANTES_RESTAURAR_CHAVE = "movix:backup-antes-restauracao";
-const NOMES_TABELAS = { veiculos: "Veículos", abastecimentos: "Abastecimentos", manutencoes: "Manutenções", movimentacoes: "Movimentações", turnos: "Turnos", objetivos: "Objetivos", servicos: "Serviços", clientes: "Clientes", atendimentos: "Atendimentos",
+const NOMES_TABELAS = { veiculos: "Veículos", abastecimentos: "Abastecimentos", manutencoes: "Manutenções", movimentacoes: "Movimentações", turnos: "Turnos", objetivos: "Objetivos", contas: "Contas que se repetem", servicos: "Serviços", clientes: "Clientes", atendimentos: "Atendimentos",
   fontes: "Fontes de recebimento", turnoFontes: "Fonte de cada turno", pagamentosFonte: "Pagamentos das fontes", produtos: "Produtos e materiais", movimentosProduto: "Vendas e compras de produtos",
   profissionais: "Profissionais", pagamentosComissao: "Pagamentos de comissão", agenda: "Horários marcados", fidelidade: "Programa de fidelidade" };
 

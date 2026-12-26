@@ -7,7 +7,7 @@
    Para desligar: publicar um sw.js que apague os caches "movix-offline-" e chame registration.unregister(). */
 "use strict";
 const PREFIXO = "movix-offline-", COMPLETO = "/__copia-completa";
-const ARQUIVOS = ["index.html", "style.css", "config.js", "registro.js", "guarda.js", "backup-local.js", "catalogo-veiculos.js", "script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "nav.js",
+const ARQUIVOS = ["index.html", "style.css", "config.js", "registro.js", "guarda.js", "backup-local.js", "catalogo-veiculos.js", "script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "contas.js", "nav.js",
   "privacidade.html", "termos.html", "excluir-conta.html", "excluir-conta.js", "manual.html", "fonts/inter-400.woff", "fonts/inter-600.woff", "fonts/inter-700.woff", "fonts/inter-800.woff",
   "img/logo-movix-finance-540.png", "img/mascote-topo.webp", "img/mascote-abastecer.webp", "img/mascote-meta.webp", "img/mascote-jornada.webp", "img/mascote-motorista.webp", "img/mascote-barbeira.webp", "img/mascote-descanso.webp",
   "img/tela-inicio.webp", "img/tela-jornada.webp", "img/tela-servicos.webp", "img/tela-clientes.webp", "img/tela-financeiro.webp", "img/tela-recebimentos.webp", "img/tela-graficos.webp", "img/tela-cofrinho.webp", "img/tela-recordes.webp", "img/tela-frete.webp", "img/tela-garagem.webp", "img/tela-planos.webp", "img/tela-conta.webp", "img/tela-backup.webp", "img/tela-ajuda.webp",

@@ -26,14 +26,14 @@ const naNuvem = (srv, lista) => srv.linhas("registros_negocio", "u1").filter((l)
 
 test("sem a escolha nada das listas do trabalho sai do aparelho, nem a ligação dos lançamentos", com(async (srv, abrir) => {
   const a = await abrir(SEMENTE()); await ciclo(a); await ciclo(a);
-  assert.equal(srv.count(null, "registros_negocio"), 0); assert.equal(srv.linhas("movimentacoes", "u1").length, 4);
+  assert.deepEqual(srv.linhas("registros_negocio"), []); assert.ok(srv.requisicoes.filter((r) => r.tabela === "registros_negocio").every((r) => r.metodo === "GET")); assert.equal(srv.linhas("movimentacoes", "u1").length, 4);
   assert.ok(srv.requisicoes.filter((r) => r.tabela === "movimentacoes" && r.metodo === "POST").every((r) => r.corpo.every((l) => !("origem_tipo" in l))));
   assert.equal(a.ev("contarPendencias()"), 0); assert.equal(a.w.document.getElementById("blocoSyncNegocio").hidden, false);
 }));
 test("recusar o aviso, estar sem a tabela no servidor ou sem a cópia de segurança: nada é enviado", com(async (srv, abrir) => {
   const nao = await abrir(SEMENTE(), { confirmar: () => false }); await ciclo(nao); await ligar(nao); assert.equal(nao.ev("negocioLigado()"), false);
   const a = await abrir(SEMENTE()); a.backup.proximoGarantir = { ok: false }; await ligar(a); assert.equal(a.ev("negocioLigado()"), false); a.backup.proximoGarantir = { ok: true };
-  srv.falhar = (r) => r.tabela === "registros_negocio" && { status: 404 }; await ligar(a); assert.equal(a.ev("negocioLigado()"), false);
+  srv.falhar = (r) => r.tabela === "registros_negocio" && !/eq\.contas/.test(JSON.stringify(r)) && { status: 404 }; await ligar(a); assert.equal(a.ev("negocioLigado()"), false);
   assert.equal(srv.linhas("registros_negocio").length, 0); assert.equal(a.ev("resultadoSync.erro") || null, null);
 }));
 test("os dois aparelhos ficam iguais: todas as listas, fidelidade e a ligação de cada lançamento", com(async (srv, abrir) => {
@@ -63,9 +63,9 @@ test("ligar não desfaz um lançamento que outro aparelho editou, e a edição d
 }));
 test("parar: o aparelho e a conta mantêm tudo, nada mais é enviado; ligar de novo junta as mudanças", com(async (srv, abrir) => {
   const a = await abrir(SEMENTE()), b = await abrir(); await ciclo(a); await ligar(a); await ciclo(b); await ligar(b);
-  a.ev("desligarNegocio()"); const n = srv.count(null, "registros_negocio"), posts = srv.count("POST", "movimentacoes");
+  a.ev("desligarNegocio()"); const n = srv.count("POST", "registros_negocio"), posts = srv.count("POST", "movimentacoes");
   a.ev("extras.clientes.push({ id: 'c2', nome: 'Novo', telefone: '', obs: '' }); salvarExtras('clientes')"); await a.quieto(); await ciclo(a, a);
-  assert.equal(srv.count(null, "registros_negocio"), n); assert.equal(srv.count("POST", "movimentacoes"), posts, "parar não reenvia lançamentos"); assert.equal(a.ev("contarPendencias()"), 0);
+  assert.equal(srv.count("POST", "registros_negocio"), n); assert.equal(srv.count("POST", "movimentacoes"), posts, "parar não reenvia lançamentos"); assert.equal(a.ev("contarPendencias()"), 0);
   b.ev("extras.servicos[0].preco = 60; salvarExtras('servicos')"); await b.quieto(); await ciclo(b); await ligar(a); await ciclo(b);
   assert.equal(a.json("extras.servicos")[0].preco, 60); assert.equal(b.json("extras.clientes").length, 2); igual(a, b);
 }));

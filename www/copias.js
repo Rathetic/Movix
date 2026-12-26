@@ -10,7 +10,7 @@
 /* ---------- 1. Registros que sumiram ---------- */
 const NOMES_REGISTRO = { movimentacoes: "Movimentação", combustivel: "Abastecimento", estimativas: "Cálculo de trajeto", manutencoes: "Manutenção", turnos: "Turno", objetivos: "Objetivo do Cofrinho",
   veiculos: "Veículo", servicos: "Serviço", atendimentos: "Atendimento", clientes: "Cliente", fontes: "Fonte de recebimento", pagamentosFonte: "Pagamento de fonte",
-  produtos: "Produto", movimentosProduto: "Registro de estoque", profissionais: "Profissional", pagamentosComissao: "Pagamento de comissão", agenda: "Horário marcado" };
+  produtos: "Produto", movimentosProduto: "Registro de estoque", profissionais: "Profissional", pagamentosComissao: "Pagamento de comissão", agenda: "Horário marcado", contas: "Conta que se repete" };
 const TIPO_DA_LISTA = { combustivel: "combustivel", manutencoes: "manutencao", turnos: "turno", atendimentos: "servico", estimativas: "estimativa", movimentosProduto: "produto", pagamentosComissao: "comissao" };
 
 // Só o que ainda está aqui e não mudou desde então. Ligação de turno com fonte (turnoFontes) não aparece: acompanha o turno.
@@ -92,7 +92,7 @@ const ORIGEM_DA_COPIA = { inicializacao: "ao abrir o app", diario: "cópia do di
   pre_ativacao_sync: "antes de ativar a sincronização", pre_remocao_copias: "antes de remover registros", pre_restauracao_preventiva: "antes de uma restauração", migracao_preventivo: "backup preventivo antigo" };
 const NOMES_LISTA = { movimentacoes: "Movimentações", combustivel: "Abastecimentos", estimativas: "Cálculos de trajeto", manutencoes: "Manutenções", turnos: "Turnos", veiculos: "Veículos", servicos: "Serviços",
   atendimentos: "Atendimentos", clientes: "Clientes", fontes: "Fontes de recebimento", pagamentosFonte: "Pagamentos recebidos", produtos: "Produtos", movimentosProduto: "Registros de estoque",
-  profissionais: "Profissionais", pagamentosComissao: "Pagamentos de comissão", agenda: "Horários marcados", objetivos: "Objetivos do Cofrinho" };
+  profissionais: "Profissionais", pagamentosComissao: "Pagamentos de comissão", agenda: "Horários marcados", contas: "Contas que se repetem", objetivos: "Objetivos do Cofrinho" };
 const MOTIVOS_COPIA = [[/outra_aba|operacao_exclusiva/, "Feche as outras janelas do Movix e tente de novo."], [/outra_conta|sessao_autenticada|dono_mudou/, "Esta cópia é de outra conta ou de quando o app era usado sem conta. Entre na mesma situação para restaurá-la."],
   [/dono/, "Não foi possível confirmar de quem é esta cópia. Conecte-se à internet e tente de novo."], [/integridade|nao_concluido|inexistente/, "Esta cópia está danificada e não pode ser usada."],
   [/estado_mudou/, "Os dados mudaram durante a preparação. Tente de novo."], [/recuperacao_pendente|em_andamento/, "Resolva antes a restauração interrompida."], [/quota|espaco|sem_espaco/i, "O armazenamento deste aparelho está cheio."],

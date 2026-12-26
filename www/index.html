@@ -503,6 +503,37 @@
         </div>
       </div>
 
+      <!-- CONTAS QUE SE REPETEM (contas.js): nada é lançado sozinho; o que a pessoa confirma vira uma movimentação comum. -->
+      <div class="jor-card fin-contas" id="cardContas">
+        <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-calendar"/></svg> Contas que se repetem</h3>
+        <p id="resumoContas" class="dica" role="status"></p>
+        <ul id="listaContasAbertas" class="historico"></ul>
+        <details class="recolher recolher-form" id="recConta">
+          <summary>Cadastrar conta</summary>
+          <form id="formConta" novalidate>
+            <label for="contaNome">Nome</label>
+            <input type="text" id="contaNome" maxlength="50" placeholder="Ex.: Aluguel, internet, parcela da moto">
+            <label for="contaCategoria">Categoria</label>
+            <select id="contaCategoria"></select>
+            <div class="linha-2">
+              <div><label for="contaValor">Valor (R$)</label><input type="number" id="contaValor" step="0.01" min="0.01" inputmode="decimal" placeholder="0,00"></div>
+              <div><label for="contaDia">Dia do vencimento</label><input type="number" id="contaDia" step="1" min="1" max="31" inputmode="numeric" placeholder="Ex.: 10"></div>
+            </div>
+            <div class="linha-2">
+              <div><label for="contaInicio">Primeiro mês</label><select id="contaInicio"></select></div>
+              <div><label for="contaVezes">Parcelas (opcional)</label><input type="number" id="contaVezes" step="1" min="1" max="480" inputmode="numeric" placeholder="Sem fim"></div>
+            </div>
+            <p class="dica">O valor é uma sugestão: na hora de lançar, você confere e muda se precisar. Contas pessoais, como moradia e energia, ficam fora do lucro do trabalho.</p>
+            <p id="mensagemConta" class="aviso" role="status"></p>
+            <button type="submit" id="btnCadastrarConta" class="btn-principal">Cadastrar conta</button>
+          </form>
+        </details>
+        <details class="recolher" id="recListaContas" hidden>
+          <summary><span id="contagemContas">Contas cadastradas</span></summary>
+          <ul id="listaContas" class="historico"></ul>
+        </details>
+      </div>
+
       <div class="jor-card fin-historico">
         <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Histórico</h3>
         <div id="filtrosHistorico" class="filtros-historico" role="search" aria-label="Procurar no histórico" hidden>
@@ -1642,6 +1673,7 @@
             <li>Histórico de manutenção</li>
             <li>Recordes e desempenho</li>
             <li>Agenda de horários</li>
+            <li>Contas que se repetem</li>
             <li>Até 5 serviços, 10 clientes e 1 programa de fidelidade</li>
             <li>Backup e sincronização</li>
           </ul>
@@ -1794,7 +1826,7 @@
           </details>
           <details class="ajuda-item">
             <summary>O que é sincronizado com a conta?</summary>
-            <p id="ajudaSincroniza">Depois de tocar em "Ativar sincronização", em <a href="#/conta">Conta</a>, vão para a nuvem: movimentações do Financeiro, veículos, abastecimentos, manutenções, turnos registrados, Cofrinho, metas, tarifa global e perfil profissional.</p>
+            <p id="ajudaSincroniza">Depois de tocar em "Ativar sincronização", em <a href="#/conta">Conta</a>, vão para a nuvem: movimentações do Financeiro, contas que se repetem, veículos, abastecimentos, manutenções, turnos registrados, Cofrinho, metas, tarifa global e perfil profissional.</p>
             <p id="ajudaNegocio"><strong>Só se você tocar em "Sincronizar clientes e serviços", em Conta:</strong> clientes, serviços, horários marcados na agenda, atendimentos, programa de fidelidade, fontes de recebimento, pagamentos das fontes, produtos e materiais, vendas e compras de produtos, profissionais e pagamentos de comissão. Ligue em cada aparelho em que quiser ver essas listas. Se o mesmo cliente foi cadastrado nos dois aparelhos, ele aparece duas vezes: exclua um.</p>
             <p id="ajudaSoAparelho"><strong>Ficam só neste aparelho:</strong> estimativas de combustível, turno em andamento e ajustes do Frete.</p>
             <p>Se você perder ou trocar o aparelho, o que fica só nele não volta pela conta. Faça backup regularmente.</p>
@@ -1825,6 +1857,10 @@
           <details class="ajuda-item">
             <summary>Como registro um ganho ou uma despesa?</summary>
             <p>No <a href="#/financeiro">Financeiro</a>, em Nova movimentação: escolha o tipo, a categoria, o valor e a data. Para lançar de novo algo parecido, toque em Repetir no Histórico, confira o valor e registre.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como cadastro uma conta que se repete todo mês?</summary>
+            <p>No <a href="#/financeiro">Financeiro</a>, em Contas que se repetem, informe o nome, o valor e o dia do vencimento. Se for parcelada, diga em quantas parcelas. Todo mês ela aparece ali: toque em Lançar, confira o valor e confirme, ou pule o mês. O Movix não paga a conta nem lança nada sozinho. O vencimento aparece nos alertas do Início quando você abre o app.</p>
           </details>
           <details class="ajuda-item" data-modulo="garagem">
             <summary>Onde lanço combustível e outras despesas do veículo?</summary>
@@ -1987,7 +2023,7 @@
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Planos e assinaturas</h3>
           <details class="ajuda-item">
             <summary>O que o Free inclui?</summary>
-            <p>Ganhos e despesas, movimentações, Jornada e turnos, fontes de recebimento, agenda de horários, metas, Cofrinho, calculadora de combustível, fretes, histórico de manutenção, recordes e desempenho, backup e sincronização. Limites: até 1 veículo, 5 serviços, 10 clientes e 1 programa de fidelidade. Ao chegar no limite, o que você já cadastrou continua para consultar, editar, exportar e excluir; só não dá para cadastrar mais. É gratuito para sempre.</p>
+            <p>Ganhos e despesas, movimentações, Jornada e turnos, fontes de recebimento, agenda de horários, contas que se repetem, metas, Cofrinho, calculadora de combustível, fretes, histórico de manutenção, recordes e desempenho, backup e sincronização. Limites: até 1 veículo, 5 serviços, 10 clientes e 1 programa de fidelidade. Ao chegar no limite, o que você já cadastrou continua para consultar, editar, exportar e excluir; só não dá para cadastrar mais. É gratuito para sempre.</p>
           </details>
           <details class="ajuda-item">
             <summary>O que o PRO acrescenta?</summary>
@@ -2204,7 +2240,7 @@
        Qualquer falha (arquivo ausente/HTTP, erro de execução, objeto ou função ausentes, rejeição, resposta diferente
        de "ok" ou módulo que não responde) mostra a tela de erro e NÃO carrega nem inicializa o app: sem fallback. */
     (function () {
-      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "nav.js"];
+      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "contas.js", "nav.js"];
       var bloqueado = false, resolvido = false, preparando = false;
       window.__movixProtecaoLocal = true;
       function bloquear(detalhe) {

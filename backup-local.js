@@ -117,6 +117,7 @@
       { sufixo: "profissionais", grupo: "nucleo", tipo: "lista", lista: true },
       { sufixo: "pagamentosComissao", grupo: "nucleo", tipo: "lista", lista: true },
       { sufixo: "agenda", grupo: "nucleo", tipo: "lista", lista: true },
+      { sufixo: "contas", grupo: "nucleo", tipo: "lista", lista: true },
       { sufixo: "objetivos", grupo: "objetivos", tipo: "lista", lista: true },
       { sufixo: "metaSemanal", grupo: "metas", tipo: "numero" },
       { sufixo: "metaMensal", grupo: "metas", tipo: "numero" },
