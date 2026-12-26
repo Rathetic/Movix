@@ -1896,3 +1896,100 @@ html:not(.sem-modulo-jornada) .menu-inferior [data-rota="agenda"], html:not(.sem
   html[data-rota="inicio"]:not(.lobby-ativo) .container > .meia { grid-column: auto; }
 }
 @media (max-width: 700px) { html:not(.tela-auth) .agenda .jor-cabecalho .jor-titulo-bloco { max-width: 172px; } }   /* o calendário da pintura fica ao lado do texto */
+
+/* ===== Computador sem espaços vazios: colunas que terminam na mesma linha e listas em duas colunas ===== */
+.aviso:empty, .erro:empty { min-height: 0; margin-top: 0; }
+@media (min-width: 900px) {
+  /* a linha toda tem a mesma altura; quem sobra é o último cartão da coluna, e o "nenhum registro" ocupa o cartão */
+  .serv-grade { align-items: stretch; }
+  .serv-col { display: flex; flex-direction: column; }
+  .serv-col > .jor-card:last-child { flex: 1; display: flex; flex-direction: column; }
+  .serv-col > .jor-card:last-child > * { flex: none; }
+  .serv-col > .jor-card:last-child > .historico:has(> .vazio) { flex: 1; display: grid; }
+  .serv-col > .jor-card:last-child > .historico > .vazio { display: grid; place-content: center; }
+  .serv-grade > .jor-card { grid-column: 1 / -1; }
+  /* Serviços e Agenda: formulário na largura toda, com os campos em linha, e as listas embaixo */
+  .servicos .serv-col { display: contents; } .servicos .jor-card { grid-column: 1 / -1; }
+  .servicos .serv-resumo { order: 1; } .servicos .serv-lista { order: 2; } .servicos .serv-catalogo { order: 3; } #cardProdutos { order: 4; } #cardComissoes { order: 5; }
+  .form-largo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 var(--sp-3); align-items: end; }
+  .form-largo > * { grid-column: 1 / -1; min-width: 0; }
+  .form-largo > .linha-2 { display: contents; }
+  .form-largo > :is([data-modulo="clientes"], .campo-servico) { grid-column: span 2; align-self: start; }
+  .form-largo > :is(#blocoAtendNome, #blocoAgNome, #blocoAgQuem) { grid-column: auto; align-self: start; }
+  .form-largo:has(> :is(#blocoAtendNome, #blocoAgNome):not([hidden])) > .campo-servico, .form-largo:has(> #blocoAgQuem:not([hidden])) > [data-modulo="clientes"] { grid-column: auto; }
+  .form-largo > [data-modulo="clientes"][hidden] ~ #blocoAgQuem, #formAtendimento:has(> [data-modulo="clientes"][hidden]) > :is(.campo-servico, #blocoAtendNome) { grid-column: span 2; }
+  #formAtendimento:has(> [data-modulo="clientes"][hidden]):has(> #blocoAtendNome[hidden]) > .campo-servico { grid-column: 1 / -1; }
+  #formAgenda:has(> [data-modulo="clientes"][hidden]):has(> #blocoAgQuem[hidden]):has(> #blocoAgNome[hidden]) > .campo-servico { grid-column: 1 / -1; }
+  #formAtendimento > :is(.campo-obs, .check) { grid-column: span 2; }
+  #formAtendimento > #blocoAtendPagamento:not([hidden]) { display: grid; grid-column: span 2; align-self: start; } #formAtendimento > #blocoAtendPagamento[hidden] { display: none; }
+  #blocoAtendPagamento:has(> #blocoAtendTaxa[hidden]) { grid-template-columns: minmax(0, 1fr); }
+  #formAtendimento > #blocoAtendPagamento:not([hidden]) + .dica { grid-column: span 2; align-self: center; margin: var(--sp-3) 0 0; }
+  .form-largo > .btn-principal { margin-top: var(--sp-4); }
+  #resumoServicos { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ag-dia-card:has(.item:nth-child(5)) .ag-novo { display: block; }
+  .serv-col:has(> .cli-fidelidade[hidden]) { display: none; }
+  .serv-grade:has(> .serv-col > .cli-fidelidade[hidden]) > .serv-col:first-child { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* listas de largura inteira: dois registros por linha; o que fica sozinho ocupa a linha */
+  :is(.serv-lista, .serv-catalogo, .cli-lista, .cli-historico, .fin-contas, .ag-dia-card) > .historico, .fin-contas details > .historico { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+  :is(.serv-lista, .serv-catalogo, .cli-lista, .cli-historico, .fin-contas, .fin-contas details, .ag-dia-card) > .historico > :is(:not(.item), .item:last-child:nth-child(odd)) { grid-column: 1 / -1; }
+  :is(.serv-lista, .serv-catalogo, .cli-lista, .cli-historico, .fin-contas, .ag-dia-card) > .historico > .item { margin: 0; }
+  .serv-grade .item.com-acoes:not(.ag-item) .info:has(+ .valor:not(:empty)) { flex: 1 1 calc(100% - 160px); }
+  .serv-grade .item.com-acoes:not(.ag-item) .info + .valor:not(:empty) { flex: 0 0 auto; min-width: 144px; text-align: right; white-space: nowrap; }
+  .fin-contas { margin-bottom: 0; }
+  .form-largo select { text-overflow: ellipsis; }
+  .cof #listaObjetivos > :is(:not(.objetivo), :last-child:nth-child(odd)) { grid-column: 1 / -1; }
+  .linha-2 + :is(.dica, .btn-secundario), select + .btn-secundario { margin-top: var(--sp-3); }
+  .sobre-links > * { align-content: start; }
+  #resumoClientes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #listaAlertas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+  #listaAlertas > * { margin: 0; } #listaAlertas > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .ind-lista { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html[data-rota="inicio"]:not(.lobby-ativo) .container > .meia { align-self: stretch; }
+  .card { min-height: 0; } .cards .card-lucro { min-height: 116px; }
+  .ola-cartao:not(.ola-pintura) { justify-content: space-evenly; } .ola-cartao:not(.ola-pintura) .ola-icones { margin-bottom: 0; }
+  .ola-cartao:not(.ola-pintura) strong { font-size: 2.3rem; }
+  /* Frete: rota ao lado dos valores e o orçamento embaixo, em toda a largura */
+  .frete-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "rota valores" "orc orc"; align-items: stretch; }
+  .frete-rota { grid-area: rota; } .frete-valores { grid-area: valores; } .frete-orcamento { grid-area: orc; position: static; }
+  #acoesFrete:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr auto; gap: 0 var(--sp-4); margin-top: var(--sp-4); }
+  #acoesFrete > .orc-personalizar { grid-row: 1 / 4; align-self: start; margin: 0; } #acoesFrete > #orcPreviaTitulo { margin-top: 0; }
+  /* Conta de quem não entrou: o acesso ao lado do perfil */
+  html[data-rota="conta"]:not(.lobby-ativo) .conta:has(> #contaVisitante:not([hidden])) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+  html[data-rota="conta"]:not(.lobby-ativo) .conta:has(> #contaVisitante:not([hidden])) > :not(#contaVisitante, #blocoPerfil) { grid-column: 1 / -1; }
+  html[data-rota="conta"]:not(.lobby-ativo) .conta > :is(#contaVisitante, #blocoPerfil) { max-width: none; margin: 0; } html[data-rota="conta"]:not(.lobby-ativo) .conta > #contaVisitante { align-content: center; }
+  html[data-rota="conta"]:not(.lobby-ativo) .conta:has(> #contaLogada:not([hidden])) > #blocoPerfil { margin-top: var(--sp-4); }
+  /* Ajuda: os assuntos descem em duas colunas, sem esperar o vizinho */
+  .ajuda-topicos { display: block; columns: 2; column-gap: var(--sp-4); }
+  .ajuda-topicos > * { break-inside: avoid; margin: 0 0 var(--sp-4); }
+  .sobre-lista { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-5); margin-bottom: var(--sp-5); }
+  .sobre-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: column; grid-template-rows: auto auto auto; gap: 0 var(--sp-5); }
+  .sobre-links > .dica { grid-column: 1; grid-row: 3; }
+  /* Recordes: a última linha se reparte por igual */
+  .rec .rec-grade { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .rec .rec-grade > * { grid-column: span 2; }
+  .rec .rec-grade > :first-child:nth-last-child(3n + 2) ~ :nth-last-child(-n + 2),
+  .rec .rec-grade > :first-child:nth-last-child(3n + 1) ~ :nth-last-child(-n + 4) { grid-column: span 3; }
+}
+@media (min-width: 1100px) {
+  /* Financeiro: com a meta mensal calculada, a semanal vai para baixo do lançamento */
+  .fin-grade { align-items: stretch; } .fin-metas { display: contents; }
+  .fin-lancar { grid-column: 1; grid-row: 1 / 3; }
+  .fin-metas > .jor-card { grid-column: 2; }
+  .fin-grade:has(#resultadoMetaMensal .barra) { grid-template-rows: auto 1fr; }
+  .fin-grade:has(#resultadoMetaMensal .barra) > .fin-lancar { grid-row: 1; }
+  .fin-grade:has(#resultadoMetaMensal .barra) > .fin-metas > :first-child { grid-column: 1; grid-row: 2; }
+  .fin-grade:has(#resultadoMetaMensal .barra) > .fin-metas > :last-child { grid-column: 2; grid-row: 1 / 3; display: flex; flex-direction: column; }
+  .fin-grade > .fin-metas > :last-child > #resultadoMetaMensal:has(.barra) { flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+  /* Jornada: cronômetro ao lado do registro manual */
+  .jornada { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jornada > *, .jor-grade > * { grid-column: 1 / -1; }
+  .jor-grade { display: contents; }
+  .jornada > .jor-cronometro, .jor-grade > .jor-card:first-child { grid-column: auto; }
+  .jornada > .jor-cronometro { display: grid; align-content: center; } .jornada > .jor-cronometro > * { width: 100%; }
+  .jornada > .jor-secao, .jornada > #resumoTurnos { order: 1; } .jor-grade > .so-entrega { order: 2; } .jornada > .jor-lista { order: 3; }
+  /* Garagem: hodômetro embaixo do resumo */
+  .gar-topo { align-items: stretch; grid-template-rows: auto 1fr; }
+  .gar-veiculo { grid-column: 1; grid-row: 1 / 3; } .gar-resumo { grid-column: 2; grid-row: 1; } .gar-hodometro { grid-column: 2; grid-row: 2; }
+  .gar-veiculo { display: flex; flex-direction: column; } .gar-veiculo > * { flex: none; } .gar-veiculo > #btnExcluirVeiculo { margin-top: auto; align-self: flex-start; }
+  .comb .comb-dados .linha-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
