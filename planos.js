@@ -550,7 +550,8 @@
     const blocos = {};
     if (a.adsenseBlocos && typeof a.adsenseBlocos === "object") Object.keys(a.adsenseBlocos).forEach((k) => { if (/^\d{5,20}$/.test(String(a.adsenseBlocos[k]))) blocos[k] = String(a.adsenseBlocos[k]); });
     const banner = typeof a.admobBanner === "string" && /^ca-app-pub-\d{10,20}\/\d{5,20}$/.test(a.admobBanner) ? a.admobBanner : "";
-    return { cliente, blocos, banner, teste: a.admobTeste !== false };
+    const fonte = a.fonte === "proprio" || a.fonte === "google" ? a.fonte : "";
+    return { fonte, cliente, blocos, banner, teste: a.admobTeste !== false, proprios: Array.isArray(a.proprios) ? a.proprios : [] };
   }
 
   /* Política DEFINITIVA de publicidade (04/12/2026, ver docs/assinaturas/LEIA-ME-etapa-7.md):
@@ -576,10 +577,72 @@
   const telaPermitida = (tela) => TELAS_COM_ANUNCIO.indexOf(tela) !== -1;
   const espacoAdequado = () => window.innerWidth >= ESPACO_MINIMO.largura && window.innerHeight >= ESPACO_MINIMO.altura;
 
+  /* Banner próprio (26/12/2026): texto, imagem e link escritos no config.js, sem script nem chamada a outro site.
+     Campanha com qualquer campo errado, fora das datas ou com tela não autorizada não aparece. */
+  const textoCurto = (v, max) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+  function dataValida(v) {
+    if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+    const d = new Date(v + "T00:00:00Z");
+    return !isNaN(d) && d.toISOString().slice(0, 10) === v;
+  }
+  function hojeLocal() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function linkDoBanner(v) {
+    if (v === "#/planos") return { href: v, externo: false };
+    if (typeof v !== "string" || !/^https:\/\/[^\s\\]+$/.test(v)) return null;
+    try { const u = new URL(v); return u.protocol === "https:" && !u.username && !u.password ? { href: u.href, externo: true } : null; } catch (e) { return null; }
+  }
+  function campanhaValida(c) {
+    if (!c || typeof c !== "object") return null;
+    const link = linkDoBanner(c.link), hoje = hojeLocal();
+    if (!link || !textoCurto(c.anunciante, 40) || !textoCurto(c.titulo, 60) || !textoCurto(c.texto, 160) || !textoCurto(c.botao, 30)) return null;
+    if (typeof c.imagem !== "string" || !/^img\/(?:[a-z0-9-]+\/)?[a-z0-9-]+\.(?:webp|png|jpg)$/.test(c.imagem)) return null;   // só imagem do próprio site
+    if (!dataValida(c.inicio) || !dataValida(c.fim) || hoje < c.inicio || hoje > c.fim) return null;
+    if (!Array.isArray(c.telas) || !c.telas.length || !c.telas.every(telaPermitida)) return null;
+    if (!link.externo && !vendasLigadas()) return null;               // venda do PRO fechada: não divulga o PRO
+    return { anunciante: c.anunciante, titulo: c.titulo, texto: c.texto, botao: c.botao, imagem: c.imagem, telas: c.telas, link };
+  }
+  // Uma campanha por tela: a primeira válida da lista.
+  function campanhaDaTela(cfg, tela) {
+    if (cfg.fonte !== "proprio") return null;
+    for (const c of cfg.proprios) { const ok = campanhaValida(c); if (ok && ok.telas.indexOf(tela) !== -1) return ok; }
+    return null;
+  }
+  function desenharBannerProprio(slot, c) {
+    const caixa = el("div", "anuncio-proprio"), img = document.createElement("img"), corpo = el("div", "anuncio-corpo"), a = el("a", "btn-secundario", c.botao);
+    img.src = c.imagem; img.alt = ""; img.width = 96; img.height = 96; img.loading = "lazy"; img.decoding = "async";
+    a.href = c.link.href;
+    if (c.link.externo) { a.target = "_blank"; a.rel = "sponsored noopener noreferrer"; a.referrerPolicy = "no-referrer"; }
+    corpo.append(el("span", "anuncio-rotulo", "Publicidade • " + c.anunciante), el("strong", "anuncio-titulo", c.titulo), el("p", "anuncio-texto", c.texto));
+    caixa.append(img, corpo, a);
+    slot.replaceChildren(caixa);
+  }
+  /* A confirmação do plano pode ter ficado velha (assinou em outro aparelho): confere de novo ANTES de mostrar o banner.
+     Sem resposta do servidor, o plano deixa de estar confirmado e nada aparece. */
+  let confirmandoPlano = false;
+  function planoRecente() {
+    if (Date.now() - estado.verificadoEm <= RECONSULTA_MS) return true;
+    if (!confirmandoPlano) {
+      confirmandoPlano = true;
+      consultar().catch(() => {}).finally(() => { confirmandoPlano = false; reavaliarAnuncios(); });
+    }
+    return false;
+  }
+  function aplicarBannerProprio(slot, cfg, podeMostrar, tela) {
+    const c = podeMostrar && slot.dataset.pagina === tela && telaPermitida(tela) ? campanhaDaTela(cfg, tela) : null;
+    const jaVisivel = Boolean(slot.querySelector(".anuncio-proprio"));
+    if (!c || (!jaVisivel && !planoRecente())) { slot.replaceChildren(); slot.hidden = true; return; }
+    if (!jaVisivel) desenharBannerProprio(slot, c);
+    slot.hidden = false;
+  }
+
   function aplicarAnuncios() {
     const cfg = configAnuncios(), mostrar = planoPermiteAnuncio(), nativo = appNativo(), tela = telaAtual(), espaco = espacoAdequado();
-    // site (AdSense) — nunca dentro do app; só em espaço de tela autorizada
+    // site (banner próprio ou AdSense): nunca dentro do app; só em espaço de tela autorizada
     document.querySelectorAll("[data-anuncio]").forEach((slot) => {
+      if (cfg.fonte !== "google") { aplicarBannerProprio(slot, cfg, mostrar && !nativo && espaco, tela); return; }   // uma fonte por vez
       const bloco = cfg.blocos[slot.dataset.anuncio];
       const permitido = mostrar && !nativo && Boolean(cfg.cliente && bloco) && telaPermitida(slot.dataset.pagina);
       if (!permitido) { if (slot.firstChild) slot.innerHTML = ""; slot.hidden = true; return; }
@@ -904,7 +967,7 @@
   // assinar/cancelarAssinatura: só pedem ao servidor; o plano exibido vem sempre de nova consulta (meu_plano).
   window.MovixPlanos = Object.freeze({ atual, liberado, limite, podeCriar, limitesFree: () => ({ ...LIMITES_FREE }), premium: premiumVigente, atualizar: consultar, iniciarTeste, resgatarCodigo, regraVeiculos, escolherVeiculo, assinar, cancelarAssinatura, comprarPlay, canal: () => canal,
     excluirConta, cancelarExclusao, exclusao: () => exclusao, servicoExclusao: () => servicoExclusao,
-    anuncios: () => ({ mostrar: !semAnuncios(), adsense: Boolean(document.querySelector("[data-anuncio] ins.adsbygoogle")), admob: admob.visivel }) });
+    anuncios: () => ({ mostrar: !semAnuncios(), proprio: Boolean(document.querySelector("[data-anuncio] .anuncio-proprio")), adsense: Boolean(document.querySelector("[data-anuncio] ins.adsbygoogle")), admob: admob.visivel }) });
 
   iniciarPlanos();
 })();

@@ -20,6 +20,13 @@
                    Só mude estes dois se o ORS mudar os endereços.
 
    Anúncios (só no plano Free; Premium, teste e vitalício nunca veem anúncio):
+     anuncios.fonte          -> site: de onde vem o anúncio. "" = nenhum anúncio no site (desligado); "proprio" = banner próprio,
+                                da lista anuncios.proprios; "google" = AdSense. Ao ligar ou desligar, atualize na mesma
+                                publicação os Termos (item 9), a Política (item 6) e a Ajuda: um teste cobra isso.
+     anuncios.proprios       -> site: banners próprios ou de parceiros. Aparece um por tela, o primeiro válido da lista.
+                                Todos os campos são obrigatórios: anunciante, titulo, texto, botao, imagem (arquivo da pasta
+                                img/ deste site, até 30 KB), link ("#/planos" ou https), telas ("ajuda", "sobre"), inicio e fim
+                                (AAAA-MM-DD, inclusive). Campo errado ou fora das datas = o banner não aparece.
      anuncios.adsenseCliente -> site: id do AdSense ("ca-pub-0000000000000000"). Vazio = sem anúncios no site.
      anuncios.adsenseBlocos  -> site: id de cada bloco de anúncio criado no AdSense (só números).
      anuncios.admobBanner    -> app Android: id do bloco de banner do AdMob ("ca-app-pub-.../..."). Vazio = sem anúncios
@@ -49,6 +56,10 @@ const MOVIX_CONFIG = {
   orsBaseUrl: "https://api.heigit.org/openrouteservice",
   orsGeocodeUrl: "https://api.heigit.org/pelias/v1",
   anuncios: {
+    fonte: "proprio",           // "" = desligado, "proprio" ou "google"
+    proprios: [
+      { anunciante: "MOVIX", titulo: "Trabalhe sem limite com o PRO", texto: "Veículos, serviços, clientes e programas de fidelidade ilimitados, e nenhum anúncio.", botao: "Conhecer o PRO", imagem: "img/banner-pro.webp", link: "#/planos", telas: ["ajuda", "sobre"], inicio: "2026-12-26", fim: "2027-12-31" }
+    ],
     adsenseCliente: "",
     adsenseBlocos: {},   // só as telas autorizadas pela política visual (planos.js): "ajuda" e "sobre". Planos e o resto, nunca
     admobBanner: "",

@@ -3,7 +3,7 @@
 
 # Política de Privacidade do MOVIX
 
-**Última atualização:** 25 de dezembro de 2026 (versão 2.8)
+**Última atualização:** 26 de dezembro de 2026 (versão 2.9)
 
 Esta Política explica, de forma direta, quais dados o MOVIX trata, para quê, onde eles ficam, com quem são compartilhados e como você exerce os seus direitos. Ela vale para o aplicativo MOVIX para Android e para a versão do MOVIX que funciona no navegador.
 
@@ -141,7 +141,7 @@ Cada um desses serviços trata os dados também conforme as próprias políticas
 
 ## 6. Publicidade e consentimento
 
-**Nesta versão, nenhum anúncio é exibido.** As regras abaixo valem se os anúncios forem ativados.
+**Nesta versão, só o site mostra anúncios, e todos são banners do próprio MOVIX. O aplicativo Android não mostra anúncios.** As regras abaixo valem para todos os anúncios, inclusive os que ainda não foram ativados.
 
 - Anúncios aparecem **somente** para contas no **plano Free**, com login feito e plano confirmado pelo servidor.
 - Aparecem **somente** nas telas **Ajuda e suporte** e **Sobre o Movix**, com no máximo **um banner discreto** por tela.
@@ -151,7 +151,9 @@ Cada um desses serviços trata os dados também conforme as próprias políticas
 
 **No aplicativo Android**, os anúncios são fornecidos pelo **Google AdMob**. Antes de qualquer anúncio, o MOVIX consulta a ferramenta de consentimento do Google (UMP). Onde a lei exigir, o Google mostra um formulário para você escolher. Sem consentimento válido, nenhum anúncio é pedido. Quando o Google exige, o botão "Privacidade dos anúncios", na tela Conta, permite mudar a escolha a qualquer momento. O AdMob pode usar o identificador de publicidade do aparelho e dados técnicos do dispositivo para exibir e medir anúncios. Você pode redefinir ou desativar o identificador de publicidade nas configurações do Android.
 
-**No site**, os anúncios são fornecidos pelo **Google AdSense**. O AdSense pode usar cookies e identificadores para exibir e medir anúncios.
+**No site, banners do próprio MOVIX ou de parceiros.** São uma imagem, um texto e um link guardados no próprio site. Eles não usam cookies, não identificam você e não contam visualizações nem toques. O MOVIX não envia nenhum dado seu ao parceiro. Se você tocar no link de um parceiro, abre o site dele, que segue a política de privacidade dele.
+
+**No site, anúncios do Google.** Se forem ativados, são fornecidos pelo **Google AdSense**. O AdSense pode usar cookies e identificadores para exibir e medir anúncios.
 
 O MOVIX **não envia** ao Google seus registros financeiros, veículos, jornadas, serviços, clientes ou localização para fins de publicidade.
 
