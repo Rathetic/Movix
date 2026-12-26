@@ -313,7 +313,7 @@
             <li id="passoGanho"><a href="#/financeiro" data-passo="ganho"><i aria-hidden="true"></i><span><b>Registre o primeiro ganho</b><small>Uma corrida, um corte, uma venda.</small></span></a></li>
             <li id="passoDespesa"><a href="#/financeiro" data-passo="despesa"><i aria-hidden="true"></i><span><b>Registre um gasto do trabalho</b><small>Aí eu te mostro quanto sobrou de verdade.</small></span></a></li>
           </ol>
-          <p class="passos-ja">Já usa o Movix em outro aparelho? <a href="#/conta">Ative a sincronização</a> ou <a href="#/backup">restaure um backup</a>.</p>
+          <p class="passos-ja">Já usa o Movix em outro aparelho? <a href="#/conta">Entre na sua conta</a> ou <a href="#/backup">restaure um backup</a>.</p>
           <button type="button" id="btnPularPassos" class="passos-pular">Pular e ver o Início completo</button>
         </div>
       </div>
@@ -1496,7 +1496,7 @@
       <p id="contaAviso" class="alerta" hidden></p>
 
       <div id="contaVisitante" hidden>
-        <p class="dica">Com uma conta você pode sincronizar movimentações, veículos, turnos, Cofrinho e metas entre aparelhos. Clientes, serviços e atendimentos também, se você ligar essa opção.</p>
+        <p class="dica">Ao entrar, os registros deste aparelho (movimentações, veículos, turnos, Cofrinho e metas) passam a ficar guardados na sua conta e aparecem nos seus outros aparelhos, automaticamente. Você pode pausar quando quiser. Clientes, serviços e atendimentos só vão se você ligar essa opção.</p>
         <div class="abas" id="abasConta">
           <button type="button" class="aba ativa" data-modo="entrar">Entrar</button>
           <button type="button" class="aba" data-modo="criar">Criar conta</button>
@@ -1624,6 +1624,7 @@
 
         <div class="conta-rodape">
           <p class="dica dica-bloco">Os dados continuam salvos neste aparelho e funcionam sem internet.</p>
+          <p class="dica" id="dicaContas">Usa mais de uma conta? Saia e entre com a outra: cada uma tem os seus registros e a sua sincronização.</p>
           <button type="button" id="btnSair" class="btn-secundario btn-largo"><svg class="icone" aria-hidden="true"><use href="#i-log-out"/></svg> Sair da conta</button>
         </div>
       </div>
@@ -1854,23 +1855,24 @@
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-user"/></svg> Conta e acesso</h3>
           <details class="ajuda-item">
             <summary>Preciso criar uma conta?</summary>
-            <p>Não. Em "Usar sem conta", os dados ficam só neste aparelho. Com uma conta e a sincronização ativada, uma parte dos dados vai para a nuvem e aparece nos seus outros aparelhos. Veja abaixo o que entra e o que não entra.</p>
+            <p>Não. Em "Usar sem conta", os dados ficam só neste aparelho. Com uma conta, a sincronização liga sozinha: uma parte dos dados vai para a nuvem e aparece nos seus outros aparelhos. Veja abaixo o que entra e o que não entra.</p>
           </details>
           <details class="ajuda-item" id="ajudaInstalar">
             <summary>Posso deixar o Movix na tela inicial do celular?</summary>
             <p><strong>Android (Chrome):</strong> abra o menu de três pontos e toque em "Instalar app" ou "Adicionar à tela inicial". Os registros deste navegador continuam lá.</p>
-            <p><strong>iPhone (Safari):</strong> toque em Compartilhar e depois em "Adicionar à Tela de Início". No iPhone, o Movix instalado começa vazio: entre com a sua conta e ative a sincronização, ou faça um backup no Safari e restaure no Movix instalado.</p>
+            <p><strong>iPhone (Safari):</strong> toque em Compartilhar e depois em "Adicionar à Tela de Início". No iPhone, o Movix instalado começa vazio: entre com a sua conta para trazer os dados sincronizados, ou faça um backup no Safari e restaure no Movix instalado.</p>
           </details>
           <details class="ajuda-item">
             <summary>O que é sincronizado com a conta?</summary>
-            <p id="ajudaSincroniza">Depois de tocar em "Ativar sincronização", em <a href="#/conta">Conta</a>, vão para a nuvem: movimentações do Financeiro, contas que se repetem, veículos, abastecimentos, manutenções, turnos registrados, Cofrinho, metas, tarifa global e perfil profissional.</p>
+            <p id="ajudaSincroniza">Ao entrar na conta, a sincronização liga sozinha (você pode pausar em <a href="#/conta">Conta</a> e voltar tocando em "Ativar sincronização"). Vão para a nuvem: movimentações do Financeiro, contas que se repetem, veículos, abastecimentos, manutenções, turnos registrados, Cofrinho, metas, tarifa global e perfil profissional.</p>
+            <p id="ajudaContas"><strong>Duas contas no mesmo aparelho:</strong> cada conta tem os seus próprios registros e a sua própria sincronização. Para trocar, toque em "Sair da conta" em <a href="#/conta">Conta</a> e entre com a outra: o Movix abre os dados dela, e os da primeira ficam guardados até você voltar. Os registros feitos antes de entrar em qualquer conta ficam com a primeira que entrar. Depois de sair, "Usar sem conta" continua com os registros da última conta usada.</p>
             <p id="ajudaNegocio"><strong>Só se você tocar em "Sincronizar clientes e serviços", em Conta:</strong> clientes, serviços, horários marcados na agenda, atendimentos, programa de fidelidade, fontes de recebimento, pagamentos das fontes, produtos e materiais, vendas e compras de produtos, profissionais e pagamentos de comissão. Ligue em cada aparelho em que quiser ver essas listas. Se o mesmo cliente foi cadastrado nos dois aparelhos, ele aparece duas vezes: exclua um.</p>
             <p id="ajudaSoAparelho"><strong>Ficam só neste aparelho:</strong> estimativas de combustível, turno em andamento e ajustes do Frete.</p>
             <p>Se você perder ou trocar o aparelho, o que fica só nele não volta pela conta. Faça backup regularmente.</p>
           </details>
           <details class="ajuda-item">
             <summary>Backup e sincronização são a mesma coisa?</summary>
-            <p>Não. A sincronização é automática depois de ativada, precisa de internet e leva só os dados listados acima. O backup é um arquivo que você salva quando quiser, em <a href="#/backup">Backup</a>. Ele inclui também clientes, serviços, atendimentos e recebimentos, mesmo sem a sincronização deles, e não se atualiza sozinho.</p>
+            <p>Não. A sincronização é automática depois que você entra na conta, precisa de internet e leva só os dados listados acima. O backup é um arquivo que você salva quando quiser, em <a href="#/backup">Backup</a>. Ele inclui também clientes, serviços, atendimentos e recebimentos, mesmo sem a sincronização deles, e não se atualiza sozinho.</p>
           </details>
           <details class="ajuda-item">
             <summary>Esqueci minha senha. O que faço?</summary>

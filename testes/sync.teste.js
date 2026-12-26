@@ -332,7 +332,7 @@ test("contas: trocar de conta com dados pendentes NÃO envia nada sem confirmaç
   const srv = new SupabaseFake(); const t2 = srv.usuario("u2");
   const app = await appLogado(srv, "u1", { seed: { "motograna:movimentacoes": [mov(1)] } });
   await comApp(app, async () => {
-    await app.ocioso();
+    await app.ocioso(); app.ev("MovixEspaco.precisaTrocar = () => false");      // segunda barreira: contas no mesmo espaço
     app.ev("movimentacoes.push(" + JSON.stringify(mov(2)) + "); salvarDados()");        // pendente da conta u1
     app.ev("encerrarSessaoLocal()");
     app.ev("guardarSessao(" + JSON.stringify({ access_token: t2.access_token, refresh_token: t2.refresh_token, expires_at: t2.expires_at }) + "," + JSON.stringify(t2.user) + ")");

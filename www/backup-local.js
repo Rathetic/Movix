@@ -77,7 +77,7 @@
     const SUF = ISO ? "-" + ISO : "";
 
     const FORMATO = 1;
-    const DB_NOME = "movix-backup-local" + SUF, DB_VERSAO = 1;
+    const DB_NOME = "movix-backup-local" + (ISO || typeof MovixEspaco === "undefined" ? SUF : MovixEspaco.sufixo), DB_VERSAO = 1;
     const PREFIXO = ISO ? ISO + "-motograna:" : "motograna:";
     const CHAVE_RECUPERACAO = "movix:backup-recuperacao" + SUF;
     const CHAVE_SYNC = "movix:sync" + SUF;

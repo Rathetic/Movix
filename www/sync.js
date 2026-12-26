@@ -35,6 +35,7 @@
    • Várias abas: só uma sincroniza por vez (Web Lock) e o estado gravado por outra aba é relido no início do ciclo.
    • Clientes, serviços e as outras listas do trabalho (têm dados de terceiros) só entram quando a pessoa liga isso em Conta
      (estadoSync.negocio, seção 7.1). Sem essa escolha, tudo funciona como antes e nada delas sai do aparelho.
+   • Ao entrar na conta pela primeira vez num aparelho, ela liga sozinha (seção 7.2); pausada, só volta pelo botão.
    Organização: 1 Estado • 2 Tabelas • 3 API REST • 4 Enviar • 5 Receber
                 • 6 Orquestração • 7 Ativação • 8 Tela • 9 Inicialização
    ===================================================== */
@@ -804,13 +805,13 @@ function baixarJson(nome, objeto) {
   URL.revokeObjectURL(url);
 }
 
-function criarBackupPreventivo() {
+function criarBackupPreventivo(comArquivo = true) {
   const pacote = montarPacoteBackup();
   // Cópias COMPLEMENTARES (a proteção que vale é o snapshot independente no IndexedDB, criado antes): falha de espaço
   // ou de download não impede a ativação.
   let copiaInterna = false, arquivo = false;
   try { localStorage.setItem(BACKUP_PREVENTIVO_CHAVE, JSON.stringify({ criadoEm: new Date().toISOString(), usuario: usuarioAtual(), pacote })); copiaInterna = true; } catch (erro) { /* sem espaço */ }
-  try { baixarJson("movix-backup-preventivo-" + dataParaTexto(new Date()) + ".json", pacote); arquivo = true; } catch (erro) { /* download bloqueado */ }
+  if (comArquivo) try { baixarJson("movix-backup-preventivo-" + dataParaTexto(new Date()) + ".json", pacote); arquivo = true; } catch (erro) { /* download bloqueado */ }
   return { pacote, copiaInterna, arquivo };
 }
 
@@ -828,7 +829,8 @@ async function garantirBackupAtivacao() {
   } catch (erro) { return { ok: false, motivo: "erro" }; }
 }
 
-async function ativarSincronizacao() {
+// sozinha = ligada ao entrar na conta (seção 7.2): as mesmas proteções, sem a pergunta e sem baixar arquivo
+async function ativarSincronizacao(sozinha = false) {
   const uid = usuarioAtual();
   if (!uid || ativando) return;
   if (outraAbaMudouEstado()) {
@@ -836,7 +838,7 @@ async function ativarSincronizacao() {
     if (podeSincronizar()) { renderizarSync(); sincronizar(); return; }   // acabou de ser ativada em outra aba
   }
   if (contaEmExclusao()) { toast("Esta conta tem exclusão agendada. Cancele a exclusão para sincronizar.", true); return; }
-  if (typeof registrosSumidos === "function" && registrosSumidos().length) { toast("Antes de ativar, responda o que fazer com os registros que sumiram.", true); abrirSumidos(); return; }
+  if (typeof registrosSumidos === "function" && registrosSumidos().length) { if (sozinha) return; toast("Antes de ativar, responda o que fazer com os registros que sumiram.", true); abrirSumidos(); return; }
   ativando = true;
   try {
     const email = sessao.user.email, outraConta = Boolean(estadoSync) && estadoSync.usuario !== uid;
@@ -848,13 +850,14 @@ async function ativarSincronizacao() {
       + (voltou ? "\n⚠️ Outra conta foi usada neste aparelho depois da sua. O que foi editado ou excluído nesse período não muda o que está na sua nuvem, mas o que foi criado aqui será enviado para a sua conta. Continue só se forem seus dados.\n" : "")
       + (outraConta ? "\n⚠️ Este aparelho estava sincronizado com OUTRA conta. Os dados que estão aqui serão enviados para ESTA conta (" + email + "). Continue só se forem seus dados.\n" : "")
       + "\nNada é apagado deste aparelho.";
-    if (!confirm(mensagem)) return;
+    if (!sozinha && !confirm(mensagem)) return;
 
     const prot = await garantirBackupAtivacao();
-    if (!prot.ok) { toast("Não foi possível criar a cópia de segurança independente. A sincronização NÃO foi ativada e nada foi enviado.", true); renderizarSync(); return; }
+    if (!prot.ok) { if (sozinha) return; toast("Não foi possível criar a cópia de segurança independente. A sincronização NÃO foi ativada e nada foi enviado.", true); renderizarSync(); return; }
     if (usuarioAtual() !== uid) { toast("A conta mudou durante a ativação. Nada foi enviado.", true); return; }
-    const { pacote, copiaInterna, arquivo } = criarBackupPreventivo();
-    toast(copiaInterna || arquivo ? "Backup de segurança salvo. Sincronizando..." : "Cópia de segurança independente criada. Sincronizando...");
+    const { pacote, copiaInterna, arquivo } = criarBackupPreventivo(!sozinha);
+    if (sozinha) toast("Sincronização ligada: seus registros ficam guardados na sua conta. Para pausar, veja em Conta.");
+    else toast(copiaInterna || arquivo ? "Backup de segurança salvo. Sincronizando..." : "Cópia de segurança independente criada. Sincronizando...");
 
     const local = Object.fromEntries(TABELAS.filter((t) => !t.negocio).map((t) => [t.nome, t.lista().length]));
     const migracao = { id: null, checksum: await calcularChecksum(JSON.stringify(pacote)), local, enviados: {}, recebidos: {}, rejeitados: [], descartados: [], jaFeita: false, rodadas: 0, iniciadaEm: new Date().toISOString() };
@@ -938,6 +941,27 @@ function retomarEdicoes(p) {
   const c = p && p.config;
   if (!c || c.h !== agora) snap.configuracoes = { hash: agora };
   else if (c.base !== undefined) snap.configuracoes = { hash: c.base };
+}
+
+/* ---------- 7.2 Ligar sozinha ao entrar na conta ---------- */
+// Só na PRIMEIRA vez da conta neste aparelho (sem estado gravado). Quem pausou, restaurou um backup ou dividiu o aparelho com outra
+// conta continua decidindo no botão. AUTO_CHAVE guarda a conta que entrou, ou "nao" se a pessoa recusou.
+const AUTO_CHAVE = "movix:sync-auto";
+const autoGravado = () => { try { return localStorage.getItem(AUTO_CHAVE); } catch (erro) { return "nao"; } };
+const gravarAuto = (v) => { try { localStorage.setItem(AUTO_CHAVE, v); return true; } catch (erro) { return false; } };
+function anotarEntrada(uid) { if (uid && !estadoSync && autoGravado() === null) gravarAuto(uid); }
+async function ligarSozinha() {
+  const uid = usuarioAtual();
+  if (estadoSync || !uid || ativando || !navigator.onLine || !lerConfiguracao().ok || !backupAutoriza() || contaEmExclusao() || typeof registrosSumidos !== "function") return;
+  if (outraAbaMudouEstado()) carregarEstadoSync();     // só relê quando esta aba não tem estado: nunca troca o de um ciclo em andamento
+  if (estadoSync) { renderizarSync(); return; }
+  if (autoGravado() === null) {                       // já estava na conta antes desta versão, sem sincronizar: pergunta uma vez só
+    const sim = confirm("Guardar seus registros na sua conta?\n\n"
+      + "• Movimentações, contas que se repetem, veículos, turnos, Cofrinho, metas e perfil deste aparelho vão para a conta " + sessao.user.email + " e aparecem nos seus outros aparelhos.\n"
+      + "• Depois disso a sincronização é automática. Você pode pausar em Conta.\n• Clientes e serviços só vão se você ligar essa opção em Conta.\n\nNada é apagado deste aparelho.");
+    if (!gravarAuto(sim ? uid : "nao")) return;
+  }
+  if (autoGravado() === uid) await ativarSincronizacao(true);
 }
 
 /* ---------- 7.1 Clientes, serviços e as outras listas do trabalho ---------- */
@@ -1071,7 +1095,7 @@ function renderizarSync() {
     const p = contarPendencias();
     status.append(linhaInfo("Alterações pendentes", String(p), p > 0 ? "d" : "g"));
   }
-  if (!ativo) status.append(el("p", "dica", "⚠️ Seus dados ainda NÃO estão na nuvem. Toque em \"Ativar sincronização\" para enviá-los."));
+  if (!ativo) status.append(el("p", "dica", "⚠️ Seus dados ainda NÃO estão na nuvem. Para guardá-los na sua conta, toque em \"Ativar sincronização\"."));
   if (!ativo && estadoSync && !outraConta && estadoSync.outraConta) status.append(el("p", "dica", "Outra conta foi usada neste aparelho, por isso a sincronização da sua foi pausada. Confira se os dados daqui são seus antes de ativar."));
   if (outraConta) status.append(el("p", "dica", "Este aparelho estava sincronizado com outra conta. Ao ativar, os dados que estão aqui serão enviados para esta conta."));
   const rej = resultadoSync.rejeitados, desc = resultadoSync.descartados || [];
@@ -1320,10 +1344,12 @@ function aoMudarSessao() {
     clearTimeout(timerSync); timerSync = null; clearTimeout(timerBackup); timerBackup = null; tentativasBackup = 0;
     refazer = false; ultimoErroAvisado = ""; falhasSeguidas = 0;
     separarDeOutraConta(true);
+    anotarEntrada(atual);
     if (atual && estadoSync && estadoSync.usuario === atual && estadoSync.outraConta) toast("Outra conta foi usada neste aparelho. A sincronização da sua está pausada: veja em Conta.", true);
   }
   renderizarSync();
   if (podeSincronizar() && (trocou || !sincronizando)) sincronizar();   // renovação de token durante o ciclo não pede outro
+  else if (trocou) ligarSozinha();
 }
 
 function iniciarSync() {
@@ -1331,9 +1357,10 @@ function iniciarSync() {
   instalarObservadorStorage();
   usuarioVisto = usuarioAtual();
   separarDeOutraConta(false);
+  if (MovixEspaco.nome) anotarEntrada(usuarioVisto);       // espaço próprio desta conta: não há dados de mais ninguém, liga sem perguntar
   if (MovixRegistro.syncPausadaPorVersaoAntiga()) toast("Uma versão antiga do Movix sincronizou este aparelho. Por segurança, a sincronização foi pausada: ative de novo na seção Conta para conferir tudo.", true);
 
-  $("btnSyncAtivar").addEventListener("click", ativarSincronizacao);
+  $("btnSyncAtivar").addEventListener("click", () => ativarSincronizacao());
   $("btnSyncAgora").addEventListener("click", () => { falhasSeguidas = 0; sincronizar(); });
   $("btnSyncPausar").addEventListener("click", pausarSincronizacao);
   if ($("blocoSyncNegocio")) { $("btnNegocioLigar").addEventListener("click", ligarNegocio); $("btnNegocioDepois").addEventListener("click", desligarNegocio); $("btnNegocioParar").addEventListener("click", desligarNegocio); }
@@ -1374,9 +1401,10 @@ function iniciarSync() {
     // Quem gravou envia. Se aquela aba fechar antes, esta envia o que tiver sobrado.
     if (chaveQueSincroniza(ev.key)) { clearTimeout(timerOutraAba); timerOutraAba = setTimeout(() => { if (podeSincronizar() && contarPendencias() > 0) agendar(); }, ESPERA_OUTRA_ABA_MS); }
   });
-  window.addEventListener("online", () => { falhasSeguidas = 0; sincronizar(); });
+  window.addEventListener("online", () => { falhasSeguidas = 0; sincronizar(); ligarSozinha(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { falhasSeguidas = 0; sincronizar(); } });
-  setInterval(() => { if (!document.hidden) sincronizar(); }, 60000);
+  setInterval(() => { if (!document.hidden) { sincronizar(); ligarSozinha(); } }, 60000);
+  setTimeout(ligarSozinha, 2500);          // depois de os outros arquivos carregarem e de o plano responder
 
   renderizarSync();
   sincronizar();

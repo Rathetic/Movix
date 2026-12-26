@@ -64,7 +64,8 @@ test("ativar em OUTRA conta: começa do zero, nada é excluído na nuvem dela", 
   b.fechar();
 });
 /* ---------- Duas pessoas no mesmo aparelho ---------- */
-const entrar = async (a, s, uid) => { const u = s.usuario(uid); a.ev("guardarSessao(" + JSON.stringify({ access_token: u.access_token, refresh_token: u.refresh_token, expires_at: u.expires_at }) + "," + JSON.stringify(u.user) + ")"); await a.quieto(); };
+// Segunda barreira: contas que já dividiam os mesmos dados (hoje cada uma tem o seu espaço: duas-contas.teste.js)
+const entrar = async (a, s, uid) => { a.ev("MovixEspaco.precisaTrocar = () => false"); const u = s.usuario(uid); a.ev("guardarSessao(" + JSON.stringify({ access_token: u.access_token, refresh_token: u.refresh_token, expires_at: u.expires_at }) + "," + JSON.stringify(u.user) + ")"); await a.quieto(); };
 const mudarValor = async (a, id, v) => { a.ev("movimentacoes.find((m) => m.id === '" + id + "').valor = " + v + "; salvarDados()"); await a.quieto(); };
 test("outra conta usou o aparelho: nada do que ela fez vai sozinho para a nuvem da primeira", async () => {
   const { s, a } = await sincronizado();
@@ -91,9 +92,10 @@ test("outra conta usou o aparelho: metas trocadas por ela não vão para a nuvem
   a.ev("encerrarSessaoLocal()"); await entrar(a, s, "u2"); a.ev("metaSemanal = 50; encerrarSessaoLocal()"); await entrar(a, s, "u1"); await ativar(a);
   assert.equal(s.linhas("configuracoes", "u1")[0].meta_semanal, 500); assert.equal(a.json("metaSemanal"), 500); a.fechar();
 });
-test("outra conta já estava no aparelho ao abrir o app: a sincronização da primeira também para", async () => {
+test("outra conta já estava no aparelho ao abrir o app: ela abre no espaço dela e o da primeira não muda", async () => {
   const { s, a } = await sincronizado(); const ls = { ...copia(a), "movix:sessao": JSON.stringify(s.usuario("u2")) }; a.fechar();
-  const b = await criarApp({ servidor: s, seed: ls, idb: a.idb }); assert.deepEqual(b.json("[estadoSync.usuario, estadoSync.ativo, estadoSync.outraConta]"), ["u1", false, true]); b.fechar();
+  const b = await criarApp({ servidor: s, seed: ls, idb: a.idb }); assert.equal(b.ev("MovixEspaco.nome"), "u2"); assert.deepEqual(ids(b), []); await espera(2800);
+  assert.equal(s.linhas("movimentacoes", "u2").length, 0); b.fechar();
 });
 test("sair e entrar na MESMA conta: continua sincronizando sozinho, sem pergunta", async () => {
   const { s, a } = await sincronizado(); a.ev("encerrarSessaoLocal()"); await excluir(a, "m00002"); await entrar(a, s, "u1"); await a.sincronizarAgora();

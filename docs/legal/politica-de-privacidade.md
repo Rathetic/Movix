@@ -3,7 +3,7 @@
 
 # Política de Privacidade do MOVIX
 
-**Última atualização:** 26 de dezembro de 2026 (versão 3.0)
+**Última atualização:** 26 de dezembro de 2026 (versão 3.2)
 
 Esta Política explica, de forma direta, quais dados o MOVIX trata, para quê, onde eles ficam, com quem são compartilhados e como você exerce os seus direitos. Ela vale para o aplicativo MOVIX para Android e para a versão do MOVIX que funciona no navegador.
 
@@ -107,6 +107,8 @@ Ver o item 6.
 
 Todos os seus registros ficam guardados no armazenamento do aplicativo (ou do navegador) no seu aparelho. Isso permite usar o MOVIX sem internet.
 
+Se mais de uma conta for usada no mesmo aparelho, os registros de cada uma ficam **separados** e só vão para a nuvem da própria conta. Essa separação organiza os dados, mas não é uma senha: ao sair de uma conta, os registros dela continuam no aparelho, e quem tiver acesso a ele e escolher "Usar sem conta" vê os da última conta usada.
+
 O MOVIX também mantém **cópias de segurança automáticas no próprio aparelho**, para recuperar seus dados em caso de falha. Essas cópias ficam só no aparelho e seguem uma retenção definida no aplicativo: até 14 cópias diárias, 8 semanais e 6 mensais, além de cópias feitas antes de operações de risco (como restaurar um backup).
 
 Você também pode **exportar** um arquivo de backup na tela Backup. Esse arquivo fica onde você o salvar, sob a sua responsabilidade.
@@ -115,7 +117,7 @@ Os dados do aparelho continuam nele até você apagá-los, limpar os dados do ap
 
 ### 4.2. No servidor (só com conta)
 
-Com uma conta, o servidor guarda os dados da conta e o perfil da conta (item 3.1). Com a sincronização ativa, guarda também os registros do item 3.2 (veículos, abastecimentos, manutenções, turnos, movimentações, contas que se repetem, objetivos, metas, remuneração e o veículo ativo), no banco de dados do MOVIX no **Supabase**. Cada conta só tem acesso aos próprios dados, por regras de acesso no banco de dados.
+Com uma conta, o servidor guarda os dados da conta e o perfil da conta (item 3.1). A sincronização liga sozinha quando você entra na conta pela primeira vez em um aparelho, e você pode pausá-la em Conta. Quem já usava a conta sem sincronizar recebe uma pergunta antes. Com a sincronização ativa, o servidor guarda também os registros do item 3.2 (veículos, abastecimentos, manutenções, turnos, movimentações, contas que se repetem, objetivos, metas, remuneração e o veículo ativo), no banco de dados do MOVIX no **Supabase**. Cada conta só tem acesso aos próprios dados, por regras de acesso no banco de dados.
 
 **Se você ligar "Sincronizar clientes e serviços"** (item 3.3), o servidor guarda também: o catálogo de serviços, a agenda, os atendimentos, os clientes, os programas de fidelidade, os produtos e materiais, os profissionais e as comissões, as fontes de recebimento, a fonte de cada turno e os pagamentos recebidos. Sem essa escolha, eles não são enviados.
 

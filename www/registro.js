@@ -10,6 +10,94 @@
    • Versões antigas do app gravam direto no localStorage e não conhecem nada disto: ver entrar().
    Recuperação e volta à versão anterior: docs/REGISTRO.md */
 
+/* ---------- 0. Um espaço por conta ----------
+   Cada conta usada neste aparelho tem os SEUS dados e a SUA sincronização. A conta principal (dona dos dados que já estavam aqui; num aparelho
+   novo, a primeira que entrar) usa as chaves e os bancos de sempre: nada é copiado nem movido. Cada outra conta tem um espaço próprio:
+   chaves "movix@<conta>:..." no localStorage e bancos com o mesmo final. O resto do app não sabe disso: lê e grava as chaves de sempre, e aqui
+   elas são levadas ao espaço em uso.
+   • O espaço é escolhido UMA vez, ao abrir a página, pela conta que está na sessão; sem sessão, continua o da última conta usada.
+   • Trocar de conta = guardar a sessão nova e recarregar. Se o navegador fechar no meio, a próxima abertura já escolhe o espaço certo.
+   • As outras janelas recarregam quando a conta muda (evento "storage"). Até lá, cada uma só grava no espaço com que abriu. */
+const MovixEspaco = (function () {
+  const REGISTRO = "movix:espacos", SESSAO = "movix:sessao", MARCA = "movix@", AVISO = "movix-aviso-espaco";
+  // do aparelho, não da conta
+  const DO_APARELHO = new Set([REGISTRO, SESSAO, "movix:google", "movix:idade", "movix:modo-local", "movix:plano-cache", "movix:instalar-dispensado", "movix:ocultar-valores"]);
+  if (typeof Storage === "undefined" || typeof window === "undefined") return { nome: "", sufixo: "", estreia: false, precisaTrocar: () => false, trocar() {}, trocando: () => false, entrou() {}, aviso: () => "", recarregar() {} };
+  let ls = null; try { ls = window.localStorage; } catch (e) { /* bloqueado: o app avisa ao abrir */ }
+  const P = Storage.prototype, get = P.getItem, set = P.setItem, rem = P.removeItem, key = P.key, tam = Object.getOwnPropertyDescriptor(P, "length").get;
+  const bruto = (k) => { try { return ls ? get.call(ls, k) : null; } catch (e) { return null; } };
+  const objeto = (k) => { try { const o = JSON.parse(bruto(k)); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } };
+  const texto = (x) => (typeof x === "string" && x ? x : null);
+  const conta = () => { const u = objeto(SESSAO).user; return texto(u && u.id); };
+  // quem já usava antes desta versão: os dados são da conta que os sincronizava; sem ela, da que está na sessão
+  const principal = () => { const a = texto(bruto("movix:sync-auto")); return texto(objeto(REGISTRO).principal) || texto(objeto("movix:sync").usuario) || (a === "nao" ? null : a); };
+  const gravar = (dono, atual) => { const t = JSON.stringify({ principal: dono, atual }); if (dono && bruto(REGISTRO) !== t) try { set.call(ls, REGISTRO, t); } catch (e) { /* sem espaço: a próxima abertura chega à mesma conclusão */ } };
+
+  const uid = conta(), dono = principal() || uid, atual = uid || texto(objeto(REGISTRO).atual) || dono;
+  const estreia = Boolean(uid && dono !== uid && bruto(REGISTRO) === null);      // duas contas já dividiam este aparelho: avisa uma vez
+  gravar(dono, atual);
+  const nome = atual && atual !== dono ? atual : "", prefixo = MARCA + nome + ":";
+  const meu = (k) => (nome && !DO_APARELHO.has(k) && !k.startsWith(MARCA) ? prefixo + k : k);
+
+  if (ls && nome) {
+    let lista = null;                              // as chaves deste espaço, com o nome de sempre; vale só durante o laço que as percorre
+    const chaves = () => {
+      if (lista) return lista;
+      lista = [];
+      for (let i = 0, n = tam.call(ls); i < n; i++) { const k = key.call(ls, i); if (k.startsWith(prefixo)) lista.push(k.slice(prefixo.length)); else if (DO_APARELHO.has(k)) lista.push(k); }
+      Promise.resolve().then(() => { lista = null; });
+      return lista;
+    };
+    P.getItem = function (k) { return get.call(this, this === ls ? meu(String(k)) : k); };
+    P.setItem = function (k, v) { if (this === ls) lista = null; return set.call(this, this === ls ? meu(String(k)) : k, v); };
+    P.removeItem = function (k) { if (this === ls) lista = null; return rem.call(this, this === ls ? meu(String(k)) : k); };
+    P.key = function (i) { if (this !== ls) return key.call(this, i); const k = chaves()[i]; return k === undefined ? null : k; };
+    Object.defineProperty(P, "length", { configurable: true, enumerable: true, get() { return this === ls ? chaves().length : tam.call(this); } });
+  }
+
+  let trocando = false, repassando = false;
+  // Leva ao espaço da conta que entrou. aviso: o que dizer depois de recarregar
+  function trocar(aviso) {
+    if (trocando) return;
+    trocando = true;
+    if (aviso) try { sessionStorage.setItem(AVISO, aviso); } catch (e) { /* só o aviso se perde */ }
+    if (document.body && !document.getElementById("movixTroca")) {
+      const d = document.createElement("div");
+      d.id = "movixTroca"; d.setAttribute("role", "status"); d.textContent = "Abrindo os dados da sua conta...";
+      d.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;background:#07050d;color:#fff;font:18px/1.5 system-ui,sans-serif";
+      document.body.append(d);
+    }
+    // termina de gravar o que a conta anterior registrou; se não der, fica na caixa de saída dela
+    const fim = typeof MovixRegistro !== "undefined" ? Promise.resolve().then(() => MovixRegistro.confirmado()).catch(() => {}) : Promise.resolve();
+    Promise.race([fim, new Promise((r) => setTimeout(r, 2000))]).then(() => api.recarregar());
+  }
+  window.addEventListener("storage", (ev) => {      // primeiro ouvinte da página: os outros só veem o próprio espaço
+    if (repassando || (ls && ev.storageArea && ev.storageArea !== ls)) return;
+    const k = ev.key;
+    if (k === SESSAO) { if (precisaTrocar(conta())) { ev.stopImmediatePropagation(); trocar(); } return; }
+    if (!k || DO_APARELHO.has(k)) return;
+    if (!nome) { if (k.startsWith(MARCA)) ev.stopImmediatePropagation(); return; }
+    ev.stopImmediatePropagation();
+    if (!k.startsWith(prefixo)) return;
+    repassando = true;
+    try { window.dispatchEvent(new StorageEvent("storage", { key: k.slice(prefixo.length), oldValue: ev.oldValue, newValue: ev.newValue, url: ev.url, storageArea: ls })); } finally { repassando = false; }
+  });
+
+  // Esta conta usa outro espaço? A primeira conta de um aparelho sem dono fica com os dados que já estão aqui.
+  function precisaTrocar(id) {
+    if (!id) return false;
+    const d = principal() || id;
+    return (id === d ? "" : id) !== nome;
+  }
+  const api = {
+    nome, sufixo: nome ? "@" + nome : "", estreia, precisaTrocar, trocar, trocando: () => trocando,
+    entrou: (id) => gravar(principal() || id, id),
+    aviso: () => { try { const t = sessionStorage.getItem(AVISO); sessionStorage.removeItem(AVISO); return t || ""; } catch (e) { return ""; } },
+    recarregar: () => location.reload()
+  };
+  return api;
+})();
+
 /* ---------- 1. Regras de conflito (usadas aqui e no script.js) ----------
    Cada mudança num registro é uma OPERAÇÃO com nome próprio, "aba.número". Guardamos, por registro:
    • c = o que já foi observado: { aba: maior número visto dela };
@@ -119,7 +207,7 @@ function aplicarItem(atual, item, seq, posicao) {
 
 /* ---------- 2. Registro ---------- */
 const MovixRegistro = (function () {
-  const BANCO = "movix-registro", VERSAO_BANCO = 1, MAX_OPERACOES = 200, PRAZO_MS = 20000, REPETIR_MS = 5000;
+  const BANCO = "movix-registro" + MovixEspaco.sufixo, VERSAO_BANCO = 1, MAX_OPERACOES = 200, PRAZO_MS = 20000, REPETIR_MS = 5000;
   /* Versões. FORMATO: o que este código sabe gravar. MINIMO: o menor formato que ainda pode gravar junto com ele. Uma versão futura que
      mudar o formato aumenta os dois; na primeira abertura ela anota o mínimo no banco e toda aba com formato menor para de gravar
      (a conferência é feita dentro de cada transação) e pede para atualizar. */
