@@ -1350,7 +1350,7 @@ function itemExtraValido(nome, i) {
       && (i.atividade === undefined || atividadeValida(i.atividade))))
     && (nome !== "pagamentosFonte" || (typeof i.fonteId === "string" && i.fonteId !== "" && i.valor > 0))
     && (nome !== "produtos" || (i.preco >= 0 && i.custo >= 0))
-    && (nome !== "movimentosProduto" || (typeof i.produtoId === "string" && i.valor >= 0 && (i.tipo === "ajuste" ? i.qtd !== 0 : ["entrada", "venda"].includes(i.tipo) && i.qtd > 0)))
+    && (nome !== "movimentosProduto" || (typeof i.produtoId === "string" && i.valor >= 0 && (i.tipo === "ajuste" ? i.qtd !== 0 && (i.perda === undefined || (i.perda === true && i.qtd < 0)) : ["entrada", "venda"].includes(i.tipo) && i.qtd > 0)))
     && (nome !== "profissionais" || (i.percentual >= 0 && i.percentual <= 100))
     && (nome !== "pagamentosComissao" || (typeof i.profissionalId === "string" && i.valor > 0))
     && (nome !== "agenda" || (/^([01]\d|2[0-3]):[0-5]\d$/.test(i.hora) && Number.isInteger(i.minutos) && i.minutos > 0 && i.minutos <= 1440 && i.preco >= 0))
@@ -3772,7 +3772,7 @@ function renderizarResumoDia() {
     else if (m.categoria === "Combustível") comb += m.valor;
     else if (m.categoria.startsWith("Manutenção")) manut += m.valor;
     else if (m.categoria === "Comissão") comissoes += m.valor;
-    else if (m.categoria === "Custo de produto vendido" || m.categoria === "Material usado") custos += m.valor;
+    else if (["Custo de produto vendido", "Material usado", "Perda de estoque"].includes(m.categoria)) custos += m.valor;
     else outras += m.valor;
   });
   const turnos = extras.turnos.filter((t) => t.data === hoje);

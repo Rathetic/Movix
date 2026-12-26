@@ -226,16 +226,17 @@ test("custo por unidade muito pequeno não vira zero, e corrigir a compra corrig
 test("mil registros sorteados: telas, relatório, gráfico e planilha dão o mesmo lucro de uma conta feita à parte", async () => {
   let s = 7; const n = (max) => (s = (s * 48271) % 2147483647) % max, dia = () => "2026-" + String(1 + n(12)).padStart(2, "0") + "-" + String(1 + n(28)).padStart(2, "0"), at = [], mp = [], mv = []; let cent = 0, compras = 0;
   for (let i = 0; i < 1000; i++) {
-    const data = dia(), valor = (1 + n(20000)) / 100, qtd = (1 + n(9000)) / 1000, custo = n(90000) / 10000, id = "r" + i, t = n(4), c = (x) => Math.round(x * 100);
+    const data = dia(), valor = (1 + n(20000)) / 100, qtd = (1 + n(9000)) / 1000, custo = n(90000) / 10000, id = "r" + i, t = n(5), c = (x) => Math.round(x * 100);
     const mov = (tipo, origem) => mv.push({ id: "m" + i, descricao: "x", tipo, categoria: "Outros", valor, data, ...(origem ? { origem: { tipo: origem, id } } : {}) });
     if (t === 0) { at.push(atend(id, valor, { data, materiais: [{ produtoId: "p1", nome: "Pomada", qtd, custo }], comissao: { profissionalId: "f1", nome: "João", percentual: 40 } })); mov("ganho", "servico"); cent += c(valor) - c(qtd * custo) - c(valor * 40 / 100); }
     else if (t === 3) { mov("despesa"); cent -= c(valor); }
+    else if (t === 4) { mp.push({ id, produtoId: "p1", nome: "Pomada", tipo: "ajuste", perda: true, qtd: -qtd, valor: 0, data, custo }); cent -= c(qtd * custo); }
     else { mp.push({ id, produtoId: "p1", nome: "Pomada", tipo: t === 1 ? "venda" : "entrada", qtd, valor, data, ...(t === 1 ? { custo } : {}) }); mov(t === 1 ? "ganho" : "despesa", "produto"); if (t === 1) cent += c(valor) - c(qtd * custo); else compras += c(valor); }
   }
   const a = await abrir({ seed: { ...SEED, "motograna:atendimentos": at, "motograna:movimentosProduto": mp, "motograna:movimentacoes": mv } }), certo = Math.round(cent) / 100;
   assert.equal(total(a)[2], certo); assert.equal(contaDaPlanilha(a), certo); assert.match($(a, "totalLucro").textContent, /\d/);
   const r = a.json('montarRelatorio(intervaloPro("datas", new Date(), "2026-01-01", "2026-12-31"))'), centavos = (l, f) => Math.round(l.reduce((x, y) => x + f(y), 0) * 100) / 100; assert.equal(r.totais.lucro, certo); assert.equal(centavos(r.meses, (m) => m.lucro), certo); assert.equal(r.compras[0], Math.round(compras) / 100);
-  assert.equal(centavos(r.despesas, (x) => x.total), r.totais.despesas); assert.equal(r.despesas.find((x) => x.nome === "Custo de produto vendido").total, r.produtos[0].custo); assert.equal(r.despesas.find((x) => x.nome === "Material usado").total, r.materiais[0].total);
+  assert.equal(centavos(r.despesas, (x) => x.total), r.totais.despesas); assert.equal(r.despesas.find((x) => x.nome === "Custo de produto vendido").total, r.produtos[0].custo); assert.equal(r.despesas.find((x) => x.nome === "Material usado").total, r.materiais[0].total); assert.equal(r.despesas.find((x) => x.nome === "Perda de estoque").total, r.perdas[0].total);
   assert.equal(centavos(Object.values(a.json('agruparMovimentacoes("mes")')), (g) => g.g - g.d), certo);
 });
 
@@ -289,4 +290,29 @@ test("venda e comissão editadas em outro aparelho: o registro daqui acompanha, 
 test("raiz e www iguais, e o app carrega negocio.js", () => {
   for (const n of ["negocio.js", "script.js", "registro.js", "backup-local.js", "sync.js", "copias.js", "editar.js", "planos.js", "style.css"]) assert.equal(fs.readFileSync(path.join(RAIZ, n), "utf8") === fs.readFileSync(path.join(RAIZ, "www", n), "utf8"), true, n);
   for (const p of ["", "www/"]) assert.match(fs.readFileSync(path.join(RAIZ, p + "index.html"), "utf8"), /"copias\.js", "negocio\.js", "agenda\.js", "contas\.js", "nav\.js"\]/);
+});
+
+test("perda de estoque: baixa o estoque e tira o custo do lucro no dia, sem mexer no Financeiro; corrigir a contagem não mexe no lucro", async () => {
+  const a = await abrir({ seed: SEED }), bate = (esperado, nome) => { assert.deepEqual(total(a), esperado, nome); assert.equal(contaDaPlanilha(a), esperado[2], "planilha: " + nome); };
+  a.por({ movProdTipo: "perda", movProdQtd: "2", movProdData: HOJE }); a.mudar("movProdTipo");
+  assert.equal($(a, "blocoMovProdValor").hidden && $(a, "blocoMovProdLancar").hidden, true); assert.equal($(a, "rotuloMovProdQtd").textContent, "Quantidade perdida"); assert.match($(a, "dicaMovProd").textContent, /no dia da perda/);
+  a.por({ movProdQtd: "0" }); await a.enviar("formMovProduto"); assert.equal(a.json("extras.movimentosProduto.length"), 1);
+  a.por({ movProdQtd: "2" }); await a.enviar("formMovProduto");
+  bate([0, 20, -20], "2 perdidos a custo 10"); assert.equal(a.est(), 8); assert.deepEqual(a.fin(), []); assert.match($(a, "mensagemMovProduto").textContent, /Perda registrada\. R\$.20,00 fora do lucro/);
+  const p = a.json("extras.movimentosProduto[1]"); assert.deepEqual([p.tipo, p.perda, p.qtd, p.valor, p.custo], ["ajuste", true, -2, 0, 10], "as versões antigas leem um ajuste comum");
+  assert.match($(a, "listaMovProdutos").textContent, /Perda • Pomada.*-2.*20,00/); assert.match($(a, "notaRecebido").textContent, /perdas de estoque \(R\$.20,00\)/);
+  const r = a.json('montarRelatorio(intervaloPro("datas", new Date(), "2026-12-01", "2026-12-31"))'); assert.deepEqual([r.totais.lucro, r.perdas, r.despesas], [-20, [{ nome: "Pomada", qtd: 2, total: 20 }], [{ nome: "Perda de estoque", qtd: 1, total: 20 }]]);
+  assert.match(a.json('montarPlanilha("movimentosProduto", "tudo").csv'), /Perda;Pomada;-2;0;;20/);
+  a.por({ movProdTipo: "ajuste", movProdQtd: "5", movProdData: HOJE }); await a.enviar("formMovProduto"); assert.equal(a.est(), 5); bate([0, 20, -20], "contagem corrigida");
+  a.ev("editarRegistro('produtos', 'p1')"); a.por({ "editar-custo": "99" }); await a.enviar("formEditar"); bate([0, 20, -20], "o custo novo não mexe no passado");
+  a.ev(`editarRegistro('movimentosProduto', '${p.id}')`); assert.deepEqual([$(a, "editar-qtd").value, $(a, "editar-custo").value, $(a, "editar-valor")], ["2", "10", null]);
+  a.por({ "editar-qtd": "3", "editar-custo": "", "editar-data": "2026-11-20" }); await a.enviar("formEditar"); assert.equal(a.est(), 4); bate([0, 0, 0], "sem custo não desconta"); assert.match($(a, "resumoProdutos").textContent, /Sem custo salvo: 1 perda\./);
+  a.ev(`editarRegistro('movimentosProduto', '${p.id}')`); a.por({ "editar-custo": "4" }); await a.enviar("formEditar"); assert.deepEqual([total(a, "2026-11-01", "2026-11-30"), total(a, "2026-12-01", "2026-12-31")], [[0, 12, -12], [0, 0, 0]]);
+  const dados = a.json("extras.movimentosProduto"); assert.equal(a.ev(`itemExtraValido("movimentosProduto", ${JSON.stringify(dados[1])})`), true); assert.equal(a.ev(`itemExtraValido("movimentosProduto", ${JSON.stringify({ ...dados[1], qtd: 3 })})`), false);
+  await a.ev(`removerExtra('movimentosProduto', '${p.id}')`); await a.quieto(); bate([0, 0, 0], "perda excluída"); assert.equal(a.est(), 7);
+  // no dia de hoje: Resumo do dia e "Perdido no mês"; perder mais do que há pede confirmação
+  let perguntas = 0; a.w.confirm = () => { perguntas++; return false; };
+  a.por({ movProdTipo: "perda", movProdQtd: "50", movProdData: a.ev("dataParaTexto(new Date())") }); await a.enviar("formMovProduto"); assert.deepEqual([perguntas, a.est()], [1, 7]);
+  a.por({ movProdQtd: "1" }); await a.enviar("formMovProduto"); assert.equal(perguntas, 1);
+  assert.match($(a, "resumoDia").textContent, /Custo de produtos e materiais.*99,00.*Lucro líquido/); assert.match($(a, "resumoProdutos").textContent, /Perdido no mês.*99,00/);
 });

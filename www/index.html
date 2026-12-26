@@ -830,17 +830,17 @@
               </form>
             </details>
             <details class="pro-bloco" id="blocoMovProduto">
-              <summary>Registrar venda, compra ou ajuste</summary>
+              <summary>Registrar venda, compra ou perda</summary>
               <form id="formMovProduto" novalidate>
                 <div class="linha-2">
-                  <div><label for="movProdTipo">O que aconteceu</label><select id="movProdTipo"><option value="venda">Vendi</option><option value="entrada">Comprei</option><option value="ajuste">Corrigir o estoque</option></select></div>
+                  <div><label for="movProdTipo">O que aconteceu</label><select id="movProdTipo"><option value="venda">Vendi</option><option value="entrada">Comprei</option><option value="perda">Perdi ou venceu</option><option value="ajuste">Corrigir a contagem</option></select></div>
                   <div><label for="movProdProduto">Produto</label><select id="movProdProduto"></select></div>
                   <div><label for="movProdQtd" id="rotuloMovProdQtd">Quantidade</label><input type="number" id="movProdQtd" min="0" step="0.001" inputmode="decimal" placeholder="1"></div>
                   <div id="blocoMovProdValor"><label for="movProdValor">Valor total (R$)</label><input type="number" id="movProdValor" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
                   <div><label for="movProdData">Data</label><input type="date" id="movProdData"></div>
                 </div>
                 <label class="check" id="blocoMovProdLancar" hidden><input type="checkbox" id="movProdLancar" checked> Lançar a compra no Financeiro como saída de dinheiro</label>
-                <p class="dica">O lucro desconta o custo no dia em que você vende ou usa, não na compra. Não lance a mesma compra de novo à mão.</p>
+                <p class="dica" id="dicaMovProd"></p>
                 <p id="mensagemMovProduto" class="aviso" role="status"></p>
                 <button type="submit" id="btnMovProduto" class="btn-principal">Registrar</button>
               </form>
@@ -848,7 +848,7 @@
           </div>
           <ul id="listaProdutos" class="historico"></ul>
           <details class="pro-bloco">
-            <summary>Vendas, compras e ajustes</summary>
+            <summary>Vendas, compras, perdas e ajustes</summary>
             <ul id="listaMovProdutos" class="historico"></ul>
           </details>
         </div>
