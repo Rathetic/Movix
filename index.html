@@ -6,7 +6,7 @@
   <!-- Endurecimento de segurança do navegador. Observação: frame-ancestors e X-Frame-Options (anti-clickjacking)
        só funcionam via cabeçalho HTTP e são ignorados em <meta>; o GitHub Pages não define cabeçalhos.
        Aqui fica só o que o <meta> realmente aplica: bloquear plugins (object-src) e o sequestro de <base> (base-uri). -->
-  <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-MVMjVWXsQ52rfxx3iay90VtH+gAxdCc3jcWESIkcvxc=' 'sha256-qmVSi55/weCRUIkbMxxVryOAdxyK11BBLhmVUsQvbVo=' 'sha256-R1CqFGl6i+uvkALKgBRBBSt8Y6ECjkdzIYxurejpLCg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://ddszhuueuvgshicplfft.supabase.co; font-src 'self'; connect-src 'self' https://ddszhuueuvgshicplfft.supabase.co wss://ddszhuueuvgshicplfft.supabase.co https://api.heigit.org; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'self'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <script>
     /* Contra clickjacking: dentro de uma moldura (iframe) de OUTRO site, a página some e tenta sair dela, para ninguém ser levado a
