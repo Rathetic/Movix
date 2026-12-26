@@ -284,11 +284,11 @@ function renderizarProdutos() {
   const movs = $("listaMovProdutos");
   movs.innerHTML = "";
   if (!extras.movimentosProduto.length) listaVazia(movs, "Nada registrado ainda.");
-  maisRecentes(extras.movimentosProduto).slice(0, 50).forEach((m) => {
+  emPartes(movs, maisRecentes(extras.movimentosProduto), (m) => {
     const lancado = movimentacaoDaOrigem("produto", m.id);
-    movs.append(criarItem("pro-item com-acoes", tipoDoMovimento(m) + " • " + m.nome, [formatarData(m.data), (m.tipo !== "venda" && m.qtd > 0 ? "+" : m.tipo === "venda" ? "-" : "") + qtdTexto(m.qtd), m.observacao || ""].filter(Boolean).join(" • "),
+    return criarItem("pro-item com-acoes", tipoDoMovimento(m) + " • " + m.nome, [formatarData(m.data), (m.tipo !== "venda" && m.qtd > 0 ? "+" : m.tipo === "venda" ? "-" : "") + qtdTexto(m.qtd), m.observacao || ""].filter(Boolean).join(" • "),
       ehPerda(m) ? (custoDaPerda(m) > 0 ? "- " + formatarMoeda(custoDaPerda(m)) : "sem custo") : m.tipo === "ajuste" ? "" : formatarMoeda(m.valor), () => removerExtra("movimentosProduto", m.id), "Excluir este registro? O estoque muda" + (lancado ? " e o lançamento de " + formatarMoeda(lancado.valor) + " no Financeiro também será excluído." : "."),
-      m.tipo === "ajuste" && !ehPerda(m) ? undefined : () => editarRegistro("movimentosProduto", m.id)));
+      m.tipo === "ajuste" && !ehPerda(m) ? undefined : () => editarRegistro("movimentosProduto", m.id));
   });
 }
 
@@ -360,8 +360,8 @@ function renderizarComissoes() {
   const pags = $("listaPagComissoes");
   pags.innerHTML = "";
   if (!extras.pagamentosComissao.length) listaVazia(pags, "Nenhum pagamento registrado ainda.");
-  maisRecentes(extras.pagamentosComissao).slice(0, 50).forEach((x) => pags.append(criarItem("pro-item com-acoes", x.nome, formatarData(x.data), formatarMoeda(x.valor), () => removerExtra("pagamentosComissao", x.id),
-    "Excluir este pagamento? O valor volta a ficar pendente e o lançamento no Financeiro também será excluído.", () => editarRegistro("pagamentosComissao", x.id))));
+  emPartes(pags, maisRecentes(extras.pagamentosComissao), (x) => criarItem("pro-item com-acoes", x.nome, formatarData(x.data), formatarMoeda(x.valor), () => removerExtra("pagamentosComissao", x.id),
+    "Excluir este pagamento? O valor volta a ficar pendente e o lançamento no Financeiro também será excluído.", () => editarRegistro("pagamentosComissao", x.id)));
 }
 
 /* ---------- 5. Edição (mesmo diálogo do editar.js) ---------- */
