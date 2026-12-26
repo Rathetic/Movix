@@ -14,6 +14,7 @@ produtos ou comissões continua vendo, editando e excluindo o que gravou, sem ca
 | Venda de produto | Lança ganho "Venda de produto" no Financeiro |
 | Compra de produto | Atualiza o custo do produto. Lançar no Financeiro ("Outros") é opcional |
 | Custo e lucro | O custo do produto vendido e do material usado sai do lucro no dia da venda ou do uso, com o valor guardado no registro. A compra lançada continua no Financeiro como saída de dinheiro, fora das despesas e do lucro (decisão de 24/12/2026) |
+| Taxa do cartão | Vale no Free e no PRO. A porcentagem fica guardada no atendimento e sai do lucro no dia dele, só depois de recebido, na categoria "Taxa do cartão". O ganho e a comissão continuam sobre o valor cobrado |
 | Perda de estoque | "Perdi ou venceu" baixa o estoque e tira o custo do lucro no dia da perda, na categoria "Perda de estoque". Não lança saída de dinheiro. É gravada como ajuste com `perda: true` |
 | Registro sem custo salvo | Não desconta nada e nenhum valor é inventado. O cartão de produtos avisa quantos são; editar a venda permite informar o custo |
 | Estoque | É calculado (entradas, vendas, ajustes e materiais usados), nunca digitado por cima. Pode ficar negativo, com aviso |

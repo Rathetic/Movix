@@ -1853,3 +1853,10 @@ html:not(.sem-modulo-jornada) .menu-inferior [data-rota="agenda"], html:not(.sem
 .conta-btn-lancar { background: var(--violeta-suave) !important; border-color: var(--violeta) !important; color: var(--texto) !important; }
 .conta-lancar { flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--sp-3); } .conta-lancar > .aviso, .conta-lancar > button { grid-column: 1 / -1; }
 @media (max-width: 400px) { .conta-lancar { grid-template-columns: minmax(0, 1fr); } }
+
+/* ===== Cobrança, recibo e convite (cobranca.js) ===== */
+.cli-sumidos:has(button) { padding-left: 0; list-style: none; }
+.cli-sumidos li:has(button) { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-1) 0; }
+.cli-sumidos li > span { min-width: 0; overflow-wrap: anywhere; }
+.item.com-acoes > .rec-forma { flex: 1 1 100%; margin: 0; }
+#dicaTaxa { margin: var(--sp-1) 0 var(--sp-3); }

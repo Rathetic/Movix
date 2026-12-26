@@ -21,7 +21,7 @@ const crypto = require("crypto");
 const { execFileSync } = require("child_process");
 
 const RAIZ = path.resolve(__dirname, "..");
-const ARQ_JS = ["script.js", "auth.js", "sync.js", "frete.js", "lobby.js", "config.js", "nav.js", "planos.js", "registro.js", "backup-local.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "contas.js"];   // nav.js: etapa 2
+const ARQ_JS = ["script.js", "auth.js", "sync.js", "frete.js", "lobby.js", "config.js", "nav.js", "planos.js", "registro.js", "backup-local.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "contas.js", "cobranca.js"];   // nav.js: etapa 2
 const BASELINE = path.join(__dirname, "baseline.json");
 const ler = (f) => fs.readFileSync(path.join(RAIZ, f), "utf8");
 const unicos = (a) => [...new Set(a)].sort();
