@@ -295,6 +295,18 @@
       mostrarPrevia();
     }
 
+    // Volta vazia, ou o mesmo cliente no sentido contrário: a distância é calculada de novo, porque o caminho pode mudar
+    $("freteInverter").addEventListener("click", () => {
+      [campos.origem.value, campos.destino.value] = [campos.destino.value, campos.origem.value];
+      [estado.origem, estado.destino] = [estado.destino, estado.origem];
+      document.querySelectorAll(".sugestoes").forEach((l) => { l.hidden = true; });
+      status(estado.modo === "auto" && textoOrigem() && textoDestino() ? "Endereços invertidos. Toque em Calcular distância." : "");
+      renderizar();
+    });
+    $("freteGanho").addEventListener("click", () => {
+      if (estado.ultimo && typeof prepararGanho === "function") prepararGanho({ descricao: "Frete • " + km1(estado.ultimo.r.distanciaTotal), categoria: "Corrida particular", valor: estado.ultimo.r.valor });
+    });
+
     /* --- calcular a distância pela API --- */
     async function calcularDistancia() {
       if (estado.calculando) return;

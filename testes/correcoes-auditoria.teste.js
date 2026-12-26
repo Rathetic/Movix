@@ -302,7 +302,7 @@ test("editar: falha ao gravar não muda nem a origem nem o Financeiro; registro 
 
 /* ---------- Histórico em partes ---------- */
 test("histórico: 10 e depois 50 por vez, sem esconder nada dos totais", async () => {
-  const a = await criarApp({ seed: { ...SEED_BASE(), [MOVS]: lista(120) } }), n = () => $(a, "listaHistorico").children.length;
+  const a = await criarApp({ seed: { ...SEED_BASE(), [MOVS]: lista(120) } }), n = () => $(a, "listaHistorico").querySelectorAll(".item").length;
   assert.equal(n(), 10); assert.equal($(a, "maisHistorico").hidden, false); assert.match($(a, "contagemHistorico").textContent, /10 de 120/);
   a.ev("mostrarMaisHistorico()"); assert.equal(n(), 60); a.ev("mostrarMaisHistorico(); mostrarMaisHistorico()"); assert.equal(n(), 120); assert.equal($(a, "maisHistorico").hidden, true);
   assert.equal(a.json("calcularTotais().ganhos"), lista(120).reduce((s, m) => s + m.valor, 0)); a.fechar();

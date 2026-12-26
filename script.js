@@ -545,6 +545,7 @@ function atualizarCategorias() {
     campoCategoria.appendChild(grupo);
   };
   if (tipoSelecionado() === "despesa") {
+    campoDescricao.placeholder = "Ex.: Almoço na rua";
     GRUPOS_DESPESA.forEach(function (g) {            // grupos Trabalho, Veículo e Pessoal (mesmas categorias de CATEGORIAS.despesa)
       grupoNoSelect({ nome: g.nome, categorias: g.categorias.filter((c) => !CATEGORIAS_SO_DA_GARAGEM.includes(c)) });   // as outras do veículo, só pela Garagem
     });
@@ -554,7 +555,12 @@ function atualizarCategorias() {
     campoDescricao.placeholder = visiveis.includes("apps") ? "Ex.: Corridas da noite" : "Ex.: Corte e barba, unhas, atendimento";
   }
   // mantém a categoria escolhida só se ela ainda estiver na lista (um grupo escondido deixaria o campo vazio)
-  if ([...campoCategoria.options].some((o) => o.value === categoriaAnterior)) campoCategoria.value = categoriaAnterior;
+  const naLista = (c) => [...campoCategoria.options].some((o) => o.value === c);
+  if (naLista(categoriaAnterior)) campoCategoria.value = categoriaAnterior;
+  else {                                             // trocou o tipo ou acabou de abrir: começa na última categoria lançada à mão
+    const ultima = maisRecentes(movimentacoes.filter((m) => m.tipo === tipoSelecionado() && !m.origem && naLista(m.categoria)))[0];
+    if (ultima) campoCategoria.value = ultima.categoria;
+  }
   ajustarRotuloDescricao();
 }
 function ajustarRotuloDescricao() { $("rotuloDescricao").textContent = rotuloDescricao(campoCategoria.value); }
@@ -653,7 +659,7 @@ function mostrarMaisHistorico() {
   const antes = historicoVisivel;
   historicoVisivel += HISTORICO_PARTE;
   renderizarHistorico();
-  const primeiro = listaHistorico.children[antes] && listaHistorico.children[antes].querySelector("button");
+  const primeiro = listaHistorico.querySelectorAll(".item")[antes]?.querySelector("button");
   if (primeiro) primeiro.focus();                      // quem usa teclado ou leitor de tela continua de onde estava
 }
 
@@ -687,6 +693,12 @@ function emPartes(ul, itens, criar) {
 const FILTROS_A_PARTIR_DE = 6;                         // com poucas movimentações, a lista já se lê de uma vez
 const filtroHistorico = { texto: "", tipo: "", mes: "" };
 const semAcento = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// "Hoje, 26/12/2026", "Ontem, 25/12/2026", "Quinta, 24/12/2026"
+function nomeDoDia(data) {
+  const [a, m, d] = data.split("-").map(Number), hoje = new Date(), ontem = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 1);
+  const nome = data === dataParaTexto(hoje) ? "Hoje" : data === dataParaTexto(ontem) ? "Ontem" : ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"][new Date(a, m - 1, d).getDay()];
+  return nome + ", " + formatarData(data);
+}
 const nomeDoMesHistorico = (m) => { const [ano, mes] = m.split("-").map(Number), t = new Date(ano, mes - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); return t[0].toUpperCase() + t.slice(1); };
 function filtrarHistorico(lista, filtro) {
   const palavras = semAcento(filtro.texto).replace(/r\$/g, " ").split(/\s+/).filter(Boolean);
@@ -761,7 +773,18 @@ function renderizarHistorico() {
     return b.data.localeCompare(a.data) || b.id.localeCompare(a.id);
   });
 
+  let diaAtual = "";
+  const somaDoDia = {};
+  achadas.forEach((m) => { const d = somaDoDia[m.data] || (somaDoDia[m.data] = { ganho: 0, despesa: 0 }); d[m.tipo] = arred(d[m.tipo] + m.valor); });
   ordenadas.slice(0, historicoVisivel).forEach(function (m) {
+    if (m.data !== diaAtual) {                         // um título por dia, com o que entrou e saiu nele
+      diaAtual = m.data;
+      const dia = el("li", "dia-historico"), somas = el("span", "dia-somas");
+      if (somaDoDia[m.data].ganho) somas.append(el("span", "g", "+ " + formatarMoeda(somaDoDia[m.data].ganho)));
+      if (somaDoDia[m.data].despesa) somas.append(el("span", "d", "- " + formatarMoeda(somaDoDia[m.data].despesa)));
+      dia.append(el("h4", "", nomeDoDia(m.data)), somas);
+      listaHistorico.append(dia);
+    }
     const item = document.createElement("li");
     item.className = "item " + m.tipo;
 
@@ -770,8 +793,7 @@ function renderizarHistorico() {
     const titulo = document.createElement("strong");
     titulo.textContent = m.descricao;
     const detalhe = document.createElement("small");
-    const dia = el("span", "sem-quebra", formatarData(m.data));
-    detalhe.append(m.categoria === m.descricao ? "" : m.categoria + " • ", dia, m.origem && m.origem.tipo === "comissao" ? " • conta no lucro no dia do atendimento" : m.tipo === "despesa" && m.origem && m.origem.tipo === "produto" && registroLigado(m) ? " • fora do lucro: o custo conta na venda ou no uso" : "");
+    detalhe.append(m.categoria === m.descricao ? (m.tipo === "ganho" ? "Ganho" : "Despesa") : m.categoria, m.origem && m.origem.tipo === "comissao" ? " • conta no lucro no dia do atendimento" : m.tipo === "despesa" && m.origem && m.origem.tipo === "produto" && registroLigado(m) ? " • fora do lucro: o custo conta na venda ou no uso" : "");
     info.append(titulo, detalhe);
 
     const valor = document.createElement("span");
@@ -823,6 +845,20 @@ function repetirMovimentacao(id) {
   campoValor.focus({ preventScroll: true });
   campoValor.select();
   toast(temCategoria ? "Confira o valor e toque em Registrar." : "Confira a categoria e o valor e toque em Registrar.");
+}
+
+// Abre "Nova movimentação" com um ganho preenchido (Frete). Só registra quando a pessoa confirmar.
+function prepararGanho({ descricao, categoria, valor }) {
+  form.querySelector('input[name="tipo"][value="ganho"]').checked = true;
+  atualizarCategorias();
+  const existe = [...campoCategoria.options].some((o) => o.value === categoria);
+  campoCategoria.value = existe ? categoria : "Outros";
+  ajustarRotuloDescricao();
+  campoDescricao.value = descricao; campoValor.value = valor; campoData.value = dataParaTexto(new Date());
+  mostrarErro("");
+  location.hash = "#/financeiro";
+  setTimeout(() => form.scrollIntoView({ block: "center" }), 60);
+  toast("Confira e toque em Registrar.");
 }
 
 // Atualiza tudo de uma vez após qualquer mudança
@@ -956,6 +992,12 @@ function mostrarAvisoBackup(texto, ehErro) {
 }
 
 // Monta o pacote completo de dados (usado no backup e na sincronização)
+const CHAVE_ULTIMO_BACKUP = "movix:ultimo-backup";      // "AAAA-MM-DD" do último arquivo exportado neste aparelho
+function anotarBackup() { try { localStorage.setItem(CHAVE_ULTIMO_BACKUP, dataParaTexto(new Date())); } catch (erro) { /* só informativo */ } mostrarUltimoBackup(); }
+function mostrarUltimoBackup() {
+  let d = null; try { d = localStorage.getItem(CHAVE_ULTIMO_BACKUP); } catch (erro) { /* ignora */ }
+  $("ultimoBackup").textContent = d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? "Último arquivo gerado neste aparelho: " + formatarData(d) + "." : "Nenhum arquivo gerado neste aparelho ainda.";
+}
 function montarPacoteBackup() {
   // Remuneração é uma configuração local (não altera turnos antigos), mas precisa
   // acompanhar o backup exportado para não se perder ao trocar/restaurar aparelho.
@@ -999,6 +1041,7 @@ async function exportarBackup() {
         return;
       }
 
+      anotarBackup();
       mostrarAvisoBackup(
         "Backup exportado com " + movimentacoes.length + " movimentações.",
         false
@@ -1023,6 +1066,7 @@ async function exportarBackup() {
   link.remove();
   URL.revokeObjectURL(url);
 
+  anotarBackup();
   mostrarAvisoBackup("Backup exportado com " + movimentacoes.length + " movimentações.", false);
 }
 
@@ -1192,7 +1236,7 @@ function toast(texto, erro) {
   t.textContent = texto;
   t.className = "toast mostrar" + (erro ? " erro" : "");
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove("mostrar"), 2800);
+  toast.timer = setTimeout(() => t.classList.remove("mostrar"), Math.min(7000, Math.max(2800, String(texto).length * 60)));   // texto comprido fica mais tempo
 }
 
 function aviso(id, texto, erro) {
@@ -1541,7 +1585,7 @@ function renderizarDespesasVeiculo() {
   ul.innerHTML = "";
   const lista = maisRecentes(movimentacoes.filter((m) => m.tipo === "despesa" && CATEGORIAS_OUTRAS_VEICULO.includes(m.categoria)));
   if (!lista.length) return listaVazia(ul, "Nenhuma outra despesa do veículo registrada.");
-  emPartes(ul, lista, (m) => criarItem("despesa", m.descricao, formatarData(m.data) + " • " + m.categoria, formatarMoeda(m.valor), async () => {
+  emPartes(ul, lista, (m) => criarItem("despesa", m.descricao, formatarData(m.data) + (m.descricao.startsWith(m.categoria) ? "" : " • " + m.categoria), formatarMoeda(m.valor), async () => {
     const erro = await gravarOuDesfazer(() => { movimentacoes = movimentacoes.filter((x) => x.id !== m.id); salvarDados(); });
     if (erro) return toast(erro, true);
     atualizarTela();
@@ -1563,7 +1607,7 @@ function renderizarListaCombustivel() {
     return criarItem(
       "despesa",
       formatarData(c.data) + " • " + (distancia !== null ? formatarNumero(distancia) + " km" : "km " + formatarNumero(c.kmInicial) + " → " + formatarNumero(c.kmFinal)),
-      (litros !== null ? formatarNumero(litros) + " L a " : "") + formatarMoeda(c.preco) + "/L • " + formatarNumero(c.consumo) + " km/L",
+      (litros !== null ? formatarNumero(litros) + " L a " : "") + formatarMoeda(c.preco) + "/L • " + formatarNumero(c.consumo) + "\u00a0km/L",
       formatarMoeda(c.custo),
       () => removerExtra("combustivel", c.id),
       perguntaExcluirComDespesa("este abastecimento", "combustivel", c.id), () => editarRegistro("combustivel", c.id)
@@ -1656,7 +1700,17 @@ function calcularLembretes() {
     .sort((a, b) => ordem[a.estado] - ordem[b.estado]);
 }
 
+function prepararManutencao(m) {
+  $("tipoManut").value = m.tipo;
+  $("tipoManut").dispatchEvent(new Event("change", { bubbles: true }));
+  $("descManut").value = m.descricao === m.tipo ? "" : m.descricao;
+  if (kmAtual() > 0) $("kmManut").value = kmAtual();
+  $("dataManut").value = dataParaTexto(new Date());
+  $("formManutencao").scrollIntoView({ block: "center" });
+  $("valorManut").focus({ preventScroll: true });
+}
 function renderizarManutencao() {
+  ["kmManut", "kmCombDespesa"].forEach((id) => { $(id).placeholder = kmAtual() > 0 ? "Último: " + formatarNumero(kmAtual()) : "Ex.: 37450"; });
   $("kmAtual").textContent = kmAtual() > 0
     ? "Km atual estimado: " + formatarNumero(kmAtual()) + " km (maior quilometragem registrada)."
     : "Registre abastecimentos ou manutenções com quilometragem para acompanhar o km do veículo.";
@@ -1675,7 +1729,17 @@ function renderizarManutencao() {
   ul.innerHTML = "";
   if (!lembretes.length) listaVazia(ul, "Nenhum lembrete programado.");
   const rotulos = { vencido: "Vencido", breve: "Em breve", ok: "Em dia" };
-  lembretes.forEach((l) => ul.append(criarItem(l.estado, nomeManutencao(l.m), l.texto, rotulos[l.estado])));
+  lembretes.forEach((l) => {
+    const li = criarItem(l.estado, nomeManutencao(l.m), l.texto, rotulos[l.estado]);
+    if (l.estado !== "ok") {                         // já fez? abre o formulário com o mesmo serviço
+      const b = el("button", "btn-alternar gar-feita", "Já fiz, registrar");
+      b.type = "button";
+      b.setAttribute("aria-label", "Registrar " + nomeManutencao(l.m));
+      b.addEventListener("click", () => prepararManutencao(l.m));
+      li.append(b);
+    }
+    ul.append(li);
+  });
 
   const urgentes = todos.filter((l) => l.estado !== "ok").length;
   const alerta = $("alertaManutencao");
@@ -1748,6 +1812,7 @@ function desenharGrafico() {
   canvas.hidden = categorias;
   $("graficoCategorias").hidden = !categorias;
   $("legendaGrafico").hidden = categorias;
+  resumirGrafico();
   $("tooltipGrafico").hidden = true;
   if (categorias) return renderizarCategorias();
 
@@ -1825,6 +1890,12 @@ function mostrarTooltip(ev) {
 }
 
 // Despesas por categoria, da maior para a menor (respeita o filtro de período)
+// Ganhos, despesas e lucro do período escolhido, com a mesma conta das barras
+function resumirGrafico() {
+  const d = dadosGrafico(), soma = (k) => arred(d.reduce((s, x) => s + x[k], 0)), box = $("resumoGrafico");
+  box.hidden = !d.length;
+  box.replaceChildren(linhaInfo("Ganhos", formatarMoeda(soma("g")), "g"), linhaInfo("Despesas", formatarMoeda(soma("d")), "d"), linhaInfo("Lucro", formatarMoeda(arred(soma("g") - soma("d")))));
+}
 function renderizarCategorias() {
   const box = $("graficoCategorias"), intervalo = intervaloFiltro(), totais = {};
   let soma = 0;
@@ -1915,8 +1986,8 @@ function renderizarTurnos() {
     const ganhoLancado = movimentacaoDoTurno(x.id), lancado = Boolean(ganhoLancado);
     const li = criarItem(
       "ganho",
-      formatarData(x.data) + " • " + x.inicio + " às " + x.fim + " (" + horasTexto(x.minutos) + ")" + (x.registro === "manual" ? " • horário manual" : ""),
-      (moduloAtivo("garagem") ? (veiculoIdValido(x.veiculoId) ? nomeDoVeiculo(x.veiculoId) : "Sem veículo associado") + " • " : "") + formatarMoeda(arred(x.ganhos / (x.minutos / 60))) + "/h • " + x.entregas + " " + rotuloQuantidade(x.entregas, atividadeDoTurno(x.id)) + (x.entregas > 0 ? " • " + formatarMoeda(arred(x.ganhos / x.entregas)) + "/" + rotuloQuantidade(1, atividadeDoTurno(x.id)) : "") + (fonteDoTurno(x.id) ? " • " + fonteDoTurno(x.id).nome : "") + (lancado ? " • ganho lançado" : ""),
+      formatarData(x.data) + " • " + x.inicio + " às " + x.fim + " (" + horasTexto(x.minutos) + ")",
+      (moduloAtivo("garagem") ? (veiculoIdValido(x.veiculoId) ? nomeDoVeiculo(x.veiculoId) : "Sem veículo associado") + " • " : "") + formatarMoeda(arred(x.ganhos / (x.minutos / 60))) + "/h • " + x.entregas + " " + rotuloQuantidade(x.entregas, atividadeDoTurno(x.id)) + (x.entregas > 0 ? " • " + formatarMoeda(arred(x.ganhos / x.entregas)) + "/" + rotuloQuantidade(1, atividadeDoTurno(x.id)) : "") + (fonteDoTurno(x.id) ? " • " + fonteDoTurno(x.id).nome : "") + (x.registro === "manual" ? " • horário manual" : "") + (lancado ? " • ganho lançado" : ""),
       formatarMoeda(x.ganhos),
       () => removerExtra("turnos", x.id),
       lancado ? "Excluir este turno? O ganho de " + formatarMoeda(ganhoLancado.valor) + " lançado por ele no Financeiro também será excluído." : undefined, () => editarRegistro("turnos", x.id)
@@ -1969,6 +2040,9 @@ async function movimentarObjetivo(id, sinal, valor) {
 }
 
 function renderizarObjetivos() {
+  const somaObj = (k) => formatarMoeda(arred(extras.objetivos.reduce((s, o) => s + o[k], 0)));
+  $("cofTotal").hidden = extras.objetivos.length < 2;
+  $("cofTotal").textContent = "Guardado nos " + extras.objetivos.length + " objetivos: " + somaObj("guardado") + " de " + somaObj("meta");
   const box = $("listaObjetivos");
   box.innerHTML = "";
   if (!extras.objetivos.length) { box.append(el("p", "dica", "Nenhum objetivo ainda. Crie o primeiro acima!")); return; }
@@ -1980,15 +2054,20 @@ function renderizarObjetivos() {
 
     const campo = el("input");
     campo.type = "number"; campo.min = "0.01"; campo.step = "0.01"; campo.placeholder = "Valor (R$)"; campo.inputMode = "decimal"; campo.setAttribute("aria-label", "Valor para " + o.nome);
-    const guardar = el("button", "btn-secundario", "➕ Guardar");
-    const retirar = el("button", "btn-secundario", "➖ Retirar");
-    const excluir = el("button", "btn-excluir", "Excluir");
-    [guardar, retirar, excluir].forEach((b) => { b.type = "button"; });
+    const guardar = el("button", "btn-secundario", "+ Guardar");
+    const retirar = el("button", "btn-secundario", "− Retirar");
+    const excluir = el("button", "btn-excluir", "Excluir"), editar = el("button", "btn-editar", "Editar"), ritmo = el("p", "dica cof-ritmo"), atalhos = el("div", "cof-atalhos");
+    excluir.setAttribute("aria-label", "Excluir " + o.nome); editar.setAttribute("aria-label", "Editar " + o.nome); ritmo.setAttribute("role", "status");
+    [10, 50, 100].forEach((n) => { const b = el("button", "btn-alternar", "+ R$ " + n); b.type = "button"; b.setAttribute("aria-label", "Somar " + n + " reais ao valor de " + o.nome); b.onclick = () => { campo.value = arred((parseFloat(campo.value) || 0) + n); mostrarRitmo(); }; atalhos.append(b); });
+    const mostrarRitmo = () => { const v = parseFloat(campo.value), meses = v > 0 && falta > 0 ? Math.ceil(arred(falta / v)) : 0; ritmo.textContent = meses ? "Guardando " + formatarMoeda(arred(v)) + " por mês, " + (meses === 1 ? "falta 1 mês." : "faltam " + formatarNumero(meses) + " meses.") : ""; };
+    campo.addEventListener("input", mostrarRitmo);
+    editar.onclick = () => editarRegistro("objetivos", o.id);
+    [guardar, retirar, excluir, editar].forEach((b) => { b.type = "button"; });
     guardar.onclick = () => movimentarObjetivo(o.id, 1, parseFloat(campo.value));
     retirar.onclick = () => movimentarObjetivo(o.id, -1, parseFloat(campo.value));
     excluir.onclick = () => { if (confirm("Excluir este objetivo?" + (o.guardado > 0 ? " O registro de " + formatarMoeda(o.guardado) + " guardados nele também será apagado (seus ganhos e despesas não mudam)." : ""))) removerExtra("objetivos", o.id); };
     const acoes = el("div", "acoes-objetivo");
-    acoes.append(campo, guardar, retirar, excluir);
+    acoes.append(campo, guardar, retirar, editar, excluir, atalhos, ritmo);
 
     const card = el("div", "objetivo");
     card.append(
@@ -2024,9 +2103,9 @@ function renderizarRecordes() {
   const moeda = (v) => formatarMoeda(arred(v));
   const lista = [
     ["🏆 Melhor dia de faturamento", melhorDe(dias, (x) => x.g), moeda, formatarData],
-    ["📅 Melhor semana", melhorDe(semanas, (x) => x.g), moeda, (k) => "Semana de " + formatarData(k)],
-    ["🗓️ Melhor mês", melhorDe(meses, (x) => x.g), moeda, (k) => k.slice(5) + "/" + k.slice(0, 4)],
-    ["📦 Mais entregas em um dia", melhorDe(entregas, (x) => x), (v) => v + " entregas", formatarData],
+    ["📅 Melhor semana", melhorDe(semanas, (x) => x.g), moeda, (k) => formatarData(k).slice(0, 5) + " a " + formatarData(deslocar(k, 6))],
+    ["🗓️ Melhor mês", melhorDe(meses, (x) => x.g), moeda, nomeDoMesHistorico],
+    ["📦 Mais entregas em um dia", melhorDe(entregas, (x) => x), (v) => v + (v === 1 ? " entrega" : " entregas"), formatarData],
     ["💰 Maior lucro líquido diário", melhorDe(dias, (x) => x.g - x.d), moeda, formatarData],
     ["⚡ Recorde de ganhos por hora", melhorDe(porHora, (x) => x.v), (v) => moeda(v) + "/h", (k) => formatarData(porHora[k].data)],
     ["✂️ Mais atendimentos em um dia", melhorDe(atendimentosDia, (x) => x), (v) => v + (v === 1 ? " atendimento" : " atendimentos"), formatarData]
@@ -2393,7 +2472,7 @@ function renderizarGaragem() {
   if (!v) return;
   const c = custoPorKm(v.id);
   box.append(
-    linhaInfo(v.tipo, [v.marca, v.modelo, v.ano].filter(Boolean).join(" ") || "—"),
+    linhaInfo(v.tipo, [v.marca, v.modelo, v.ano].filter(Boolean).join(" ") || v.apelido),
     linhaInfo("Km atual", formatarNumero(kmDoVeiculo(v.id)) + " km"),
     linhaInfo("Custo por km (parcial)", c ? moeda(c.valor) + "/km" : "dados insuficientes", "l")
   );
@@ -2441,7 +2520,7 @@ function renderizarResumoCombustivel() {
   const box = $("resumoCombustivel");
   box.innerHTML = "";
   const r = resumoCombustivelDoVeiculo(veiculoAtivo);
-  if (!r.quantidade) return box.append(el("p", "dica", "Nenhum abastecimento deste veículo ainda. Use a calculadora abaixo para registrar o primeiro."));
+  if (!r.quantidade) return box.append(el("p", "dica", "Nenhum abastecimento deste veículo ainda. Registre o primeiro logo abaixo."));
   box.append(
     linhaInfo("Abastecimentos", String(r.quantidade)),
     linhaInfo("Total gasto", formatarMoeda(arred(r.total))),
@@ -2902,8 +2981,8 @@ async function aoAdicionarCliente(ev) {
     return aviso("mensagemCliente", "Esse cliente já está cadastrado.", true);
   const lim = limiteDoPlano("clientes", extras.clientes.length);
   if (!lim.ok) return avisoLimite("mensagemCliente", lim);
-  const erro = await gravarOuDesfazer(() => {
-    extras.clientes.push({ id: gerarId(), nome: nome.slice(0, 60), ...(telefone ? { telefone } : {}), ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) });
+  const novoId = gerarId(), erro = await gravarOuDesfazer(() => {
+    extras.clientes.push({ id: novoId, nome: nome.slice(0, 60), ...(telefone ? { telefone } : {}), ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) });
     salvarExtras("clientes");
   });
   if (erro) return aviso("mensagemCliente", erro, true);
@@ -2911,6 +2990,7 @@ async function aoAdicionarCliente(ev) {
   aviso("mensagemCliente", "Cliente adicionado!", false);
   renderizarClientes();
   renderizarServicos();
+  document.dispatchEvent(new CustomEvent("movix:cliente-novo", { detail: novoId }));
 }
 async function excluirCliente(id) {
   const erro = await gravarOuDesfazer(() => {
@@ -2938,7 +3018,16 @@ function estatisticasDosClientes() {
   });
   return mapa;
 }
-function abrirHistoricoCliente(id) { clienteAberto = clienteAberto === id ? null : id; renderizarClientes(); }
+function abrirHistoricoCliente(id) {
+  clienteAberto = clienteAberto === id ? null : id;
+  renderizarClientes();
+  if (clienteAberto) $("blocoHistoricoCliente").scrollIntoView({ block: "start" });   // no celular ele fica depois da lista inteira
+}
+// Só para mostrar: (11) 98888-7777. O que a pessoa digitou continua gravado como está
+function telefoneBonito(t) {
+  const n = String(t || "").replace(/\D/g, "");
+  return /^\d+$/.test(String(t || "").trim()) && (n.length === 10 || n.length === 11) ? "(" + n.slice(0, 2) + ") " + n.slice(2, -4) + "-" + n.slice(-4) : t || "";
+}
 
 function renderizarClientes() {
   const ul = $("listaClientes");
@@ -2972,14 +3061,18 @@ function renderizarClientes() {
     }
   }
 
-  const termo = $("buscaCliente").value.trim().toLowerCase();
-  const filtrados = clientesOrdenados().filter((c) => !termo || c.nome.toLowerCase().includes(termo) || (c.telefone || "").includes(termo));
+  const termo = semAcento($("buscaCliente").value.trim()), digitos = termo.replace(/\D/g, ""), soNumero = digitos !== "" && !/[a-z]/.test(termo);
+  const filtrados = clientesOrdenados().filter((c) => !termo || semAcento(c.nome).includes(termo) || (soNumero && (c.telefone || "").replace(/\D/g, "").includes(digitos)));
+  const ordem = $("ordemClientes").value;            // o nome já desempata: a lista vem em ordem alfabética
+  if (ordem === "gasto") filtrados.sort((a, b) => est.get(b.id).total - est.get(a.id).total);
+  if (ordem === "visita") filtrados.sort((a, b) => est.get(b.id).ultima.localeCompare(est.get(a.id).ultima));
+  $("blocoOrdemClientes").hidden = extras.clientes.length < 2;
   ul.innerHTML = "";
   if (!extras.clientes.length) listaVazia(ul, "Nenhum cliente cadastrado ainda.");
   else if (!filtrados.length) listaVazia(ul, "Nenhum cliente encontrado.");
   emPartes(ul, filtrados, (c) => {
     const e = est.get(c.id);
-    const detalhe = [c.telefone || "", e.qtd ? e.qtd + (e.qtd === 1 ? " atendimento" : " atendimentos") : "sem atendimentos", e.ultima ? "última visita " + formatarData(e.ultima) : "", textoFidelidade(c.id)].filter(Boolean).join(" • ");
+    const detalhe = [telefoneBonito(c.telefone), e.qtd ? e.qtd + (e.qtd === 1 ? " atendimento" : " atendimentos") : "sem atendimentos", e.ultima ? "última visita " + formatarData(e.ultima) : "", textoFidelidade(c.id)].filter(Boolean).join(" • ");
     const li = criarItem("cli-item com-acoes", c.nome, detalhe, formatarMoeda(e.total), () => excluirCliente(c.id),
       "Excluir este cliente? Os atendimentos, os ganhos e os horários marcados dele continuam, só sem o nome do cliente.", () => editarRegistro("clientes", c.id));
     const b = el("button", "btn-ver-cliente", clienteAberto === c.id ? "Fechar" : "Histórico");
@@ -2997,13 +3090,14 @@ function renderizarClientes() {
   const info = $("infoCliente");
   info.innerHTML = "";
   info.append(
-    ...(cliente.telefone ? [linhaInfo("Telefone", cliente.telefone)] : []),
+    ...(cliente.telefone ? [linhaInfo("Telefone", telefoneBonito(cliente.telefone))] : []),
     ...(cliente.observacao ? [linhaInfo("Observação", cliente.observacao)] : []),
     linhaInfo("Atendimentos", String(e.qtd)),
     linhaInfo("Total gasto", formatarMoeda(e.total), "g"),
     linhaInfo("Ticket médio", e.qtd - e.brindes ? formatarMoeda(arred(e.total / (e.qtd - e.brindes))) : "—", "l"),
     ...(fidelidadeAtiva() ? [linhaInfo("Fidelidade", textoFidelidade(cliente.id))] : [])
   );
+  if (typeof acoesDoCliente === "function") info.append(acoesDoCliente(cliente));
   const hist = $("listaHistoricoCliente");
   hist.innerHTML = "";
   if (!atend.length) listaVazia(hist, "Nenhum atendimento ligado a este cliente.");
@@ -3014,6 +3108,7 @@ function iniciarClientes() {
   if (!$("formCliente")) return;
   $("formCliente").addEventListener("submit", aoAdicionarCliente);
   $("buscaCliente").addEventListener("input", renderizarClientes);
+  $("ordemClientes").addEventListener("change", renderizarClientes);
   renderizarClientes();
 }
 
@@ -3946,6 +4041,7 @@ function renderizarOla() {
   const nome = typeof sessao !== "undefined" && sessao && sessao.user ? String(sessao.user.nome || "").trim().split(/\s+/)[0] : "";
   const quando = ["hoje", "esta semana", "este mês"][periodoOla], semNada = t.ganhos === 0 && t.despesas === 0;
   $("olaOi").textContent = (h < 5 || h >= 18 ? "Boa noite" : h < 12 ? "Bom dia" : "Boa tarde") + (nome ? ", " + nome : "");
+  $("olaData").textContent = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }).replace(/^./, (l) => l.toUpperCase());
   $("olaRotulo").textContent = "Lucro " + ["de hoje", "da semana", "do mês"][periodoOla];
   $("olaLucro").textContent = moeda(t.lucro);
   $("olaLucro").classList.toggle("d", t.lucro < 0);
@@ -4010,6 +4106,7 @@ function renderizarDesempenho() {
 }
 
 /* --- Central de alertas --- */
+const DESTINO_DO_ALERTA = Object.freeze({ "📅": ["#/agenda"], "📄": ["#/financeiro", "cardContas"], "🔧": ["#/garagem/manutencao"], "⏱️": ["#/jornada"], "🎯": ["#/financeiro", "blocoMetas"] });
 function renderizarAlertas() {
   const ul = $("listaAlertas"), itens = [], p = obterPeriodos();
   ul.innerHTML = "";
@@ -4029,7 +4126,15 @@ function renderizarAlertas() {
   if (metaSemanal > 0) itens.push([semana.lucro >= metaSemanal ? "ok" : "neutro", "🎯 Meta semanal", Math.max(0, Math.round((semana.lucro / metaSemanal) * 100)) + "% • lucro " + moeda(semana.lucro) + " de " + moeda(metaSemanal)]);
   if (metaMensal > 0) itens.push([mes.lucro >= metaMensal ? "ok" : "neutro", "🎯 Meta mensal", Math.max(0, Math.round((mes.lucro / metaMensal) * 100)) + "% • lucro " + moeda(mes.lucro) + " de " + moeda(metaMensal)]);
   $("sec-alertas").hidden = !itens.length;   // os totais da semana e do mês estão nos botões do topo do Início
-  itens.forEach(([estado, titulo, detalhe]) => ul.append(criarItem(estado, titulo, detalhe, "")));
+  itens.forEach(([estado, titulo, detalhe]) => {
+    const li = criarItem(estado, titulo, detalhe, ""), destino = Object.entries(DESTINO_DO_ALERTA).find(([e]) => titulo.startsWith(e));
+    if (destino) {                                   // tocar no aviso leva à tela dele
+      const a = el("a", "alerta-link", titulo);
+      a.href = destino[1][0]; if (destino[1][1]) a.dataset.irPara = destino[1][1];
+      li.querySelector("strong").replaceChildren(a); li.classList.add("com-link");
+    }
+    ul.append(li);
+  });
 }
 
 function iniciarNovos() {

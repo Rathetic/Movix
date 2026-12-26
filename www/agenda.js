@@ -26,6 +26,7 @@ const textoDuracao = (min) => (min < 60 ? min + " min" : Math.floor(min / 60) + 
 const nomeDoHorario = (h) => nomeDoCliente(h.clienteId) || h.quem || "";
 const horarioAtendido = (h) => Boolean(h.atendimentoId) && extras.atendimentos.some((a) => a.id === h.atendimentoId);
 const horarioAberto = (h) => !h.faltou && !horarioAtendido(h);
+const horaDoFim = (h) => { const t = (paraMinutos(h.hora) + h.minutos) % 1440; return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); };
 const horariosDoDia = (dia) => extras.agenda.filter((h) => h.data === dia).sort((a, b) => a.hora.localeCompare(b.hora) || a.id.localeCompare(b.id));
 const agoraNaAgenda = () => { const d = new Date(); return { dia: dataParaTexto(d), hora: String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") }; };
 function minutosAbsolutos(data, hora) {        // sem fuso nem horário de verão: só para comparar horários entre si
@@ -81,6 +82,30 @@ async function aoMarcarHorario(ev) {
   aviso("mensagemAgenda", "Marcado: " + formatarData(data) + " às " + hora + ".", false);
   mostrarDia(data);
   renderizarAlertas();
+}
+
+// Sugere a hora: logo depois do último horário do dia ou, hoje, a próxima meia hora. Dia futuro vazio fica em branco
+function sugerirHora() {
+  if ($("agHora").value) return;
+  const { dia: hoje, hora } = agoraNaAgenda(), doDia = horariosDoDia(diaDaAgenda).filter((h) => !h.faltou), fins = doDia.map((h) => paraMinutos(h.hora) + h.minutos);
+  if (diaDaAgenda < hoje || (!doDia.length && diaDaAgenda !== hoje)) return;
+  if (diaDaAgenda === hoje) fins.push(Math.ceil((paraMinutos(hora) + 1) / 30) * 30);
+  const t = Math.max(...fins);
+  if (t < 1440) $("agHora").value = String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+}
+// O mesmo cliente, serviço, duração, preço e hora: a pessoa só escolhe a data
+function marcarDeNovo(h) {
+  const noCatalogo = servicosAtivos().some((s) => s.id === h.servicoId), cadastrado = moduloAtivo("clientes") && nomeDoCliente(h.clienteId);
+  $("agServico").value = noCatalogo ? h.servicoId : AVULSO;
+  aoEscolherServicoAgenda();
+  if (!noCatalogo) $("agNome").value = h.nome;
+  $("agCliente").value = cadastrado ? h.clienteId : SEM_CADASTRO;
+  aoEscolherClienteAgenda();
+  $("agQuem").value = cadastrado ? "" : nomeDoHorario(h);
+  if (DURACOES.includes(h.minutos)) $("agMinutos").value = String(h.minutos);
+  $("agPreco").value = h.preco; $("agHora").value = h.hora; $("agData").value = "";
+  $("formAgenda").scrollIntoView({ block: "start" });
+  toast("Escolha a data e toque em Marcar horário.");
 }
 
 /* ---------- 2. Atender, faltou, lembrar, editar ---------- */
@@ -202,13 +227,14 @@ function renderizarAgenda() {
     const atendido = horarioAtendido(h), passou = !atendido && !h.faltou && (h.data < hoje || (h.data === hoje && h.hora < agora));
     const estado = atendido ? "Atendido" : h.faltou ? "Faltou" : passou ? "Sem registro" : "";
     const li = criarItem("ag-item com-acoes" + (atendido ? " ag-feito" : h.faltou ? " ag-faltou" : ""), h.hora + " • " + (nomeDoHorario(h) || "Sem nome"),
-      [h.nome, textoDuracao(h.minutos), formatarMoeda(h.preco), h.observacao || ""].filter(Boolean).join(" • "), estado,
+      [h.nome, textoDuracao(h.minutos) + ", até " + horaDoFim(h), formatarMoeda(h.preco), h.observacao || ""].filter(Boolean).join(" • "), estado,
       () => removerExtra("agenda", h.id), atendido ? "Excluir este horário da agenda? O atendimento e o ganho continuam." : "Desmarcar este horário?", () => editarRegistro("agenda", h.id));
     const botao = (texto, classe, fn) => { const b = el("button", classe, texto); b.type = "button"; b.setAttribute("aria-label", texto + ": " + h.hora + ", " + (nomeDoHorario(h) || h.nome)); b.addEventListener("click", fn); li.insertBefore(b, li.querySelector(".btn-editar")); };
     if (!atendido && !h.faltou) {
       botao("Registrar atendimento", "btn-alternar ag-atender", () => registrarHorario(h.id));
       if (!passou) botao("Lembrar no WhatsApp", "btn-alternar", () => lembrarNoWhats(h.id));
     }
+    if (atendido || h.faltou) botao("Marcar de novo", "btn-alternar", () => marcarDeNovo(h));
     if (!atendido && (passou || h.faltou)) botao(h.faltou ? "Desfazer falta" : "Faltou", "btn-alternar", () => alternarFalta(h.id));
     ul.append(li);
   });
@@ -235,7 +261,7 @@ if ($("formAgenda")) {
   $("btnAgAntes").addEventListener("click", () => mostrarDia(somarDias(diaDaAgenda, -7)));
   $("btnAgDepois").addEventListener("click", () => mostrarDia(somarDias(diaDaAgenda, 7)));
   $("btnAgHoje").addEventListener("click", () => mostrarDia(dataParaTexto(new Date())));
-  $("btnAgNovo").addEventListener("click", () => $("formAgenda").scrollIntoView({ block: "start" }));
+  $("btnAgNovo").addEventListener("click", () => { sugerirHora(); $("formAgenda").scrollIntoView({ block: "start" }); });
   $("btnSoltarHorario").addEventListener("click", soltarHorario);
   window.addEventListener("hashchange", () => {
     if (location.hash === "#/agenda") renderizarAgenda();                                              // a hora passou: "Sem registro" e o dia de hoje

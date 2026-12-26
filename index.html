@@ -6,7 +6,7 @@
   <!-- Endurecimento de segurança do navegador. Observação: frame-ancestors e X-Frame-Options (anti-clickjacking)
        só funcionam via cabeçalho HTTP e são ignorados em <meta>; o GitHub Pages não define cabeçalhos.
        Aqui fica só o que o <meta> realmente aplica: bloquear plugins (object-src) e o sequestro de <base> (base-uri). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-MVMjVWXsQ52rfxx3iay90VtH+gAxdCc3jcWESIkcvxc=' 'sha256-qmVSi55/weCRUIkbMxxVryOAdxyK11BBLhmVUsQvbVo=' 'sha256-R1CqFGl6i+uvkALKgBRBBSt8Y6ECjkdzIYxurejpLCg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://ddszhuueuvgshicplfft.supabase.co; font-src 'self'; connect-src 'self' https://ddszhuueuvgshicplfft.supabase.co wss://ddszhuueuvgshicplfft.supabase.co https://api.heigit.org; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-MVMjVWXsQ52rfxx3iay90VtH+gAxdCc3jcWESIkcvxc=' 'sha256-qmVSi55/weCRUIkbMxxVryOAdxyK11BBLhmVUsQvbVo=' 'sha256-jCB4lwWwqTxWIwGh5bATeE1Myp+9IyctZhhbQVn+A+M='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://ddszhuueuvgshicplfft.supabase.co; font-src 'self'; connect-src 'self' https://ddszhuueuvgshicplfft.supabase.co wss://ddszhuueuvgshicplfft.supabase.co https://api.heigit.org; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'self'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <script>
     /* Contra clickjacking: dentro de uma moldura (iframe) de OUTRO site, a página some e tenta sair dela, para ninguém ser levado a
@@ -41,7 +41,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=31">
+  <link rel="stylesheet" href="style.css?v=32">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script>
@@ -301,6 +301,7 @@
         <button type="button" data-periodo="2" aria-pressed="false">Mês</button>
       </div>
       <p id="olaOi" class="ola-oi">Oi!</p>
+        <p id="olaData" class="ola-data"></p>
       <!-- PRIMEIROS PASSOS (script.js, renderizarPassos): só para quem ainda tem pouco ou nada registrado -->
       <div class="passos" id="primeirosPassos" role="region" aria-labelledby="passosTitulo" hidden>
         <span class="passos-tela" aria-hidden="true"></span>
@@ -467,7 +468,7 @@
           </form>
         </div>
 
-        <div class="fin-metas">
+        <div class="fin-metas" id="blocoMetas">
           <div class="jor-card">
             <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-target"/></svg> Meta semanal</h3>
             <div id="progressoMeta" hidden>
@@ -519,9 +520,12 @@
               <div><label for="contaDia">Dia do vencimento</label><input type="number" id="contaDia" step="1" min="1" max="31" inputmode="numeric" placeholder="Ex.: 10"></div>
             </div>
             <div class="linha-2">
-              <div><label for="contaInicio">Primeiro mês</label><select id="contaInicio"></select></div>
-              <div><label for="contaVezes">Parcelas (opcional)</label><input type="number" id="contaVezes" step="1" min="1" max="480" inputmode="numeric" placeholder="Sem fim"></div>
+              <div><label for="contaVezes">Total de parcelas</label><input type="number" id="contaVezes" step="1" min="1" max="480" inputmode="numeric" placeholder="Sem fim"></div>
+              <div><label for="contaPagas">Já pagas</label><input type="number" id="contaPagas" step="1" min="0" max="479" inputmode="numeric" placeholder="0"></div>
             </div>
+            <label for="contaInicio">Primeiro mês a lançar</label>
+            <select id="contaInicio"></select>
+            <p class="dica">Não é parcelada? Deixe as parcelas em branco. Já começou a pagar? Informe quantas parcelas já pagou e o Movix segue da próxima.</p>
             <p class="dica">O valor é uma sugestão: na hora de lançar, você confere e muda se precisar. Contas pessoais, como moradia e energia, ficam fora do lucro do trabalho.</p>
             <p id="mensagemConta" class="aviso" role="status"></p>
             <button type="submit" id="btnCadastrarConta" class="btn-principal">Cadastrar conta</button>
@@ -588,7 +592,7 @@
           <button type="button" class="aba ativa" data-grafico="barras">Ganhos x Despesas</button>
           <button type="button" class="aba" data-grafico="lucro">Lucro</button>
           <button type="button" class="aba" data-grafico="evolucao">Evolução</button>
-          <button type="button" class="aba" data-grafico="categorias">Despesas por categoria</button>
+          <button type="button" class="aba" data-grafico="categorias">Por categoria</button>
         </div>
         <div class="linha-2">
           <div>
@@ -611,6 +615,7 @@
       </div>
 
       <div class="jor-card graf-painel">
+        <div id="resumoGrafico" class="gar-numeros graf-totais" hidden></div>
         <div class="graf-moldura">
           <div class="grafico-wrap">
             <canvas id="canvasGrafico"></canvas>
@@ -618,7 +623,7 @@
           </div>
           <div id="graficoCategorias" hidden></div>
         </div>
-        <p id="legendaGrafico" class="dica graf-legenda"><span class="graf-chip graf-chip-g">Ganhos</span><span class="graf-chip graf-chip-d">Despesas</span><span class="graf-dica-toque">Toque ou passe o mouse nas barras para ver os valores.</span></p>
+        <p id="legendaGrafico" class="dica graf-legenda"><span class="graf-chip graf-chip-g">Ganhos</span><span class="graf-chip graf-chip-d">Despesas</span><span class="graf-dica-toque">Toque nas barras para ver os valores.</span></p>
       </div>
 
       <!-- RELATÓRIOS AVANÇADOS (PRO, negocio.js) -->
@@ -652,13 +657,14 @@
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-map-pin"/></svg> Rota</h3>
           <div class="abas" id="abasFrete" role="group" aria-label="Como informar a distância">
             <button type="button" class="aba ativa" data-modo="auto" aria-pressed="true"><svg class="icone" aria-hidden="true"><use href="#i-map-pin"/></svg> Pelo mapa</button>
-            <button type="button" class="aba" data-modo="manual" aria-pressed="false"><svg class="icone" aria-hidden="true"><use href="#i-pencil"/></svg> Distância manual</button>
+            <button type="button" class="aba" data-modo="manual" aria-pressed="false"><svg class="icone" aria-hidden="true"><use href="#i-pencil"/></svg> Digitar km</button>
           </div>
           <label for="freteOrigem">Origem</label>
           <div class="campo-busca">
             <input type="text" id="freteOrigem" autocomplete="off" placeholder="Cidade, bairro ou endereço">
             <ul class="sugestoes" id="freteSugOrigem" hidden></ul>
           </div>
+          <button type="button" id="freteInverter" class="btn-link frete-inverter">⇅ Inverter origem e destino</button>
           <label for="freteDestino">Destino</label>
           <div class="campo-busca">
             <input type="text" id="freteDestino" autocomplete="off" placeholder="Cidade, bairro ou endereço">
@@ -709,6 +715,7 @@
             <button type="button" class="btn-secundario" id="freteCopiar"><svg class="icone" aria-hidden="true"><use href="#i-copy"/></svg> Copiar orçamento</button>
             <button type="button" class="btn-principal" id="freteWhats"><svg class="icone" aria-hidden="true"><use href="#i-message-circle"/></svg> Enviar no WhatsApp</button>
           </div>
+          <button type="button" class="btn-secundario btn-largo btn-largo-topo" id="freteGanho">Fiz este frete: lançar como ganho</button>
           </div>
         </div>
       </form>
@@ -743,6 +750,7 @@
             <div data-modulo="clientes">
               <label for="atendCliente">Cliente (opcional)</label>
               <select id="atendCliente"></select>
+              <button type="button" class="btn-link novo-cliente" data-novo-cliente="atendCliente">+ Cadastrar cliente</button>
               <div data-modulo="fidelidade" id="blocoBrinde" hidden>
                 <label class="check"><input type="checkbox" id="atendBrinde"> Usar brinde de fidelidade: <span id="textoBrinde"></span></label>
                 <div id="blocoBrindePrograma" hidden>
@@ -928,6 +936,7 @@
             <div data-modulo="clientes">
               <label for="agCliente">Cliente</label>
               <select id="agCliente"></select>
+              <button type="button" class="btn-link novo-cliente" data-novo-cliente="agCliente">+ Cadastrar cliente</button>
             </div>
             <div id="blocoAgQuem" hidden>
               <label for="agQuem">Nome de quem vem</label>
@@ -1029,7 +1038,11 @@
         <div class="jor-card cli-lista">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg> Meus clientes</h3>
           <label for="buscaCliente">Buscar</label>
-          <input type="search" id="buscaCliente" maxlength="60" placeholder="Nome ou telefone">
+          <input type="search" id="buscaCliente" maxlength="60" autocomplete="off" placeholder="Nome ou telefone">
+          <div id="blocoOrdemClientes" hidden>
+            <label for="ordemClientes">Ordenar por</label>
+            <select id="ordemClientes"><option value="nome">Nome</option><option value="visita">Última visita</option><option value="gasto">Quem mais gastou</option></select>
+          </div>
           <ul id="listaClientes" class="historico"></ul>
         </div>
         <div class="jor-card cli-historico" id="blocoHistoricoCliente" hidden>
@@ -1114,7 +1127,7 @@
             <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Resumo do veículo</h3>
             <div id="resumoGaragem" class="gar-numeros"></div>
             <div class="gar-atalhos">
-              <a class="btn-principal" href="#/garagem/combustivel"><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg> Calcular e registrar abastecimento</a>
+              <a class="btn-principal" href="#/garagem/combustivel"><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg> Registrar abastecimento</a>
               <a class="btn-secundario" href="#/garagem/manutencao"><svg class="icone" aria-hidden="true"><use href="#i-wrench"/></svg> Registrar manutenção</a>
               <a class="btn-secundario" href="#/garagem/historico"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Ver histórico do veículo</a>
             </div>
@@ -1142,11 +1155,35 @@
       <!-- Combustível (antiga página própria): calculadora, registro e histórico de abastecimentos do veículo selecionado.
            Mantém id="sec-combustivel" (endereços antigos) e class="comb" (estilos da etapa 7). -->
       <div class="gar-area comb" data-pagina="garagem" data-area="garagem/combustivel" id="sec-combustivel">
-        <p class="dica gar-intro">Calcule o custo de combustível de um trajeto e registre seus abastecimentos. O cálculo é só uma estimativa; o abastecimento registrado é o que foi pago e entra nas despesas.</p>
+        <p class="dica gar-intro">Registre o que você paga no posto. A calculadora de trajeto, mais abaixo, é só uma estimativa.</p>
 
         <div class="jor-card comb-resumo">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg> Resumo do combustível</h3>
           <div id="resumoCombustivel" class="gar-numeros"></div>
+        </div>
+
+        <div class="jor-card comb-abastecimento">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg> Registrar abastecimento</h3>
+          <form id="formAbastecimento" novalidate>
+            <p class="dica">Para o veículo selecionado. Informe o KM do hodômetro, os litros e o valor pago: o preço por litro é calculado e a despesa entra no Financeiro. A estimativa de consumo considera abastecimentos completos (método tanque cheio).</p>
+            <div class="linha">
+              <div><label for="kmCombDespesa">KM atual do veículo</label><input type="number" id="kmCombDespesa" min="0.1" step="0.1" inputmode="decimal" placeholder="Ex.: 37450"></div>
+              <div><label for="litrosCombDespesa">Litros abastecidos</label><input type="number" id="litrosCombDespesa" min="0.01" step="0.01" inputmode="decimal" placeholder="Ex.: 8,5"></div>
+            </div>
+            <div class="linha-2">
+              <div><label for="valorAbastecimento">Valor pago (R$)</label><input type="number" id="valorAbastecimento" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+              <div><label for="dataAbastecimento">Data</label><input type="date" id="dataAbastecimento"></div>
+            </div>
+            <div><label for="kmInicialCombDespesa">KM inicial de referência (primeiro registro)</label><input type="number" id="kmInicialCombDespesa" min="0" step="0.1" inputmode="decimal" placeholder="KM anterior do hodômetro"></div>
+            <p id="precoPorLitro" class="dica" role="status"></p>
+            <p id="mensagemAbastecimento" class="aviso" role="status"></p>
+            <button type="submit" class="btn-principal">Registrar abastecimento</button>
+          </form>
+        </div>
+
+        <div class="jor-card comb-historico">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Histórico de abastecimentos</h3>
+          <ul id="listaCombustivel" class="historico"></ul>
         </div>
 
         <form id="formCombustivel" class="comb-grade" novalidate>
@@ -1172,29 +1209,6 @@
           </div>
         </form>
 
-        <div class="jor-card comb-abastecimento">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-fuel"/></svg> Registrar abastecimento</h3>
-          <form id="formAbastecimento" novalidate>
-            <p class="dica">Para o veículo selecionado. Informe o KM do hodômetro, os litros e o valor pago: o preço por litro é calculado e a despesa entra no Financeiro. A estimativa de consumo considera abastecimentos completos (método tanque cheio).</p>
-            <div class="linha">
-              <div><label for="kmCombDespesa">KM atual do veículo</label><input type="number" id="kmCombDespesa" min="0.1" step="0.1" inputmode="decimal" placeholder="Ex.: 37450"></div>
-              <div><label for="litrosCombDespesa">Litros abastecidos</label><input type="number" id="litrosCombDespesa" min="0.01" step="0.01" inputmode="decimal" placeholder="Ex.: 8,5"></div>
-              <div><label for="valorAbastecimento">Valor pago (R$)</label><input type="number" id="valorAbastecimento" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00"></div>
-            </div>
-            <div class="linha-2">
-              <div><label for="kmInicialCombDespesa">KM inicial de referência (primeiro registro)</label><input type="number" id="kmInicialCombDespesa" min="0" step="0.1" inputmode="decimal" placeholder="KM anterior do hodômetro"></div>
-              <div><label for="dataAbastecimento">Data</label><input type="date" id="dataAbastecimento"></div>
-            </div>
-            <p id="mensagemAbastecimento" class="aviso" role="status"></p>
-            <button type="submit" class="btn-principal">Registrar abastecimento</button>
-          </form>
-        </div>
-
-        <div class="jor-card comb-historico">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Histórico de abastecimentos</h3>
-          <ul id="listaCombustivel" class="historico"></ul>
-        </div>
-
         <div class="jor-card comb-historico">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-route"/></svg> Cálculos de trajeto (estimativas)</h3>
           <p class="dica">Não contam como abastecimento, consumo ou gasto do veículo. Ficam neste aparelho e no backup.</p>
@@ -1217,15 +1231,15 @@
               <div><label for="descManut" id="rotuloDescManut">Descrição (opcional)</label><input type="text" id="descManut" maxlength="60" placeholder="Ex.: Troca de vela"></div>
             </div>
             <div class="linha">
-              <div><label for="valorManut">Valor (R$)</label><input type="number" id="valorManut" min="0" step="0.01" inputmode="decimal"></div>
+              <div><label for="valorManut">Valor (R$)</label><input type="number" id="valorManut" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
               <div><label for="dataManut">Data</label><input type="date" id="dataManut"></div>
               <div><label for="kmManut">Km do veículo</label><input type="number" id="kmManut" min="0" step="1" inputmode="numeric"></div>
             </div>
             <div class="linha-2">
-              <div><label for="lembreteKm">Lembrar daqui a (km) – opcional</label><input type="number" id="lembreteKm" min="1" step="1" inputmode="numeric" placeholder="Ex.: 3000"></div>
-              <div><label for="lembreteData">Lembrar na data – opcional</label><input type="date" id="lembreteData"></div>
+              <div><label for="lembreteKm">Avisar daqui a (km)</label><input type="number" id="lembreteKm" min="1" step="1" inputmode="numeric" placeholder="Ex.: 3000"></div>
+              <div><label for="lembreteData">Avisar na data</label><input type="date" id="lembreteData"></div>
             </div>
-            <p class="dica">Se houver valor, ele entra automaticamente nas despesas (categoria Manutenção veicular).</p>
+            <p class="dica">Os avisos são opcionais. Se houver valor, ele entra automaticamente nas despesas (categoria Manutenção veicular).</p>
             <p id="mensagemManut" class="aviso" role="status"></p>
             <button type="submit" class="btn-principal">Registrar manutenção</button>
           </form>
@@ -1440,7 +1454,7 @@
         <form id="formObjetivo" novalidate>
           <div class="linha-2">
             <div><label for="nomeObjetivo">Objetivo</label><input type="text" id="nomeObjetivo" maxlength="40" placeholder="Ex.: Reserva de emergência"></div>
-            <div><label for="metaObjetivo">Valor desejado (R$)</label><input type="number" id="metaObjetivo" min="0.01" step="0.01" inputmode="decimal"></div>
+            <div><label for="metaObjetivo">Valor desejado (R$)</label><input type="number" id="metaObjetivo" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00"></div>
           </div>
           <button type="submit" class="btn-secundario btn-largo-topo">Criar objetivo</button>
         </form>
@@ -1449,6 +1463,7 @@
 
       <div class="cof-lista-bloco">
         <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-target"/></svg> Meus objetivos</h3>
+        <p id="cofTotal" class="cof-total" hidden></p>
         <div id="listaObjetivos"></div>
       </div>
     </section>
@@ -1758,6 +1773,7 @@
         <button type="button" id="btnImportar" class="btn-secundario"><svg class="icone" aria-hidden="true"><use href="#i-upload"/></svg> Importar backup</button>
         <input type="file" id="arquivoImportar" accept=".json,application/json" hidden>
       </div>
+      <p id="ultimoBackup" class="dica"></p>
       <p id="mensagemBackup" class="aviso" role="status"></p>
 
       <!-- Restauração interrompida (copias.js) -->
@@ -1819,6 +1835,7 @@
         <label for="buscaAjuda">Procurar na Ajuda</label>
         <input type="search" id="buscaAjuda" maxlength="60" autocomplete="off" placeholder="Ex.: senha, recibo, combustível">
         <p id="semRespostaAjuda" class="dica" role="status"></p>
+        <div id="indiceAjuda" class="ajuda-indice" role="group" aria-label="Ir para o assunto"></div>
       </div>
 
       <div class="jor-card ajuda-intro">
@@ -1880,7 +1897,7 @@
           </details>
           <details class="ajuda-item">
             <summary>Como cadastro uma conta que se repete todo mês?</summary>
-            <p>No <a href="#/financeiro">Financeiro</a>, em Contas que se repetem, informe o nome, o valor e o dia do vencimento. Se for parcelada, diga em quantas parcelas. Todo mês ela aparece ali: toque em Lançar, confira o valor e confirme, ou pule o mês. O Movix não paga a conta nem lança nada sozinho. O vencimento aparece nos alertas do Início quando você abre o app.</p>
+            <p>No <a href="#/financeiro">Financeiro</a>, em Contas que se repetem, informe o nome, o valor e o dia do vencimento. Se for parcelada, diga o total de parcelas e quantas já pagou: o Movix numera as próximas e mostra quantas faltam. Todo mês ela aparece ali: toque em Lançar, confira o valor e confirme, ou pule o mês. O Movix não paga a conta nem lança nada sozinho. O vencimento aparece nos alertas do Início quando você abre o app.</p>
           </details>
           <details class="ajuda-item" data-modulo="garagem">
             <summary>Onde lanço combustível e outras despesas do veículo?</summary>
@@ -2271,6 +2288,7 @@
     </div>
   </dialog>
 
+  <button type="button" id="btnTopo" class="btn-topo" aria-label="Voltar ao topo" hidden>↑</button>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="registro.js"></script>
@@ -2283,7 +2301,7 @@
        Qualquer falha (arquivo ausente/HTTP, erro de execução, objeto ou função ausentes, rejeição, resposta diferente
        de "ok" ou módulo que não responde) mostra a tela de erro e NÃO carrega nem inicializa o app: sem fallback. */
     (function () {
-      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "contas.js", "cobranca.js", "nav.js"];
+      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "contas.js", "cobranca.js", "conforto.js", "nav.js"];
       var bloqueado = false, resolvido = false, preparando = false;
       window.__movixProtecaoLocal = true;
       function bloquear(detalhe) {

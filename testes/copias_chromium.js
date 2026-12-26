@@ -63,10 +63,10 @@ const srv = http.createServer((q, r) => { const u = decodeURIComponent(new URL(q
   await p.reload(); await pronto(p); igual("sumidos: só o marcado saiu, e não volta", [await p.evaluate(() => movimentacoes.length), await p.isVisible("#blocoSumidos")], [60, false]);
 
   // editar pela tela
-  await p.evaluate(() => { location.hash = "#/financeiro"; }); await p.locator("#listaHistorico .btn-editar:not(.btn-repetir)").first().scrollIntoViewIfNeeded(); await foto(p, "historico"); igual("histórico: 10 linhas, sem rolagem lateral", [await p.locator("#listaHistorico > li").count(), await larga(p)], [10, true]);
+  await p.evaluate(() => { location.hash = "#/financeiro"; }); await p.locator("#listaHistorico .btn-editar:not(.btn-repetir)").first().scrollIntoViewIfNeeded(); await foto(p, "historico"); igual("histórico: 10 linhas, sem rolagem lateral", [await p.locator("#listaHistorico > .item").count(), await larga(p)], [10, true]);
   await p.locator("#listaHistorico .btn-editar:not(.btn-repetir)").first().click(); await p.fill("#editar-valor", "77.7"); await foto(p, "editar"); await p.click("#btnEditarSalvar"); await p.waitForFunction(() => !document.getElementById("dlgEditar").open);
   await p.reload(); await pronto(p); igual("edição fica depois de recarregar", await p.evaluate(() => movimentacoes.filter((m) => m.valor === 77.7).length), 1);
-  await p.locator("#btnMaisHistorico").click(); igual("mostrar mais", [await p.locator("#listaHistorico > li").count(), await p.isVisible("#maisHistorico")], [60, false]);
+  await p.locator("#btnMaisHistorico").click(); igual("mostrar mais", [await p.locator("#listaHistorico > .item").count(), await p.isVisible("#maisHistorico")], [60, false]);
   await p.evaluate(() => { location.hash = "#/garagem/combustivel"; }); await p.locator("#listaCombustivel .btn-editar").scrollIntoViewIfNeeded(); await foto(p, "combustivel"); igual("combustível: sem rolagem lateral", await larga(p), true);
   await p.setViewportSize({ width: 1200, height: 800 }); await p.evaluate(() => { location.hash = "#/financeiro"; }); await p.locator("#listaHistorico .btn-editar:not(.btn-repetir)").first().scrollIntoViewIfNeeded(); await foto(p, "historico-largo");
   igual("aria-current não fica no elemento raiz", await p.evaluate(() => document.documentElement.hasAttribute("aria-current")), false);

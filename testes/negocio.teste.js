@@ -289,7 +289,7 @@ test("venda e comissão editadas em outro aparelho: o registro daqui acompanha, 
 
 test("raiz e www iguais, e o app carrega negocio.js", () => {
   for (const n of ["negocio.js", "script.js", "registro.js", "backup-local.js", "sync.js", "copias.js", "editar.js", "planos.js", "style.css"]) assert.equal(fs.readFileSync(path.join(RAIZ, n), "utf8") === fs.readFileSync(path.join(RAIZ, "www", n), "utf8"), true, n);
-  for (const p of ["", "www/"]) assert.match(fs.readFileSync(path.join(RAIZ, p + "index.html"), "utf8"), /"copias\.js", "negocio\.js", "agenda\.js", "contas\.js", "cobranca\.js", "nav\.js"\]/);
+  for (const p of ["", "www/"]) assert.match(fs.readFileSync(path.join(RAIZ, p + "index.html"), "utf8"), /"copias\.js", "negocio\.js", "agenda\.js", "contas\.js", "cobranca\.js", "conforto\.js", "nav\.js"\]/);
 });
 
 test("perda de estoque: baixa o estoque e tira o custo do lucro no dia, sem mexer no Financeiro; corrigir a contagem não mexe no lucro", async () => {
