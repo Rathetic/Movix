@@ -701,10 +701,11 @@ function iniciarFiltrosHistorico() {
   $("btnLimparFiltroHistorico").addEventListener("click", limparFiltroHistorico);
 }
 
-/* Partes que recolhem (details.recolher): no celular começam fechadas, para a tela caber em menos rolagem; no computador, abertas. */
+/* Partes que recolhem (details.recolher): no celular começam fechadas, para a tela caber em menos rolagem; no computador, abertas,
+   menos os formulários de cadastro (.recolher-form), que só tomariam espaço. */
 function abrirRecolhido(id) { for (let d = $(id).closest("details"); d; d = d.parentElement.closest("details")) d.open = true; }
 function iniciarRecolhidos() {
-  if (window.matchMedia && window.matchMedia("(min-width: 900px)").matches) document.querySelectorAll("details.recolher").forEach((d) => { d.open = true; });
+  if (window.matchMedia && window.matchMedia("(min-width: 900px)").matches) document.querySelectorAll("details.recolher:not(.recolher-form)").forEach((d) => { d.open = true; });
 }
 
 function renderizarHistorico() {
@@ -4001,8 +4002,7 @@ function renderizarAlertas() {
   const semana = calcularTotais(p[1].inicio, p[1].fim), mes = calcularTotais(p[2].inicio, p[2].fim);
   if (metaSemanal > 0) itens.push([semana.lucro >= metaSemanal ? "ok" : "neutro", "🎯 Meta semanal", Math.max(0, Math.round((semana.lucro / metaSemanal) * 100)) + "% • lucro " + moeda(semana.lucro) + " de " + moeda(metaSemanal)]);
   if (metaMensal > 0) itens.push([mes.lucro >= metaMensal ? "ok" : "neutro", "🎯 Meta mensal", Math.max(0, Math.round((mes.lucro / metaMensal) * 100)) + "% • lucro " + moeda(mes.lucro) + " de " + moeda(metaMensal)]);
-  itens.push(["neutro", "📈 Resumo da semana", "Ganhos " + moeda(semana.ganhos) + " • despesas " + moeda(semana.despesas) + " • lucro " + moeda(semana.lucro)]);
-  itens.push(["neutro", "📈 Resumo do mês", "Ganhos " + moeda(mes.ganhos) + " • despesas " + moeda(mes.despesas) + " • lucro " + moeda(mes.lucro)]);
+  $("sec-alertas").hidden = !itens.length;   // os totais da semana e do mês estão nos botões do topo do Início
   itens.forEach(([estado, titulo, detalhe]) => ul.append(criarItem(estado, titulo, detalhe, "")));
 }
 
@@ -4823,7 +4823,43 @@ async function aoEnviarFormulario(evento) {
   campoDescricao.value = "";
   campoValor.value = "";
   toast("Movimentação registrada!");
-  campoDescricao.focus();
+  if ($("dlgRegistrar").open) $("dlgRegistrar").close(); else campoDescricao.focus();
+}
+
+/* Registro rápido: o formulário do Financeiro (o mesmo, com o que já estava digitado) abre por cima do Início e volta para o lugar ao fechar. */
+function abrirRegistro(ev) {
+  const janela = $("dlgRegistrar");
+  if (typeof janela.showModal !== "function") return;   // navegador antigo: o link leva ao Financeiro
+  ev.preventDefault();
+  $("vagaRegistro").append(form);
+  janela.showModal();
+  campoValor.focus();
+}
+function iniciarRegistroRapido() {
+  const janela = $("dlgRegistrar"), casa = form.parentElement, fechar = () => { if (janela.open) janela.close(); };
+  $("btnRegistrarAqui").addEventListener("click", abrirRegistro);
+  $("btnRegistrarFechar").addEventListener("click", fechar);
+  janela.addEventListener("close", () => { mostrarErro(""); casa.append(form); });
+  window.addEventListener("hashchange", fechar);   // link da Garagem dentro do formulário, ou o voltar do navegador
+}
+
+/* Busca da Ajuda: mostra só as perguntas em que todas as palavras aparecem, na pergunta ou na resposta. */
+function buscarNaAjuda() {
+  const palavras = semAcento($("buscaAjuda").value).split(/\s+/).filter(Boolean);
+  let achadas = 0;
+  document.querySelectorAll(".ajuda-topico").forEach((topico) => {
+    const itens = [...topico.querySelectorAll(".ajuda-item")];
+    let noTopico = 0;
+    itens.forEach((item) => {
+      const texto = semAcento(item.textContent), fica = palavras.every((p) => texto.includes(p));
+      item.classList.toggle("fora-da-busca", !fica);
+      if (fica && !item.hidden && !topico.hidden) noTopico++;
+    });
+    topico.classList.toggle("fora-da-busca", itens.length > 0 && !noTopico);
+    achadas += noTopico;
+  });
+  $("sec-ajuda").classList.toggle("buscando", palavras.length > 0);
+  $("semRespostaAjuda").textContent = !palavras.length ? "" : achadas ? (achadas === 1 ? "1 resposta." : achadas + " respostas.") : "Nada encontrado. Tente outra palavra ou escreva para nós, no fim da página.";
 }
 
 async function aoClicarNoHistorico(evento) {
@@ -4909,6 +4945,8 @@ function iniciar() {
   $("btnMaisHistorico").addEventListener("click", mostrarMaisHistorico);
   iniciarFiltrosHistorico();
   iniciarRecolhidos();
+  iniciarRegistroRapido();
+  $("buscaAjuda").addEventListener("input", buscarNaAjuda);
 
   // Meta semanal e palavra de incentivo
   document.getElementById("btnSalvarMeta").addEventListener("click", aoSalvarMeta);

@@ -11,7 +11,10 @@ test("www/index.html = index.html da raiz + a linha do capacitor.js, logo depois
   assert.equal(www.split(LINHA).length, 2, "www/index.html precisa carregar capacitor.js uma vez: sem ele não há GPS nativo nem exportação de backup no Android");
   assert.ok(!raiz.includes("capacitor.js"), "o site não usa capacitor.js");
   assert.ok(www.includes('<script src="config.js"></script>\n' + LINHA));
-  assert.equal(www.replace(LINHA, ""), raiz);
+  // desde o PR 37 a política de segurança (CSP) do site é mais restritiva que a do app: só essa linha pode mudar
+  const semCsp = (h) => h.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, "<csp>");
+  assert.ok(semCsp(raiz).includes("<csp>") && semCsp(www).includes("<csp>"));
+  assert.equal(semCsp(www.replace(LINHA, "")), semCsp(raiz));
 });
 test("os demais arquivos de www/ são idênticos aos da raiz (só capacitor.js é exclusivo de www/)", () => {
   const lista = arquivos(WWW).filter((f) => f !== "index.html" && f !== "capacitor.js");
