@@ -401,10 +401,10 @@ html.nav-pronta:not(.lobby-ativo) .container > [data-pagina]:not(.pagina-ativa) 
   .mais-grade a[aria-current="page"]::before { box-shadow: 0 0 0 3px var(--violeta-claro); }
 }
 @media (min-width: 701px) and (max-width: 1119px) { .menu .so-larga { display: none; } }
-/* Com o menu largo, estas três já estão à vista: saem do "Mais" */
+/* Com o menu largo, estas quatro já estão à vista: saem do "Mais" */
 @media (min-width: 1120px) {
-  .mais-grade :is([data-rota="clientes"], [data-rota="recebimentos"], [data-rota="garagem"]) { display: none; }
-  html:is([data-rota="clientes"], [data-rota="recebimentos"], [data-rota="garagem"]) .menu-mais-botao.tem-ativo:not([aria-expanded="true"]) { border-color: rgba(255, 255, 255, .28); box-shadow: none; }
+  .mais-grade :is([data-rota="agenda"], [data-rota="clientes"], [data-rota="recebimentos"], [data-rota="garagem"]) { display: none; }
+  html:is([data-rota="agenda"], [data-rota="clientes"], [data-rota="recebimentos"], [data-rota="garagem"]) .menu-mais-botao.tem-ativo:not([aria-expanded="true"]) { border-color: rgba(255, 255, 255, .28); box-shadow: none; }
 }
 @keyframes abrir-mais { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
 
@@ -1524,6 +1524,7 @@ html[data-atividade="corrida"] .so-entrega { display: none; }
 @media (max-width: 700px) { html.teclado-aberto .menu-inferior { display: none; } }
 @media (min-width: 900px) {
   .serv-grade { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .serv-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-content: start; }   /* cada coluna desce no próprio ritmo, sem buracos */
 }
 
 /* ===== Clientes (MOVIX 2.0, etapa 6) ===== */
@@ -1715,7 +1716,8 @@ html:not(.tela-auth) .jor-cabecalho .jor-sub { margin-top: 6px; color: #dedae8; 
 .jor-cabecalho .jor-status { border: 0; background: rgba(10, 8, 18, .8) !important; }
 [data-pagina="jornada"], .mais-grade [data-rota="jornada"] { --foto: url("img/tela-jornada.webp"); }
 [data-pagina="servicos"], .mais-grade [data-rota="servicos"] { --foto: url("img/tela-servicos.webp"); }
-[data-pagina="clientes"], .mais-grade [data-rota="clientes"], [data-pagina="agenda"], .mais-grade [data-rota="agenda"] { --foto: url("img/tela-clientes.webp"); }
+[data-pagina="clientes"], .mais-grade [data-rota="clientes"] { --foto: url("img/tela-clientes.webp"); }
+[data-pagina="agenda"], .mais-grade [data-rota="agenda"] { --foto: url("img/tela-agenda.webp"); }
 [data-pagina="financeiro"], .mais-grade [data-rota="financeiro"] { --foto: url("img/tela-financeiro.webp"); }
 [data-pagina="recebimentos"], .mais-grade [data-rota="recebimentos"] { --foto: url("img/tela-recebimentos.webp"); }
 [data-pagina="graficos"], .mais-grade [data-rota="graficos"] { --foto: url("img/tela-graficos.webp"); }
@@ -1869,3 +1871,28 @@ html:not(.sem-modulo-jornada) .menu-inferior [data-rota="agenda"], html:not(.sem
 .cli-sumidos li > span { min-width: 0; overflow-wrap: anywhere; }
 .item.com-acoes > .rec-forma { flex: 1 1 100%; margin: 0; }
 #dicaTaxa { margin: var(--sp-1) 0 var(--sp-3); }
+
+/* Colunas do computador: no celular elas somem e os cartões seguem esta ordem */
+@media (max-width: 899px) {
+  .serv-col { display: contents; }
+  .serv-resumo, .cli-resumo, .rec-saldos { order: 1; }
+  .serv-lista, .cli-lista, .rec-pagamento { order: 2; }
+  .serv-catalogo, .cli-historico, .rec-fontes { order: 3; }
+  #cardProdutos, .cli-fidelidade, .rec-atendimentos { order: 4; }
+  #cardComissoes { order: 5; }
+}
+
+/* Registro rápido e busca da Ajuda */
+#dlgRegistrar form .btn-principal { margin-top: var(--sp-3); } #dlgRegistrar .linha + .dica { margin-top: var(--sp-3); }
+@media (max-width: 700px) { #dlgRegistrar .linha { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ajuda-busca label { display: block; }
+.ajuda-busca .dica:empty { display: none; }
+.fora-da-busca, .ajuda.buscando .ajuda-intro { display: none; }
+
+/* Início no computador: "Resumo de hoje" e "Desempenho" lado a lado */
+@media (min-width: 900px) {
+  html[data-rota="inicio"]:not(.lobby-ativo) .container { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  html[data-rota="inicio"]:not(.lobby-ativo) .container > * { grid-column: 1 / -1; }
+  html[data-rota="inicio"]:not(.lobby-ativo) .container > .meia { grid-column: auto; }
+}
+@media (max-width: 700px) { html:not(.tela-auth) .agenda .jor-cabecalho .jor-titulo-bloco { max-width: 172px; } }   /* o calendário da pintura fica ao lado do texto */

@@ -40,6 +40,6 @@ test("o atalho Planos do topo nasce escondido, aparece no site com vendas e nunc
   } finally { app.fechar(); }
 });
 test("cada tela tem a sua pintura, leve, na raiz, em www e na lista para abrir sem internet", () => {
-  const css = ler("style.css"), usadas = [...new Set(css.match(/img\/tela-[a-z]+\.webp/g))]; assert.equal(usadas.length, 15);
+  const css = ler("style.css"), usadas = [...new Set(css.match(/img\/tela-[a-z]+\.webp/g))]; assert.equal(usadas.length, 16);
   for (const a of usadas) { assert.ok(ler("sw.js").includes('"' + a + '"'), a); for (const p of ["", "www/"]) assert.ok(fs.statSync(path.join(RAIZ, p + a)).size < 70000, p + a); }
 });

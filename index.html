@@ -41,7 +41,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=28">
+  <link rel="stylesheet" href="style.css?v=29">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script>
@@ -334,7 +334,7 @@
         <span class="ola-rosto" aria-hidden="true"></span>
         <p><b>Movix</b><span id="olaFrase"></span></p>
       </div>
-      <a href="#/financeiro" class="ola-registrar" data-com-registro><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar ganho ou despesa</a>
+      <a href="#/financeiro" class="ola-registrar" id="btnRegistrarAqui" data-com-registro><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar ganho ou despesa</a>
       <!-- INSTALAR (script.js, iniciarInstalar): só no site, quando o navegador permite instalar e ainda não foi instalado -->
       <div class="instalar" id="cartaoInstalar" data-com-registro role="region" aria-labelledby="instalarTitulo" hidden>
         <img src="img/icon-192.png" width="56" height="56" alt="" loading="lazy">
@@ -408,7 +408,7 @@
     </section>
 
 
-    <section data-pagina="inicio" class="painel" id="sec-hoje" data-com-registro>
+    <section data-pagina="inicio" class="painel meia" id="sec-hoje" data-com-registro>
       <details class="recolher" id="recHoje">
       <summary><h2><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Resumo de hoje</h2></summary>
       <div id="resumoDia" class="periodo"></div>
@@ -558,7 +558,7 @@
       </div>
     </section>
 
-    <section data-pagina="inicio" class="painel" data-com-registro>
+    <section data-pagina="inicio" class="painel meia" data-com-registro>
       <details class="recolher" id="recDesempenho">
       <summary><h2><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Desempenho</h2></summary>
       <div id="blocoDesempenho" class="periodo"></div>
@@ -727,6 +727,7 @@
       </header>
 
       <div class="serv-grade">
+        <div class="serv-col">
         <div class="jor-card serv-atendimento">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar atendimento</h3>
           <div id="avisoHorario" class="ag-aviso" role="status" hidden><p id="textoHorario"></p><button type="button" id="btnSoltarHorario" class="btn-link">Não é deste horário</button></div>
@@ -781,17 +782,53 @@
             <button type="button" id="btnOutroAtendimento" class="btn-link" hidden>Registrar outro igual</button>
           </form>
         </div>
-
-        <div class="jor-card serv-resumo">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Resumo</h3>
-          <div id="resumoServicos" class="gar-numeros"></div>
-        </div>
-
         <div class="jor-card serv-lista">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Atendimentos</h3>
           <ul id="listaAtendimentos" class="historico"></ul>
         </div>
-
+        <div class="jor-card" id="cardComissoes" hidden>
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg> Comissões <span class="selo-premium">PRO</span></h3>
+          <p id="somenteLeituraComissoes" class="dica" hidden>Cadastrar profissionais e pagar comissões é do PRO. O que você já registrou continua aqui para consultar, editar e excluir.</p>
+          <div id="formulariosComissoes">
+            <details class="pro-bloco">
+              <summary>Cadastrar profissional</summary>
+              <form id="formProfissional" novalidate>
+                <div class="linha-2">
+                  <div><label for="profNome">Nome</label><input type="text" id="profNome" maxlength="60" placeholder="Ex.: João"></div>
+                  <div><label for="profPercentual">Comissão (%)</label><input type="number" id="profPercentual" min="0" max="100" step="0.01" inputmode="decimal" placeholder="40"></div>
+                </div>
+                <p class="dica">A comissão é calculada sobre o valor cobrado e sai do lucro no dia do atendimento, mesmo antes de você pagar. Mudar a porcentagem depois não altera os atendimentos já registrados.</p>
+                <p id="mensagemProfissional" class="aviso" role="status"></p>
+                <button type="submit" class="btn-secundario">Cadastrar profissional</button>
+              </form>
+            </details>
+            <details class="pro-bloco" id="blocoPagComissao">
+              <summary>Registrar pagamento de comissão</summary>
+              <form id="formPagComissao" novalidate>
+                <label for="pagComProfissional">Profissional</label>
+                <select id="pagComProfissional"></select>
+                <div class="linha-2">
+                  <div><label for="pagComValor">Valor pago (R$)</label><input type="number" id="pagComValor" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+                  <div><label for="pagComData">Data</label><input type="date" id="pagComData"></div>
+                </div>
+                <p class="dica">O pagamento entra no Financeiro como despesa do trabalho.</p>
+                <p id="mensagemPagComissao" class="aviso" role="status"></p>
+                <button type="submit" id="btnPagComissao" class="btn-principal">Registrar pagamento</button>
+              </form>
+            </details>
+          </div>
+          <ul id="listaProfissionais" class="historico"></ul>
+          <details class="pro-bloco">
+            <summary>Pagamentos registrados</summary>
+            <ul id="listaPagComissoes" class="historico"></ul>
+          </details>
+        </div>
+        </div>
+        <div class="serv-col">
+        <div class="jor-card serv-resumo">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Resumo</h3>
+          <div id="resumoServicos" class="gar-numeros"></div>
+        </div>
         <div class="jor-card serv-catalogo">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Meus serviços</h3>
           <details class="recolher recolher-form" id="recServico">
@@ -809,7 +846,6 @@
           </details>
           <ul id="listaServicos" class="historico"></ul>
         </div>
-
         <!-- PRODUTOS E MATERIAIS e COMISSÕES (PRO, negocio.js): aparecem só com o PRO, ou se já houver dados de quando a conta era PRO -->
         <div class="jor-card" id="cardProdutos" hidden>
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Produtos e materiais <span class="selo-premium">PRO</span></h3>
@@ -855,43 +891,6 @@
             <ul id="listaMovProdutos" class="historico"></ul>
           </details>
         </div>
-
-        <div class="jor-card" id="cardComissoes" hidden>
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg> Comissões <span class="selo-premium">PRO</span></h3>
-          <p id="somenteLeituraComissoes" class="dica" hidden>Cadastrar profissionais e pagar comissões é do PRO. O que você já registrou continua aqui para consultar, editar e excluir.</p>
-          <div id="formulariosComissoes">
-            <details class="pro-bloco">
-              <summary>Cadastrar profissional</summary>
-              <form id="formProfissional" novalidate>
-                <div class="linha-2">
-                  <div><label for="profNome">Nome</label><input type="text" id="profNome" maxlength="60" placeholder="Ex.: João"></div>
-                  <div><label for="profPercentual">Comissão (%)</label><input type="number" id="profPercentual" min="0" max="100" step="0.01" inputmode="decimal" placeholder="40"></div>
-                </div>
-                <p class="dica">A comissão é calculada sobre o valor cobrado e sai do lucro no dia do atendimento, mesmo antes de você pagar. Mudar a porcentagem depois não altera os atendimentos já registrados.</p>
-                <p id="mensagemProfissional" class="aviso" role="status"></p>
-                <button type="submit" class="btn-secundario">Cadastrar profissional</button>
-              </form>
-            </details>
-            <details class="pro-bloco" id="blocoPagComissao">
-              <summary>Registrar pagamento de comissão</summary>
-              <form id="formPagComissao" novalidate>
-                <label for="pagComProfissional">Profissional</label>
-                <select id="pagComProfissional"></select>
-                <div class="linha-2">
-                  <div><label for="pagComValor">Valor pago (R$)</label><input type="number" id="pagComValor" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
-                  <div><label for="pagComData">Data</label><input type="date" id="pagComData"></div>
-                </div>
-                <p class="dica">O pagamento entra no Financeiro como despesa do trabalho.</p>
-                <p id="mensagemPagComissao" class="aviso" role="status"></p>
-                <button type="submit" id="btnPagComissao" class="btn-principal">Registrar pagamento</button>
-              </form>
-            </details>
-          </div>
-          <ul id="listaProfissionais" class="historico"></ul>
-          <details class="pro-bloco">
-            <summary>Pagamentos registrados</summary>
-            <ul id="listaPagComissoes" class="historico"></ul>
-          </details>
         </div>
       </div>
     </section>
@@ -966,6 +965,7 @@
       </header>
 
       <div class="serv-grade">
+        <div class="serv-col">
         <div class="jor-card cli-novo">
           <details class="recolher" id="recClienteNovo">
           <summary><h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Novo cliente</h3></summary>
@@ -982,19 +982,23 @@
           </form>
           </details>
         </div>
-
-        <div class="jor-card cli-resumo">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Resumo</h3>
-          <div id="resumoClientes" class="gar-numeros"></div>
-        </div>
-
         <div class="jor-card cli-lista">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg> Meus clientes</h3>
           <label for="buscaCliente">Buscar</label>
           <input type="search" id="buscaCliente" maxlength="60" placeholder="Nome ou telefone">
           <ul id="listaClientes" class="historico"></ul>
         </div>
-
+        <div class="jor-card cli-historico" id="blocoHistoricoCliente" hidden>
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> <span id="tituloHistoricoCliente">Histórico</span></h3>
+          <div id="infoCliente" class="periodo"></div>
+          <ul id="listaHistoricoCliente" class="historico"></ul>
+        </div>
+        </div>
+        <div class="serv-col">
+        <div class="jor-card cli-resumo">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Resumo</h3>
+          <div id="resumoClientes" class="gar-numeros"></div>
+        </div>
         <div class="jor-card cli-fidelidade" data-modulo="fidelidade">
           <details class="recolher" id="recFidelidade">
           <summary><h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Programa de fidelidade</h3></summary>
@@ -1024,11 +1028,6 @@
           <a id="linkProgramaExtraPro" class="btn-secundario" href="#/planos" hidden>Conhecer o PRO</a>
           </details>
         </div>
-
-        <div class="jor-card cli-historico" id="blocoHistoricoCliente" hidden>
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> <span id="tituloHistoricoCliente">Histórico</span></h3>
-          <div id="infoCliente" class="periodo"></div>
-          <ul id="listaHistoricoCliente" class="historico"></ul>
         </div>
       </div>
     </section>
@@ -1337,6 +1336,7 @@
       </header>
 
       <div class="serv-grade">
+        <div class="serv-col">
         <div class="jor-card rec-resumo">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Resumo</h3>
           <label for="recPeriodo">Período</label>
@@ -1347,14 +1347,6 @@
           </select>
           <div id="resumoRecebimentos" class="periodo resultado"></div>
         </div>
-
-        <div class="jor-card rec-saldos">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clock"/></svg> A receber das fontes</h3>
-          <p class="rec-total">Total a receber: <strong id="totalAReceber">R$ 0,00</strong></p>
-          <ul id="listaSaldosFontes" class="historico"></ul>
-          <p class="dica">Saldo = ganhos lançados dos turnos ligados à fonte − pagamentos que ela já fez, desde a data de início da fonte. O total soma só as fontes ativas com saldo positivo.</p>
-        </div>
-
         <div class="jor-card rec-pagamento">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar pagamento recebido</h3>
           <details class="recolher recolher-form" id="recPagamento">
@@ -1375,7 +1367,18 @@
           </details>
           <ul id="listaPagamentosFonte" class="historico"></ul>
         </div>
-
+        <div class="jor-card rec-atendimentos" data-modulo="servicos">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg> Atendimentos a receber</h3>
+          <ul id="listaAtendAReceber" class="historico"></ul>
+        </div>
+        </div>
+        <div class="serv-col">
+        <div class="jor-card rec-saldos">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clock"/></svg> A receber das fontes</h3>
+          <p class="rec-total">Total a receber: <strong id="totalAReceber">R$ 0,00</strong></p>
+          <ul id="listaSaldosFontes" class="historico"></ul>
+          <p class="dica">Saldo = ganhos lançados dos turnos ligados à fonte − pagamentos que ela já fez, desde a data de início da fonte. O total soma só as fontes ativas com saldo positivo.</p>
+        </div>
         <div class="jor-card rec-fontes">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-wallet"/></svg> Fontes de recebimento</h3>
           <form id="formFonte" novalidate>
@@ -1408,10 +1411,6 @@
           </form>
           <ul id="listaFontes" class="historico"></ul>
         </div>
-
-        <div class="jor-card rec-atendimentos" data-modulo="servicos">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg> Atendimentos a receber</h3>
-          <ul id="listaAtendAReceber" class="historico"></ul>
         </div>
       </div>
     </section>
@@ -1805,6 +1804,12 @@
         </div>
       </header>
 
+      <div class="ajuda-busca" role="search">
+        <label for="buscaAjuda">Procurar na Ajuda</label>
+        <input type="search" id="buscaAjuda" maxlength="60" autocomplete="off" placeholder="Ex.: senha, recibo, combustível">
+        <p id="semRespostaAjuda" class="dica" role="status"></p>
+      </div>
+
       <div class="jor-card ajuda-intro">
         <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-route"/></svg> Primeiros passos</h3>
         <ol class="ajuda-passos">
@@ -2196,6 +2201,13 @@
       <button type="submit" id="btnEditarSalvar" class="btn-principal">Salvar alteração</button>
       <button type="button" id="btnEditarCancelar" class="btn-secundario">Cancelar</button>
     </form>
+  </dialog>
+
+  <!-- REGISTRO RÁPIDO (script.js, abrirRegistro): recebe o próprio formulário do Financeiro, sem sair do Início -->
+  <dialog id="dlgRegistrar" class="dlg-turno" aria-labelledby="tituloRegistrar">
+    <h3 id="tituloRegistrar">Registrar ganho ou despesa</h3>
+    <div id="vagaRegistro"></div>
+    <button type="button" id="btnRegistrarFechar" class="btn-secundario">Cancelar</button>
   </dialog>
 
   <!-- REGISTROS QUE SUMIRAM (copias.js) -->
