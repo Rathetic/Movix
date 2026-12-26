@@ -14,6 +14,7 @@ produtos ou comissões continua vendo, editando e excluindo o que gravou, sem ca
 | Venda de produto | Lança ganho "Venda de produto" no Financeiro |
 | Compra de produto | Atualiza o custo do produto. Lançar no Financeiro ("Outros") é opcional |
 | Custo e lucro | O custo do produto vendido e do material usado sai do lucro no dia da venda ou do uso, com o valor guardado no registro. A compra lançada continua no Financeiro como saída de dinheiro, fora das despesas e do lucro (decisão de 24/12/2026) |
+| Perda de estoque | "Perdi ou venceu" baixa o estoque e tira o custo do lucro no dia da perda, na categoria "Perda de estoque". Não lança saída de dinheiro. É gravada como ajuste com `perda: true` |
 | Registro sem custo salvo | Não desconta nada e nenhum valor é inventado. O cartão de produtos avisa quantos são; editar a venda permite informar o custo |
 | Estoque | É calculado (entradas, vendas, ajustes e materiais usados), nunca digitado por cima. Pode ficar negativo, com aviso |
 | Material usado no atendimento | Baixa o estoque e guarda o custo do dia. Não gera cobrança nem lançamento no Financeiro |
@@ -31,7 +32,7 @@ Trabalho dá o lucro das telas; o pagamento da comissão sai como "Já descontad
 
 Limites:
 - Outro aparelho da mesma conta não recebe atendimentos nem estoque: lá, a comissão só conta quando o pagamento é lançado, e o custo, quando a compra é lançada.
-- "Corrigir o estoque" (perda, quebra, vencimento) não mexe no lucro.
+- "Corrigir a contagem" não mexe no lucro. Baixas feitas por ali antes de existir "Perdi ou venceu" continuam assim: nada do passado muda sozinho.
 - Uma compra digitada à mão no Financeiro continua sendo despesa comum.
 
 As quatro listas novas ficam no aparelho, no backup e nas cópias automáticas. Só são sincronizadas se a pessoa ligar "Sincronizar clientes e serviços" em Conta (sync.js 7.1; no servidor, tabela registros_negocio, migration 021).
