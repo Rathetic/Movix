@@ -1489,7 +1489,7 @@ html.tela-auth #blocoPerfil { display: none; }
 .item.com-acoes .info + .valor { flex: 1 1 100%; text-align: left; }
 .item.com-acoes > button { flex: 1 1 0; min-width: 0; min-height: var(--alvo-toque, 44px); margin: 0; padding: var(--sp-2) var(--sp-2);
   display: inline-flex; align-items: center; justify-content: center; text-align: center; line-height: 1.2; white-space: normal; }
-@media (max-width: 360px) { .item.com-acoes > button { flex-basis: 100%; } }
+@media (max-width: 330px) { .item.com-acoes > button { flex-basis: 100%; } }
 .fonte-classificar { margin-top: var(--sp-2); width: 100%; }
 #listaFontes { margin-top: var(--sp-3); }
 /* Cadastro de fontes: chips das plataformas e calculadora de tarifa */
@@ -1992,4 +1992,33 @@ html:not(.sem-modulo-jornada) .menu-inferior [data-rota="agenda"], html:not(.sem
   .gar-veiculo { grid-column: 1; grid-row: 1 / 3; } .gar-resumo { grid-column: 2; grid-row: 1; } .gar-hodometro { grid-column: 2; grid-row: 2; }
   .gar-veiculo { display: flex; flex-direction: column; } .gar-veiculo > * { flex: none; } .gar-veiculo > #btnExcluirVeiculo { margin-top: auto; align-self: flex-start; }
   .comb .comb-dados .linha-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ===== Celular com menos rolagem (só arrumação; computador fica igual) ===== */
+li.mais-historico { list-style: none; }
+@media (max-width: 700px) {
+  /* Relatório: cada período vira um cartão baixo, com os três valores lado a lado */
+  .financeiro .relatorio .periodo { flex-flow: row wrap; gap: var(--sp-1) var(--sp-2); padding: var(--sp-3) var(--sp-4); }
+  .financeiro .relatorio .periodo h3 { flex: 1 1 100%; margin-bottom: 0; }
+  .financeiro .relatorio .periodo p, .financeiro .relatorio .periodo p.l { flex: 1 1 28%; min-width: max-content; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0; margin: 0; padding: 0; border: 0; text-align: left; }
+  .financeiro .relatorio .periodo p.l > span:first-child, .financeiro .relatorio .periodo p > span:first-child { font-size: .75rem; font-weight: 500; color: var(--texto-suave); }
+  .financeiro .relatorio .periodo p.l > span:last-child, .financeiro .relatorio .periodo p > span:last-child { letter-spacing: -.02em; font-size: .92rem; font-weight: 700; text-align: left; white-space: nowrap; }
+  /* o primeiro campo (categoria) ocupa a linha; valor e data ficam lado a lado */
+  :is(.fin-lancar, #dlgRegistrar, .gar-outras) .linha { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :is(.fin-lancar, #dlgRegistrar, .gar-outras) .linha > :first-child { grid-column: 1 / -1; }
+  .gar .linha > :last-child:nth-child(odd):not(:first-child) { grid-column: 1 / -1; }
+  .item.com-acoes > button { padding-inline: var(--sp-1); }
+  #listaTurnos .item > button { flex: 1 1 calc(33% - 8px) !important; padding-inline: var(--sp-1); }
+}
+@media (min-width: 350px) and (max-width: 700px) {
+  .jor-card .linha-2:not(:has(> [hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+  .jor-card .linha-2 input[type="date"], .jor-card .linha-2 input[type="time"] { padding-inline: 10px; min-width: 0; }
+}
+@media (max-width: 380px) {
+  .financeiro .relatorio .periodo { gap: var(--sp-1) 6px; padding-inline: var(--sp-3); }
+  .financeiro .relatorio .periodo p.l > span:last-child, .financeiro .relatorio .periodo p > span:last-child { font-size: .85rem; }
+}
+@media (min-width: 381px) and (max-width: 700px) {   /* em tela mais estreita o preço fica embaixo: nomes compridos não se partem */
+  :is(.servicos, .fin-contas) .item.com-acoes .info:has(+ .valor:not(:empty)) { flex: 1 1 calc(100% - 108px); }
+  :is(.servicos, .fin-contas) .item.com-acoes .info + .valor:not(:empty) { flex: 0 0 auto; min-width: 92px; text-align: right; white-space: nowrap; }
 }

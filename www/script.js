@@ -657,6 +657,32 @@ function mostrarMaisHistorico() {
   if (primeiro) primeiro.focus();                      // quem usa teclado ou leitor de tela continua de onde estava
 }
 
+/* As outras listas (atendimentos, turnos, abastecimentos...) também vêm em partes: nada fica escondido e a tela não cresce sem fim.
+   O que a pessoa já abriu continua aberto quando a lista é redesenhada (editar, excluir, sincronizar). */
+const LISTA_INICIO = 10, LISTA_PARTE = 20;
+const listaVisivel = new WeakMap();
+function emPartes(ul, itens, criar) {
+  let mostrados = 0;
+  const mais = el("li", "mais-historico"), contagem = el("p", "dica"), botao = el("button", "btn-secundario", "Mostrar mais");
+  botao.type = "button";
+  contagem.setAttribute("role", "status");
+  mais.append(contagem, botao);
+  const mostrarAte = (n) => {
+    itens.slice(mostrados, n).forEach((x) => { const li = criar(x); if (mais.parentNode === ul) ul.insertBefore(li, mais); else ul.append(li); });
+    mostrados = Math.min(n, itens.length);
+    contagem.textContent = "Mostrando " + mostrados + " de " + itens.length + ".";
+    if (mostrados >= itens.length) mais.remove(); else if (mais.parentNode !== ul) ul.append(mais);
+  };
+  botao.addEventListener("click", () => {
+    const antes = mostrados;
+    listaVisivel.set(ul, antes + LISTA_PARTE);
+    mostrarAte(antes + LISTA_PARTE);
+    const primeiro = ul.children[antes] && ul.children[antes].querySelector("button");
+    if (primeiro) primeiro.focus();
+  });
+  mostrarAte(listaVisivel.get(ul) || LISTA_INICIO);
+}
+
 /* Procurar no histórico: texto, ganho ou despesa e mês. Vale só enquanto o app está aberto e não muda nenhum registro nem total. */
 const FILTROS_A_PARTIR_DE = 6;                         // com poucas movimentações, a lista já se lê de uma vez
 const filtroHistorico = { texto: "", tipo: "", mes: "" };
@@ -1513,14 +1539,14 @@ function renderizarDespesasVeiculo() {
   const ul = $("listaDespesasVeiculo");
   if (!ul) return;
   ul.innerHTML = "";
-  const lista = maisRecentes(movimentacoes.filter((m) => m.tipo === "despesa" && CATEGORIAS_OUTRAS_VEICULO.includes(m.categoria))).slice(0, 10);
+  const lista = maisRecentes(movimentacoes.filter((m) => m.tipo === "despesa" && CATEGORIAS_OUTRAS_VEICULO.includes(m.categoria)));
   if (!lista.length) return listaVazia(ul, "Nenhuma outra despesa do veículo registrada.");
-  lista.forEach((m) => ul.append(criarItem("despesa", m.descricao, formatarData(m.data) + " • " + m.categoria, formatarMoeda(m.valor), async () => {
+  emPartes(ul, lista, (m) => criarItem("despesa", m.descricao, formatarData(m.data) + " • " + m.categoria, formatarMoeda(m.valor), async () => {
     const erro = await gravarOuDesfazer(() => { movimentacoes = movimentacoes.filter((x) => x.id !== m.id); salvarDados(); });
     if (erro) return toast(erro, true);
     atualizarTela();
     toast("Despesa excluída.");
-  }, "Excluir esta despesa? Ela sai também do Financeiro.", () => editarMovimentacao(m.id))));
+  }, "Excluir esta despesa? Ela sai também do Financeiro.", () => editarMovimentacao(m.id)));
 }
 
 function renderizarListaCombustivel() {
@@ -1531,17 +1557,17 @@ function renderizarListaCombustivel() {
   renderizarDespesasVeiculo();
   renderizarEstimativas();
   if (!doVeiculo.length) return listaVazia(ul, "Nenhum abastecimento deste veículo ainda.");
-  maisRecentes(doVeiculo).forEach((c) => {
+  emPartes(ul, maisRecentes(doVeiculo), (c) => {
     // Registros antigos podem não ter distancia/litros: mostra só o que foi gravado (nada é inventado nem salvo)
     const distancia = numInformado(c.distancia), litros = numInformado(c.litros);
-    ul.append(criarItem(
+    return criarItem(
       "despesa",
       formatarData(c.data) + " • " + (distancia !== null ? formatarNumero(distancia) + " km" : "km " + formatarNumero(c.kmInicial) + " → " + formatarNumero(c.kmFinal)),
       (litros !== null ? formatarNumero(litros) + " L a " : "") + formatarMoeda(c.preco) + "/L • " + formatarNumero(c.consumo) + " km/L",
       formatarMoeda(c.custo),
       () => removerExtra("combustivel", c.id),
       perguntaExcluirComDespesa("este abastecimento", "combustivel", c.id), () => editarRegistro("combustivel", c.id)
-    ));
+    );
   });
 }
 // Pergunta de exclusão de um registro que pode ter despesa ligada no Financeiro
@@ -1555,11 +1581,11 @@ function renderizarEstimativas() {
   ul.innerHTML = "";
   const lista = extras.estimativas.filter((e) => e.veiculoId === veiculoAtivo);
   if (!lista.length) return listaVazia(ul, "Nenhum cálculo de trajeto salvo.");
-  maisRecentes(lista).forEach((e) => {
+  emPartes(ul, maisRecentes(lista), (e) => {
     const lancada = Boolean(movimentacaoDaOrigem("estimativa", e.id));
-    ul.append(criarItem("neutro", formatarData(e.data) + " • " + formatarNumero(arred(e.kmFinal - e.kmInicial)) + " km",
+    return criarItem("neutro", formatarData(e.data) + " • " + formatarNumero(arred(e.kmFinal - e.kmInicial)) + " km",
       (lancada ? "Estimativa lançada nas despesas" : "Estimativa • não lançada nas despesas") + " • " + formatarNumero(e.consumo) + " km/L",
-      "≈ " + formatarMoeda(e.custo), () => removerExtra("estimativas", e.id), perguntaExcluirComDespesa("este cálculo", "estimativa", e.id)));
+      "≈ " + formatarMoeda(e.custo), () => removerExtra("estimativas", e.id), perguntaExcluirComDespesa("este cálculo", "estimativa", e.id));
   });
 }
 
@@ -1660,10 +1686,10 @@ function renderizarManutencao() {
   hist.innerHTML = "";
   const doVeiculo = extras.manutencoes.filter((m) => m.veiculoId === veiculoAtivo);
   if (!doVeiculo.length) return listaVazia(hist, "Nenhuma manutenção deste veículo ainda.");
-  maisRecentes(doVeiculo).forEach((m) => hist.append(criarItem(
+  emPartes(hist, maisRecentes(doVeiculo), (m) => criarItem(
     "neutro", nomeManutencao(m), formatarData(m.data) + " • " + formatarNumero(m.km) + " km", formatarMoeda(m.valor),
     () => removerExtra("manutencoes", m.id), perguntaExcluirComDespesa("esta manutenção", "manutencao", m.id), () => editarRegistro("manutencoes", m.id)
-  )));
+  ));
 }
 
 /* --- 3. Gráficos (canvas, sem bibliotecas) --- */
@@ -1885,7 +1911,7 @@ function renderizarTurnos() {
     ...medias.map((a, i) => linhaInfo("Média por " + ATIVIDADES[a].um + (medias.length > 1 ? " (" + porAtividade[a].q + ")" : ""),
       porAtividade[a].q > 0 ? formatarMoeda(arred(porAtividade[a].g / porAtividade[a].q)) : "—", i === 0 ? "l g" : "g"))
   );
-  maisRecentes(extras.turnos).forEach((x) => {
+  emPartes(ul, maisRecentes(extras.turnos), (x) => {
     const ganhoLancado = movimentacaoDoTurno(x.id), lancado = Boolean(ganhoLancado);
     const li = criarItem(
       "ganho",
@@ -1901,7 +1927,7 @@ function renderizarTurnos() {
       b.addEventListener("click", () => lancarGanhoDoHistorico(x));
       li.insertBefore(b, li.querySelector(".btn-excluir"));
     }
-    ul.append(li);
+    return li;
   });
 }
 
@@ -1953,7 +1979,7 @@ function renderizarObjetivos() {
     barra.append(cheio);
 
     const campo = el("input");
-    campo.type = "number"; campo.min = "0.01"; campo.step = "0.01"; campo.placeholder = "Valor (R$)"; campo.inputMode = "decimal";
+    campo.type = "number"; campo.min = "0.01"; campo.step = "0.01"; campo.placeholder = "Valor (R$)"; campo.inputMode = "decimal"; campo.setAttribute("aria-label", "Valor para " + o.nome);
     const guardar = el("button", "btn-secundario", "➕ Guardar");
     const retirar = el("button", "btn-secundario", "➖ Retirar");
     const excluir = el("button", "btn-excluir", "Excluir");
@@ -2443,17 +2469,17 @@ function renderizarHistoricoVeiculo() {
     linhaInfo("Manutenção", formatarMoeda(arred(manut.reduce((s, m) => s + m.valor, 0))))
   );
   if (!itens.length) return listaVazia(ul, "Nenhum registro deste veículo ainda.");
-  maisRecentes(itens).forEach((i) => {
+  emPartes(ul, maisRecentes(itens), (i) => {
     if (i.tipo === "combustivel") {
       const c = i.r, distancia = numInformado(c.distancia), litros = numInformado(c.litros);
-      ul.append(criarItem("neutro hist-comb", "Abastecimento • " + formatarData(c.data),
+      return criarItem("neutro hist-comb", "Abastecimento • " + formatarData(c.data),
         (distancia !== null ? formatarNumero(distancia) + " km" : "km " + formatarNumero(c.kmInicial) + " → " + formatarNumero(c.kmFinal)) +
         (litros !== null ? " • " + formatarNumero(litros) + " L" : "") + (lancadosComb.has(c.id) ? " • nas despesas" : ""),
-        formatarMoeda(c.custo)));
+        formatarMoeda(c.custo));
     } else {
       const m = i.r;
-      ul.append(criarItem("neutro hist-manut", nomeManutencao(m) + " • " + formatarData(m.data),
-        "Manutenção • " + formatarNumero(m.km) + " km" + (lancadosManut.has(m.id) ? " • nas despesas" : ""), formatarMoeda(m.valor)));
+      return criarItem("neutro hist-manut", nomeManutencao(m) + " • " + formatarData(m.data),
+        "Manutenção • " + formatarNumero(m.km) + " km" + (lancadosManut.has(m.id) ? " • nas despesas" : ""), formatarMoeda(m.valor));
     }
   });
 }
@@ -2820,12 +2846,12 @@ function renderizarServicos() {
   const ul = $("listaAtendimentos");
   ul.innerHTML = "";
   if (!extras.atendimentos.length) listaVazia(ul, "Nenhum atendimento registrado ainda.");
-  maisRecentes(extras.atendimentos).slice(0, 50).forEach((a) => {
+  emPartes(ul, maisRecentes(extras.atendimentos), (a) => {
     const detalhe = [formatarData(a.data), nomeDoCliente(a.clienteId), a.brinde ? "🎁 brinde" : "", a.recebido === false ? "a receber" : "", a.desconto > 0 ? "desconto de " + formatarMoeda(a.desconto) : "", a.servicoId ? "" : "avulso", typeof textoProDoAtendimento === "function" ? textoProDoAtendimento(a) : "", a.observacao || ""].filter(Boolean).join(" • ");
     const li = criarItem("ganho com-acoes", a.nome, detalhe, formatarMoeda(a.valor), () => excluirAtendimento(a.id),
       a.valor > 0 ? "Excluir este atendimento? O ganho de " + formatarMoeda(a.valor) + " lançado por ele no Financeiro também será excluído." : undefined, () => editarRegistro("atendimentos", a.id));
     if (typeof botaoRecibo === "function" && podeTerRecibo(a)) li.insertBefore(botaoRecibo(a), li.querySelector(".btn-editar"));
-    ul.append(li);
+    return li;
   });
 
   const cat = $("listaServicos");
@@ -2951,7 +2977,7 @@ function renderizarClientes() {
   ul.innerHTML = "";
   if (!extras.clientes.length) listaVazia(ul, "Nenhum cliente cadastrado ainda.");
   else if (!filtrados.length) listaVazia(ul, "Nenhum cliente encontrado.");
-  filtrados.forEach((c) => {
+  emPartes(ul, filtrados, (c) => {
     const e = est.get(c.id);
     const detalhe = [c.telefone || "", e.qtd ? e.qtd + (e.qtd === 1 ? " atendimento" : " atendimentos") : "sem atendimentos", e.ultima ? "última visita " + formatarData(e.ultima) : "", textoFidelidade(c.id)].filter(Boolean).join(" • ");
     const li = criarItem("cli-item com-acoes", c.nome, detalhe, formatarMoeda(e.total), () => excluirCliente(c.id),
@@ -2960,7 +2986,7 @@ function renderizarClientes() {
     b.type = "button";
     b.addEventListener("click", () => abrirHistoricoCliente(c.id));
     li.insertBefore(b, li.querySelector(".btn-editar"));
-    ul.append(li);
+    return li;
   });
 
   const cliente = extras.clientes.find((c) => c.id === clienteAberto);
@@ -2981,7 +3007,7 @@ function renderizarClientes() {
   const hist = $("listaHistoricoCliente");
   hist.innerHTML = "";
   if (!atend.length) listaVazia(hist, "Nenhum atendimento ligado a este cliente.");
-  atend.forEach((a) => hist.append(criarItem("ganho com-acoes", a.nome, formatarData(a.data) + (a.brinde ? " • 🎁 brinde" : "") + (a.desconto > 0 ? " • desconto de " + formatarMoeda(a.desconto) : ""), formatarMoeda(a.valor))));
+  emPartes(hist, atend, (a) => criarItem("ganho com-acoes", a.nome, formatarData(a.data) + (a.brinde ? " • 🎁 brinde" : "") + (a.desconto > 0 ? " • desconto de " + formatarMoeda(a.desconto) : ""), formatarMoeda(a.valor)));
 }
 
 function iniciarClientes() {
@@ -4557,10 +4583,10 @@ function renderizarRecebimentos() {
   const pags = $("listaPagamentosFonte");
   pags.innerHTML = "";
   if (!extras.pagamentosFonte.length) listaVazia(pags, "Nenhum pagamento registrado ainda.");
-  maisRecentes(extras.pagamentosFonte).slice(0, 30).forEach((x) => {
+  emPartes(pags, maisRecentes(extras.pagamentosFonte), (x) => {
     const f = fontePorId(x.fonteId);
-    pags.append(criarItem("rec-pagamento", f ? f.nome : "Fonte excluída", [formatarData(x.data), x.observacao || ""].filter(Boolean).join(" • "), formatarMoeda(x.valor),
-      () => excluirPagamentoFonte(x.id), "Excluir este pagamento? O valor volta a contar como a receber."));
+    return criarItem("rec-pagamento", f ? f.nome : "Fonte excluída", [formatarData(x.data), x.observacao || ""].filter(Boolean).join(" • "), formatarMoeda(x.valor),
+      () => excluirPagamentoFonte(x.id), "Excluir este pagamento? O valor volta a contar como a receber.");
   });
 
   const ulF = $("listaFontes");
