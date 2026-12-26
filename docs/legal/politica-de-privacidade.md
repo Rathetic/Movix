@@ -3,7 +3,7 @@
 
 # Política de Privacidade do MOVIX
 
-**Última atualização:** 26 de dezembro de 2026 (versão 2.9)
+**Última atualização:** 26 de dezembro de 2026 (versão 3.0)
 
 Esta Política explica, de forma direta, quais dados o MOVIX trata, para quê, onde eles ficam, com quem são compartilhados e como você exerce os seus direitos. Ela vale para o aplicativo MOVIX para Android e para a versão do MOVIX que funciona no navegador.
 
@@ -28,7 +28,7 @@ O MOVIX é desenvolvido e mantido por **Rennan Da Silva Moreira Afonso**, pessoa
 
 - **Dados:** e-mail, senha, nome e sobrenome. A data de nascimento é pedida só para conferir se você tem 18 anos ou mais: o cálculo é feito no seu aparelho, e a data **não é guardada nem enviada**. O aparelho guarda apenas a resposta "18 anos ou mais".
 - **Para quê:** criar e proteger a sua conta, permitir o login, enviar os e-mails de confirmação de cadastro e de recuperação de senha e identificar os seus dados no servidor.
-- **Como:** o cadastro e o login são feitos pelo serviço de autenticação do Supabase (ver item 5). A senha é conferida por esse serviço. O MOVIX não guarda a sua senha no aparelho: guarda apenas a sessão de acesso, para você não precisar entrar a cada abertura. Ao criar a conta, o servidor também cria o **perfil da conta**, com o nome, e um registro de configurações ainda vazio.
+- **Como:** o cadastro e o login são feitos pelo serviço de autenticação do Supabase (ver item 5). A senha é conferida por esse serviço. O MOVIX não guarda a sua senha no aparelho: guarda apenas a sessão de acesso, para você não precisar entrar a cada abertura. Ao criar a conta, o servidor também cria o **perfil da conta**, com o nome, e um registro de configurações ainda vazio. Os e-mails de confirmação de cadastro e de recuperação de senha são enviados pelo Resend (ver item 5).
 - **Entrar com o Google (opcional):** se você escolher essa opção, o Google informa ao serviço de autenticação o seu nome, o e-mail, o endereço da foto de perfil e um identificador da sua conta Google. O MOVIX usa o nome e o e-mail para criar e identificar a sua conta, não usa a foto e **não recebe a sua senha do Google** nem tem acesso ao seu Gmail, contatos ou arquivos. Seus registros não são enviados ao Google.
 - **Base legal:** execução do contrato (estes serviços são necessários para a conta funcionar).
 
@@ -131,6 +131,7 @@ Não são enviados ao servidor: os pontos de localização, as configurações d
 |---|---|---|
 | Supabase | Autenticação, banco de dados e funções do servidor | Dados da conta e registros sincronizados |
 | Anthropic (Claude) | Execução e guarda das cópias de segurança do servidor | Dados das cópias descritas no item 4.2 |
+| Resend | Envio dos e-mails de confirmação de cadastro e de recuperação de senha | E-mail da conta, conteúdo da mensagem e registros de envio, guardados nos Estados Unidos |
 | Google (login) | Entrar na conta com o Google, se você escolher | Nome, e-mail, endereço da foto de perfil e identificador da conta Google |
 | OpenRouteService (HeiGIT) | Busca de endereços e distância por estrada | Endereços digitados e coordenadas |
 | Google Play (Google) | Distribuição do app e pagamento da assinatura no Android | Dados da compra, conforme a política da Google |
@@ -174,6 +175,7 @@ O MOVIX não vende, aluga nem cede seus dados pessoais para fins comerciais de t
   - pedido pela página de exclusão ou pelo aplicativo (quando a exclusão automática estiver disponível): a conta é bloqueada na hora e os dados são apagados 30 dias depois. Nesse prazo, você pode desistir: entre de novo na conta e toque em "Cancelar a exclusão";
   - pedido por e-mail: os dados são apagados em até 30 dias depois da confirmação do pedido, e você recebe a confirmação da conclusão por e-mail.
 - **Nas cópias de segurança do servidor:** cada cópia é apagada depois de **30 dias**. Por isso, os dados de uma conta excluída ainda podem existir nessas cópias por até 30 dias depois de apagados do servidor. Nesse período, eles não são usados para mais nada. Se uma cópia precisar ser restaurada, as contas já excluídas são apagadas de novo.
+- **E-mails enviados pelo Resend:** as mensagens e os registros de envio ficam guardados no Resend por **30 dias**.
 - **Registros de assinatura e pagamento:** podem ser mantidos **sem vínculo com a sua conta do MOVIX** (o identificador da conta é apagado deles) pelo tempo necessário para cumprir obrigações legais e fiscais e tratar contestações. Esses registros continuam com os identificadores da cobrança na Google Play ou no Asaas, que guardam os dados das compras conforme as próprias políticas.
 - **Nos serviços de terceiros:** conforme as políticas de cada um.
 
