@@ -100,3 +100,10 @@ test("aparece com o módulo Serviços; na barra de baixo só para quem não usa 
   const a = await abrir({ "motograna:perfil": { ...PERFIL, modulos: { ...PERFIL.modulos, servicos: false } }, "motograna:agenda": [h("h1", "2026-11-10", "10:00")] }); assert.deepEqual(a.json("alertasDaAgenda()"), []);
   assert.equal(fs.readFileSync(path.join(RAIZ, "agenda.js"), "utf8"), fs.readFileSync(path.join(RAIZ, "www/agenda.js"), "utf8"));
 });
+test("quem começa sem serviço nem cliente: ao cadastrar, a Agenda já escolhe o primeiro; o que foi digitado não se perde", async () => {
+  const a = await abrir({ "motograna:servicos": [], "motograna:clientes": [] }); assert.equal(a.$("agServico").value, "__avulso");
+  a.por({ agPreco: "12" }); a.ev("atualizarTela()"); assert.equal(a.$("agPreco").value, "12");
+  a.ev("extras.servicos.push({ id: 's9', nome: 'Unha', preco: 40, ativo: true }); extras.clientes.push({ id: 'c9', nome: 'Bia' }); atualizarTela()");
+  assert.deepEqual(["agServico", "agCliente", "agPreco"].map((i) => a.$(i).value), ["s9", "c9", "40"]); assert.equal(a.$("blocoAgNome").hidden, true);
+  const b = await abrir({ "motograna:servicos": [] }); b.por({ agNome: "Trança" }); b.ev("extras.servicos.push({ id: 's9', nome: 'Unha', preco: 40, ativo: true }); atualizarTela()"); assert.equal(b.$("agServico").value, "__avulso");
+});

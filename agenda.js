@@ -41,11 +41,11 @@ const confirmarEmCima = (h) => !h || confirm("Você já tem " + h.nome + (nomeDo
 /* ---------- 1. Marcar ---------- */
 function preencherEscolhas() {
   const troca = (id, opcoes) => {
-    const sel = $(id), antes = sel.value;
+    const sel = $(id), estava = sel.value, escolheu = sel.options.length > 1 || $(id === "agServico" ? "agNome" : "agQuem").value !== "", antes = escolheu ? estava : "";   // com uma opção só não houve escolha
     sel.innerHTML = "";
     opcoes.forEach(([v, t]) => { const o = el("option", "", t); o.value = v; sel.append(o); });
     if (opcoes.some(([v]) => v === antes)) sel.value = antes;
-    return sel.value !== antes;
+    return sel.value !== estava;
   };
   const trocou = troca("agServico", [...servicosAtivos().map((s) => [s.id, s.nome + " • " + formatarMoeda(s.preco)]), [AVULSO, "Outro serviço (fora da lista)"]]);
   troca("agCliente", [...(moduloAtivo("clientes") ? clientesOrdenados().map((c) => [c.id, c.nome]) : []), [SEM_CADASTRO, "Sem cadastro (só o nome)"]]);

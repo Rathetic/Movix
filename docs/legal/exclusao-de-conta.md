@@ -3,7 +3,7 @@
 
 # Exclusão de conta do MOVIX
 
-**Última atualização:** 24 de dezembro de 2026 (versão 2.3)
+**Última atualização:** 24 de dezembro de 2026 (versão 2.4)
 
 Esta página explica como pedir a exclusão da sua conta do MOVIX e dos dados dela guardados no servidor, como a sua identidade é confirmada e o que acontece com cada tipo de dado. Quem é o responsável pelo MOVIX e como os dados são tratados está na [Política de Privacidade](privacidade.html).
 
@@ -21,7 +21,7 @@ Esta página explica como pedir a exclusão da sua conta do MOVIX e dos dados de
 ## 3. O que é apagado
 
 - A conta de acesso: e-mail, senha e nome.
-- Os registros guardados no servidor: movimentações (ganhos e despesas), veículos, abastecimentos, manutenções, turnos, objetivos do Cofrinho, metas, valores de remuneração, veículo ativo, perfil da conta, perfil profissional (profissão e módulos), as listas do trabalho, se você ligou a sincronização delas (clientes, serviços, agenda, atendimentos, programas de fidelidade, recebimentos, produtos, profissionais e comissões), e o registro técnico da primeira transferência de dados.
+- Os registros guardados no servidor: movimentações (ganhos e despesas), contas que se repetem, veículos, abastecimentos, manutenções, turnos, objetivos do Cofrinho, metas, valores de remuneração, veículo ativo, perfil da conta, perfil profissional (profissão e módulos), as listas do trabalho, se você ligou a sincronização delas (clientes, serviços, agenda, atendimentos, programas de fidelidade, recebimentos, produtos, profissionais e comissões), e o registro técnico da primeira transferência de dados.
 - Os registros ligados ao plano que só existem para a conta: o uso do teste do Premium (no aplicativo, PRO), o Premium Vitalício de fundador, o vínculo com o cadastro de cliente no Asaas e as tentativas de resgate de código.
 
 ## 4. O que é mantido
