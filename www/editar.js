@@ -33,12 +33,12 @@ const EDITORES = {
   movimentacoes: {
     titulo: "Editar movimentação",
     campos: (m) => [
-      entradaTexto("descricao", "Descrição", m.descricao),
+      entradaTexto("descricao", "Descrição (opcional, menos em Outros)", m.descricao === m.categoria ? "" : m.descricao),
       { nome: "categoria", rotulo: "Categoria", tipo: "select", valor: m.categoria,
         opcoes: [...new Set([...CATEGORIAS[m.tipo].filter((c) => m.tipo !== "despesa" || !CATEGORIAS_VEICULO.includes(c)), m.categoria])] },
       entradaNumero("valor", "Valor (R$)", m.valor), entradaData("data", "Data", m.data)],
-    conferir: (v) => (!v.descricao ? "Informe uma descrição." : !(v.valor > 0) ? "Informe um valor maior que zero." : ""),
-    gravar: (m, v) => { Object.assign(m, { descricao: v.descricao, categoria: v.categoria, valor: arred(v.valor), data: v.data }); salvarDados(); }
+    conferir: (v) => (!v.descricao && pedeDescricao(v.categoria) ? "Nesta categoria, diga o que foi na descrição." : !(v.valor > 0) ? "Informe um valor maior que zero." : ""),
+    gravar: (m, v) => { Object.assign(m, { descricao: v.descricao || v.categoria, categoria: v.categoria, valor: arred(v.valor), data: v.data }); salvarDados(); }
   },
   combustivel: {
     titulo: "Editar abastecimento",
@@ -67,13 +67,13 @@ const EDITORES = {
   manutencoes: {
     titulo: "Editar manutenção",
     campos: (m) => [
-      entradaTexto("descricao", "Descrição", m.descricao), entradaNumero("valor", "Valor (R$)", m.valor), entradaNumero("km", "Quilometragem", m.km, "0.1"), entradaData("data", "Data", m.data),
+      entradaTexto("descricao", rotuloDescricao(m.tipo), m.descricao === m.tipo && !pedeDescricao(m.tipo) ? "" : m.descricao), entradaNumero("valor", "Valor (R$)", m.valor), entradaNumero("km", "Quilometragem", m.km, "0.1"), entradaData("data", "Data", m.data),
       entradaNumero("proxKm", "Próxima com quantos km (opcional)", m.proxKm, "0.1"), { ...entradaData("proxData", "Próxima em (opcional)", m.proxData), opcional: true }],
-    conferir: (v) => (!v.descricao ? "Informe uma descrição." : !valorOk(v.valor) ? "Informe o valor (pode ser 0)." : !valorOk(v.km) ? "Informe a quilometragem."
+    conferir: (v, m) => (!v.descricao && pedeDescricao(m.tipo) ? "Informe uma descrição." : !valorOk(v.valor) ? "Informe o valor (pode ser 0)." : !valorOk(v.km) ? "Informe a quilometragem."
       : Number.isFinite(v.proxKm) && !(v.proxKm > v.km) ? "A próxima manutenção deve ter mais km que esta." : ""),
     gravar(m, v) {
-      const antes = m.valor, trocouNome = v.descricao !== m.descricao;
-      Object.assign(m, { descricao: v.descricao, valor: arred(v.valor), km: v.km, data: v.data });
+      const nome = v.descricao || m.tipo, antes = m.valor, trocouNome = nome !== m.descricao;
+      Object.assign(m, { descricao: nome, valor: arred(v.valor), km: v.km, data: v.data });
       if (Number.isFinite(v.proxKm)) m.proxKm = v.proxKm; else delete m.proxKm;
       if (v.proxData) m.proxData = v.proxData; else delete m.proxData;
       salvarExtras("manutencoes");
@@ -110,12 +110,19 @@ const EDITORES = {
     campos: (a) => [
       entradaTexto("nome", "Serviço", a.nome), entradaData("data", "Data", a.data),
       ...(a.brinde ? [] : [entradaNumero("valor", "Valor cobrado (R$)", a.valor)]),       // brinde é sempre de valor zero
+      ...(a.brinde || a.recebido === false ? [] : [{ nome: "pagamento", rotulo: "Como o cliente pagou", tipo: "select", valor: pagamentoDe(a), opcoes: [["", "Não informado"], ...Object.entries(FORMAS_PAGAMENTO)] },
+        entradaNumero("taxa", "Taxa do cartão (%), se foi no cartão", taxaDe(a) || undefined)]),
       entradaTexto("observacao", "Observação (opcional)", a.observacao, { max: 120 })],
-    conferir: (v, a) => (!v.nome ? "Informe o serviço." : !a.brinde && !valorOk(v.valor) ? "Informe um valor válido (zero ou maior)." : ""),
+    conferir: (v, a) => (!v.nome ? "Informe o serviço." : !a.brinde && !valorOk(v.valor) ? "Informe um valor válido (zero ou maior)."
+      : FORMAS_COM_TAXA.includes(v.pagamento) && Number.isFinite(v.taxa) && !(v.taxa >= 0 && v.taxa <= 100) ? "Informe a taxa do cartão entre 0 e 100%." : ""),
     gravar(a, v) {
       const antes = a.valor, trocouNome = v.nome !== a.nome;
       Object.assign(a, { nome: v.nome, data: v.data });
       if (!a.brinde && arred(v.valor) !== a.valor) { a.valor = arred(v.valor); a.desconto = arred(Math.max(0, a.precoTabela - a.valor)); }
+      if (v.pagamento !== undefined) {
+        if (v.pagamento) a.pagamento = v.pagamento; else delete a.pagamento;
+        if (FORMAS_COM_TAXA.includes(v.pagamento) && v.taxa > 0) a.taxa = v.taxa; else delete a.taxa;
+      }
       if (!(a.valor > 0)) delete a.recebido;                    // sem valor, nada a receber
       if (v.observacao) a.observacao = v.observacao; else delete a.observacao;
       salvarExtras("atendimentos");

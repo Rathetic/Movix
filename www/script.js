@@ -44,6 +44,10 @@ const CATEGORIAS = {
   despesa: ["Combustível", "Manutenção", "Manutenção veicular", "Alimentação", "Aluguel do veículo", "Pedágio", "Documentação/IPVA", "Multa", "Outros",
     ...CATEGORIAS_PESSOAIS]
 };
+// A descrição só é obrigatória quando a categoria (ou o tipo da manutenção) não diz o que foi. Em branco, o registro guarda a própria categoria.
+const PEDEM_DESCRICAO = Object.freeze(["", "Outros", "Outras despesas pessoais", "Outra"]);
+const pedeDescricao = (categoria) => PEDEM_DESCRICAO.includes(categoria || "");
+const rotuloDescricao = (categoria) => "Descrição" + (pedeDescricao(categoria) ? "" : " (opcional)");
 // Natureza do dinheiro (regra ÚNICA do app): "receita", "profissional" ou "pessoal". Categoria desconhecida (registro
 // antigo, importado ou de outra versão) conta como profissional: assim os números de quem já usa o app não mudam.
 function naturezaDaMovimentacao(m) {
@@ -513,7 +517,7 @@ function validarFormulario() {
   const descricao = campoDescricao.value.trim();
   const valor = parseFloat(campoValor.value);
 
-  if (descricao === "") return "Informe uma descrição.";
+  if (descricao === "" && pedeDescricao(campoCategoria.value)) return "Nesta categoria, diga o que foi na descrição.";
   if (tipoSelecionado() === "despesa" && CATEGORIAS_VEICULO.includes(campoCategoria.value)) return "Despesas do veículo são registradas na Garagem.";
   if (!CATEGORIAS[tipoSelecionado()].includes(campoCategoria.value)) return "Escolha uma categoria.";
   if (!isFinite(valor) || !(arred(valor) > 0)) return "Informe um valor maior que zero.";
@@ -551,7 +555,9 @@ function atualizarCategorias() {
   }
   // mantém a categoria escolhida só se ela ainda estiver na lista (um grupo escondido deixaria o campo vazio)
   if ([...campoCategoria.options].some((o) => o.value === categoriaAnterior)) campoCategoria.value = categoriaAnterior;
+  ajustarRotuloDescricao();
 }
+function ajustarRotuloDescricao() { $("rotuloDescricao").textContent = rotuloDescricao(campoCategoria.value); }
 
 // Abastecimento por litros (Garagem > Combustível): o KM inicial vem do último abastecimento ou do hodômetro; só o
 // primeiro registro do veículo pede o KM de referência
@@ -738,7 +744,7 @@ function renderizarHistorico() {
     titulo.textContent = m.descricao;
     const detalhe = document.createElement("small");
     const dia = el("span", "sem-quebra", formatarData(m.data));
-    detalhe.append(m.categoria + " • ", dia, m.origem && m.origem.tipo === "comissao" ? " • conta no lucro no dia do atendimento" : m.tipo === "despesa" && m.origem && m.origem.tipo === "produto" && registroLigado(m) ? " • fora do lucro: o custo conta na venda ou no uso" : "");
+    detalhe.append(m.categoria === m.descricao ? "" : m.categoria + " • ", dia, m.origem && m.origem.tipo === "comissao" ? " • conta no lucro no dia do atendimento" : m.tipo === "despesa" && m.origem && m.origem.tipo === "produto" && registroLigado(m) ? " • fora do lucro: o custo conta na venda ou no uso" : "");
     info.append(titulo, detalhe);
 
     const valor = document.createElement("span");
@@ -779,9 +785,10 @@ function repetirMovimentacao(id) {
   if (!m) return;
   form.querySelector('input[name="tipo"][value="' + m.tipo + '"]').checked = true;
   atualizarCategorias();
-  campoDescricao.value = m.descricao;
+  campoDescricao.value = m.descricao === m.categoria ? "" : m.descricao;
   const temCategoria = [...campoCategoria.options].some((o) => o.value === m.categoria);
   if (temCategoria) campoCategoria.value = m.categoria;
+  ajustarRotuloDescricao();
   campoValor.value = m.valor;
   campoData.value = dataParaTexto(new Date());
   mostrarErro("");
@@ -1565,12 +1572,12 @@ async function aoSalvarManutencao(ev) {
   const valor = num("valorManut"), km = num("kmManut"), data = $("dataManut").value;
   const intervaloKm = num("lembreteKm"), proxData = $("lembreteData").value;
 
-  if (desc === "") return aviso("mensagemManut", "Descreva a manutenção.", true);
+  if (desc === "" && pedeDescricao(tipo)) return aviso("mensagemManut", "No tipo Outra, diga o que foi na descrição.", true);
   if (!isFinite(valor) || valor < 0) return aviso("mensagemManut", "Informe o valor (pode ser 0).", true);
   if (!isFinite(km) || km < 0) return aviso("mensagemManut", "Informe a quilometragem do veículo.", true);
   if (!data) return aviso("mensagemManut", "Informe a data.", true);
 
-  const item = { id: gerarId(), tipo, descricao: desc, valor: arred(valor), km, data, veiculoId: veiculoAtivo };
+  const item = { id: gerarId(), tipo, descricao: desc || tipo, valor: arred(valor), km, data, veiculoId: veiculoAtivo };
   if (isFinite(intervaloKm) && intervaloKm > 0) item.proxKm = km + intervaloKm;
   if (proxData) item.proxData = proxData;
 
@@ -2727,10 +2734,13 @@ async function registrarAtendimento() {      // devolve true só depois da confi
   const brinde = Boolean(cliente && fidelidadeAtiva() && $("atendBrinde").checked);   // etapa 7: brinde = valor zero, sem lançamento
   const progBrinde = brinde ? programasFidelidade().find((p) => p.id === $("atendBrindePrograma").value) : null;
   if (brinde && (!progBrinde || saldoFidelidade(cliente.id, progBrinde).disponiveis < 1)) return aviso("mensagemAtendimento", "Este cliente não tem brinde disponível.", true);
+  const pagamento = !brinde && valor > 0 && typeof dadosDoPagamento === "function" ? dadosDoPagamento() : {};      // forma e taxa (cobranca.js)
+  if (pagamento.erro) return aviso("mensagemAtendimento", pagamento.erro, true);
   const ganhosDe = () => (cliente && fidelidadeAtiva() ? programasFidelidade().map((p) => saldoFidelidade(cliente.id, p).ganhos) : []), antes = ganhosDe();
   const at = { id: gerarId(), servicoId: doCatalogo ? doCatalogo.id : null, ...(cliente ? { clienteId: cliente.id } : {}), nome: nome.slice(0, 60), data,
     precoTabela: arred(precoTabela), desconto: brinde ? 0 : arred(desconto), valor: brinde ? 0 : arred(valor), ...(brinde ? { brinde: true, ...(progBrinde.id ? { programaId: progBrinde.id } : {}) } : {}),
     ...(!brinde && valor > 0 && $("atendRecebido") && !$("atendRecebido").checked ? { recebido: false } : {}),   // etapa 3b: a receber
+    ...pagamento,
     ...(observacao ? { observacao: observacao.slice(0, 120) } : {}),
     ...(typeof dadosProDoAtendimento === "function" ? dadosProDoAtendimento() : {}) };   // PRO: materiais usados e comissão (negocio.js)
   let r = "";
@@ -2744,6 +2754,7 @@ async function registrarAtendimento() {      // devolve true só depois da confi
   if (typeof soltarHorario === "function") soltarHorario();
   $("atendObs").value = ""; $("atendNome").value = "";
   if ($("atendRecebido")) $("atendRecebido").checked = true;
+  if (typeof limparPagamento === "function") limparPagamento();
   aoEscolherServicoAtendimento();
   const depois = brinde ? [] : ganhosDe(), ganhou = programasFidelidade().filter((p, i) => depois[i] > antes[i]).map((p) => p.recompensa);
   aviso("mensagemAtendimento", (brinde ? "Brinde de fidelidade registrado (nada lançado no Financeiro)."
@@ -2810,8 +2821,10 @@ function renderizarServicos() {
   if (!extras.atendimentos.length) listaVazia(ul, "Nenhum atendimento registrado ainda.");
   maisRecentes(extras.atendimentos).slice(0, 50).forEach((a) => {
     const detalhe = [formatarData(a.data), nomeDoCliente(a.clienteId), a.brinde ? "🎁 brinde" : "", a.recebido === false ? "a receber" : "", a.desconto > 0 ? "desconto de " + formatarMoeda(a.desconto) : "", a.servicoId ? "" : "avulso", typeof textoProDoAtendimento === "function" ? textoProDoAtendimento(a) : "", a.observacao || ""].filter(Boolean).join(" • ");
-    ul.append(criarItem("ganho com-acoes", a.nome, detalhe, formatarMoeda(a.valor), () => excluirAtendimento(a.id),
-      a.valor > 0 ? "Excluir este atendimento? O ganho de " + formatarMoeda(a.valor) + " lançado por ele no Financeiro também será excluído." : undefined, () => editarRegistro("atendimentos", a.id)));
+    const li = criarItem("ganho com-acoes", a.nome, detalhe, formatarMoeda(a.valor), () => excluirAtendimento(a.id),
+      a.valor > 0 ? "Excluir este atendimento? O ganho de " + formatarMoeda(a.valor) + " lançado por ele no Financeiro também será excluído." : undefined, () => editarRegistro("atendimentos", a.id));
+    if (typeof botaoRecibo === "function" && podeTerRecibo(a)) li.insertBefore(botaoRecibo(a), li.querySelector(".btn-editar"));
+    ul.append(li);
   });
 
   const cat = $("listaServicos");
@@ -2851,7 +2864,7 @@ const DIAS_CLIENTE_SUMIDO = 60;
 const TELEFONE_VALIDO = /^[0-9 ()+-]{0,20}$/;
 const clientesOrdenados = () => [...extras.clientes].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 const nomeDoCliente = (id) => { const c = id ? extras.clientes.find((x) => x.id === id) : null; return c ? c.nome : ""; };
-let clienteAberto = null;
+let clienteAberto = null, sumidosAbertos = false;
 
 async function aoAdicionarCliente(ev) {
   ev.preventDefault();
@@ -2906,7 +2919,7 @@ function renderizarClientes() {
   const est = estatisticasDosClientes(), hoje = new Date();
   const corte = dataParaTexto(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - DIAS_CLIENTE_SUMIDO));
   const inicioMes = dataParaTexto(new Date(hoje.getFullYear(), hoje.getMonth(), 1));
-  const sumidos = clientesOrdenados().filter((c) => est.get(c.id).ultima && est.get(c.id).ultima < corte);
+  const sumidos = clientesOrdenados().filter((c) => est.get(c.id).ultima && est.get(c.id).ultima < corte).sort((a, b) => est.get(b.id).ultima.localeCompare(est.get(a.id).ultima));   // quem sumiu há menos tempo primeiro
   const box = $("resumoClientes");
   box.innerHTML = "";
   box.append(
@@ -2916,8 +2929,20 @@ function renderizarClientes() {
   );
   if (sumidos.length) {
     const lista = el("ul", "cli-sumidos");
-    sumidos.slice(0, 5).forEach((c) => lista.append(el("li", "", c.nome + " • última visita " + formatarData(est.get(c.id).ultima))));
+    const linha = (c) => {
+      const li = el("li"), marcado = typeof temHorarioMarcado === "function" && temHorarioMarcado(c);
+      li.append(el("span", "", c.nome + " • última visita " + formatarData(est.get(c.id).ultima) + (marcado ? " • já tem horário marcado" : "")));
+      if (typeof botaoChamar === "function" && !marcado) li.append(botaoChamar(c));
+      return li;
+    };
+    sumidos.slice(0, sumidosAbertos ? sumidos.length : 5).forEach((c) => lista.append(linha(c)));
     box.append(lista);
+    if (sumidos.length > 5) {
+      const b = el("button", "btn-link", sumidosAbertos ? "Mostrar menos" : "Ver todos (" + sumidos.length + ")");
+      b.type = "button";
+      b.addEventListener("click", () => { sumidosAbertos = !sumidosAbertos; renderizarClientes(); });
+      box.append(b);
+    }
   }
 
   const termo = $("buscaCliente").value.trim().toLowerCase();
@@ -3763,7 +3788,7 @@ function renderizarMetaMensal() {
 /* --- Resumo do dia e lucro real --- */
 function renderizarResumoDia() {
   const hoje = dataParaTexto(new Date()), box = $("resumoDia");
-  let ganhos = 0, comb = 0, manut = 0, outras = 0, comissoes = 0, custos = 0, pessoais = 0;
+  let ganhos = 0, comb = 0, manut = 0, outras = 0, comissoes = 0, custos = 0, taxas = 0, pessoais = 0;
   box.innerHTML = "";
   doLucro().forEach((m) => {
     if (m.data !== hoje) return;
@@ -3772,6 +3797,7 @@ function renderizarResumoDia() {
     else if (m.categoria === "Combustível") comb += m.valor;
     else if (m.categoria.startsWith("Manutenção")) manut += m.valor;
     else if (m.categoria === "Comissão") comissoes += m.valor;
+    else if (m.categoria === "Taxa do cartão") taxas += m.valor;
     else if (["Custo de produto vendido", "Material usado", "Perda de estoque"].includes(m.categoria)) custos += m.valor;
     else outras += m.valor;
   });
@@ -3779,7 +3805,7 @@ function renderizarResumoDia() {
   const soma = (campo) => turnos.reduce((s, t) => s + (t[campo] || 0), 0);
   const kmAbast = extras.combustivel.filter((c) => c.data === hoje).reduce((s, c) => s + (numInformado(c.distancia) || 0), 0);   // sem distancia: não soma
   const km = soma("km") > 0 ? soma("km") : kmAbast;
-  const lucro = arred(ganhos - comb - manut - outras - comissoes - custos);
+  const lucro = arred(ganhos - comb - manut - outras - comissoes - custos - taxas);
   // Etapa 5: linhas de um módulo desligado só aparecem se houver valor no dia (nada some com dinheiro dentro)
   const veiculo = moduloAtivo("garagem") || comb > 0 || manut > 0;
   const jornada = moduloAtivo("jornada") || turnos.length > 0;
@@ -3790,6 +3816,7 @@ function renderizarResumoDia() {
     linhaInfo(veiculo ? "Outras despesas" : "Despesas do trabalho", moeda(outras), "d"),
     ...(comissoes > 0 ? [linhaInfo("Comissões", moeda(comissoes), "d")] : []),
     ...(custos > 0 ? [linhaInfo("Custo de produtos e materiais", moeda(custos), "d")] : []),
+    ...(taxas > 0 ? [linhaInfo("Taxa do cartão", moeda(taxas), "d")] : []),
     linhaInfo("Lucro líquido", moeda(lucro), lucro < 0 ? "l d" : "l g"),
     ...(pessoais > 0 ? [linhaInfo("Despesas pessoais (fora do lucro)", moeda(pessoais), "d")] : []),
     ...(compras > 0 ? [linhaInfo(ROTULO_COMPRAS, moeda(compras), "d")] : []),
@@ -4428,13 +4455,14 @@ async function excluirPagamentoFonte(id) {
   atualizarTela();
   toast("Pagamento excluído.");
 }
-async function marcarAtendimentoRecebido(id) {     // só muda a situação: o ganho já está no Financeiro
+async function marcarAtendimentoRecebido(id, forma = "") {     // só muda a situação: o ganho já está no Financeiro
   const a = extras.atendimentos.find((x) => x.id === id);
   if (!a || a.recebido !== false) return;
-  const erro = await gravarOuDesfazer(() => { delete a.recebido; salvarExtras("atendimentos"); });
+  const cartao = FORMAS_COM_TAXA.includes(forma), taxa = cartao ? ultimaTaxa(forma) : null;      // a mesma taxa da última vez; Editar muda
+  const erro = await gravarOuDesfazer(() => { delete a.recebido; if (forma) a.pagamento = forma; if (taxa) a.taxa = taxa; salvarExtras("atendimentos"); });
   if (erro) return toast(erro, true);
   atualizarTela();
-  toast("Atendimento marcado como recebido.");
+  toast("Atendimento marcado como recebido." + (taxa ? " Taxa de " + formatarNumero(taxa) + "% (" + formatarMoeda(valorDaTaxa(a)) + ") fora do lucro." : cartao ? " Para descontar a taxa do cartão, toque em Editar em Serviços." : ""));
 }
 
 // Opções de fonte num select de turno: "Sem fonte" + fontes ativas; sem escolha anterior válida, vem a padrão
@@ -4564,7 +4592,14 @@ function renderizarRecebimentos() {
     const li = criarItem("ganho com-acoes", a.nome, [formatarData(a.data), nomeDoCliente(a.clienteId)].filter(Boolean).join(" • "), formatarMoeda(a.valor));
     const b = el("button", "btn-lancar", "Marcar como recebido");
     b.type = "button";
-    b.addEventListener("click", () => marcarAtendimentoRecebido(a.id));
+    let sel = null;
+    if (typeof preencherFormas === "function") {
+      sel = preencherFormas(el("select", "rec-forma"), "Como pagou? (opcional)");
+      sel.setAttribute("aria-label", "Como o cliente pagou: " + a.nome);
+      li.append(sel);
+    }
+    b.addEventListener("click", () => marcarAtendimentoRecebido(a.id, sel ? sel.value : ""));
+    if (typeof botaoCobrar === "function") li.append(botaoCobrar(a));
     li.append(b);
     ulA.append(li);
   });
@@ -4716,6 +4751,7 @@ function iniciarExtras() {
   $("formCombustivel").addEventListener("submit", aoSalvarCombustivel);
   ["kmInicial", "kmFinal", "consumo", "precoLitro", "dataCombustivel"].forEach((id) => $(id).addEventListener("input", renderizarResultadoCombustivel));
   $("formManutencao").addEventListener("submit", aoSalvarManutencao);
+  $("tipoManut").addEventListener("change", () => { $("rotuloDescManut").textContent = rotuloDescricao($("tipoManut").value); });
   $("formAbastecimento").addEventListener("submit", aoRegistrarAbastecimento);
   $("formDespesaVeiculo").addEventListener("submit", aoRegistrarDespesaVeiculo);
   $("formTurno").addEventListener("submit", aoSalvarTurno);
@@ -4772,7 +4808,7 @@ async function aoEnviarFormulario(evento) {
   const idMovimentacao = gerarId();
   const novaMovimentacao = {
     id: idMovimentacao,
-    descricao: campoDescricao.value.trim(),
+    descricao: campoDescricao.value.trim() || campoCategoria.value,
     tipo: tipoSelecionado(),
     categoria: campoCategoria.value,
     valor: Math.round(parseFloat(campoValor.value) * 100) / 100,
@@ -4868,6 +4904,7 @@ function iniciar() {
   form.elements["tipo"].forEach(function (radio) {
     radio.addEventListener("change", atualizarCategorias);
   });
+  campoCategoria.addEventListener("change", ajustarRotuloDescricao);
   listaHistorico.addEventListener("click", aoClicarNoHistorico);
   $("btnMaisHistorico").addEventListener("click", mostrarMaisHistorico);
   iniciarFiltrosHistorico();

@@ -443,7 +443,7 @@
               </label>
             </div>
 
-            <label for="descricao">Descrição</label>
+            <label for="descricao" id="rotuloDescricao">Descrição</label>
             <input type="text" id="descricao" maxlength="60" placeholder="Ex.: Corridas da noite">
 
             <div class="linha">
@@ -769,8 +769,12 @@
               <ul id="listaAtendMateriais" class="pro-lista"></ul>
             </div>
             <label for="atendObs">Observação (opcional)</label>
-            <input type="text" id="atendObs" maxlength="120" placeholder="Ex.: cliente novo, pagou no Pix">
+            <input type="text" id="atendObs" maxlength="120" placeholder="Ex.: cliente novo">
             <label class="check"><input type="checkbox" id="atendRecebido" checked> Já recebi este valor</label>
+            <div class="linha-2" id="blocoAtendPagamento">
+              <div><label for="atendPagamento">Como o cliente pagou (opcional)</label><select id="atendPagamento"></select></div>
+              <div id="blocoAtendTaxa" hidden><label for="atendTaxa">Taxa da maquininha (%)</label><input type="number" id="atendTaxa" min="0" max="100" step="0.01" inputmode="decimal" placeholder="Ex.: 3,5"><p id="dicaTaxa" class="dica" role="status"></p></div>
+            </div>
             <p class="dica">O preço de tabela é só uma sugestão: o valor cobrado pode ser outro. Valor zero (cortesia) não lança ganho. Desmarque "Já recebi" se o cliente vai pagar depois: o ganho entra no Financeiro do mesmo jeito e fica em Recebimentos até você marcar como recebido.</p>
             <p id="mensagemAtendimento" class="aviso" role="status"></p>
             <button type="submit" id="btnRegistrarAtendimento" class="btn-principal">Registrar atendimento</button>
@@ -1200,7 +1204,7 @@
           <form id="formManutencao" novalidate>
             <div class="linha-2">
               <div><label for="tipoManut">Tipo</label><select id="tipoManut"></select></div>
-              <div><label for="descManut">Descrição</label><input type="text" id="descManut" maxlength="60" required placeholder="Ex.: Troca de vela"></div>
+              <div><label for="descManut" id="rotuloDescManut">Descrição (opcional)</label><input type="text" id="descManut" maxlength="60" placeholder="Ex.: Troca de vela"></div>
             </div>
             <div class="linha">
               <div><label for="valorManut">Valor (R$)</label><input type="number" id="valorManut" min="0" step="0.01" inputmode="decimal"></div>
@@ -1957,6 +1961,14 @@
             <summary>Se eu excluir um atendimento, o que acontece?</summary>
             <p>O ganho lançado por ele no Financeiro sai junto (o app avisa antes). Excluir um serviço da lista não apaga os atendimentos já registrados.</p>
           </details>
+          <details class="ajuda-item">
+            <summary>Como desconto a taxa da maquininha?</summary>
+            <p>Ao registrar o atendimento, escolha cartão de débito ou de crédito e informe a taxa. Ela sai do lucro no dia do atendimento, e o valor cobrado continua inteiro nos ganhos. O app lembra a última taxa que você usou em cada tipo de cartão.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como mando um recibo?</summary>
+            <p>Na lista de atendimentos, toque em Recibo. O WhatsApp abre com o texto pronto, e você envia. O recibo não substitui a nota fiscal.</p>
+          </details>
         </div>
         <div class="jor-card ajuda-topico" id="ajudaAgenda" data-modulo="servicos">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-calendar"/></svg> Agenda</h3>
@@ -1987,6 +1999,10 @@
             <summary>Se eu excluir um cliente, perco os atendimentos?</summary>
             <p>Não. Os atendimentos, os ganhos e os horários marcados continuam; eles só deixam de mostrar o nome do cliente.</p>
           </details>
+          <details class="ajuda-item">
+            <summary>Como chamo de volta quem não aparece há um tempo?</summary>
+            <p>No Resumo de <a href="#/clientes">Clientes</a>, veja quem está sem visita há mais de 60 dias e toque em Chamar. O WhatsApp abre com o convite pronto, e você envia. Quem já tem horário marcado na Agenda não precisa do convite.</p>
+          </details>
         </div>
         <div class="jor-card ajuda-topico" id="ajudaFidelidade" data-modulo="fidelidade">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Fidelidade</h3>
@@ -2008,6 +2024,10 @@
           <details class="ajuda-item">
             <summary>Registrar um pagamento recebido conta como ganho?</summary>
             <p>Não. O ganho já entrou quando o turno foi lançado. O pagamento só baixa o valor a receber da fonte, então o seu lucro não muda e nada é contado duas vezes.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como cobro um cliente que ficou devendo?</summary>
+            <p>Em Atendimentos a receber, toque em Cobrar. O WhatsApp abre com a mensagem pronta, com tudo o que esse cliente tem em aberto, e você envia. Quando ele pagar, escolha como pagou e toque em "Marcar como recebido".</p>
           </details>
           <details class="ajuda-item">
             <summary>O que é a fonte de recebimento?</summary>
@@ -2239,7 +2259,7 @@
        Qualquer falha (arquivo ausente/HTTP, erro de execução, objeto ou função ausentes, rejeição, resposta diferente
        de "ok" ou módulo que não responde) mostra a tela de erro e NÃO carrega nem inicializa o app: sem fallback. */
     (function () {
-      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "contas.js", "nav.js"];
+      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "contas.js", "cobranca.js", "nav.js"];
       var bloqueado = false, resolvido = false, preparando = false;
       window.__movixProtecaoLocal = true;
       function bloquear(detalhe) {

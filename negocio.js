@@ -29,6 +29,14 @@ const noPeriodo = (lista, ini, fim) => lista.filter((x) => x.data >= ini && x.da
 const materiaisDe = (a) => (Array.isArray(a.materiais) ? a.materiais : []).filter((m) => m && typeof m.produtoId === "string" && typeof m.nome === "string" && ehNumero(m.qtd) && m.qtd > 0 && ehNumero(m.custo) && m.custo >= 0);
 const comissaoDe = (a) => { const c = a.comissao; return c && typeof c.profissionalId === "string" && typeof c.nome === "string" && ehNumero(c.percentual) && c.percentual >= 0 && c.percentual <= 100 ? c : null; };
 const valorDaComissao = (a) => { const c = comissaoDe(a); return c ? arred(a.valor * c.percentual / 100) : 0; };
+/* Forma de pagamento do atendimento: { pagamento, taxa? }. A taxa (%) fica fixada no registro, como a comissão; a comissão continua sobre o valor cobrado */
+const FORMAS_PAGAMENTO = Object.freeze({ pix: "Pix", dinheiro: "Dinheiro", debito: "Cartão de débito", credito: "Cartão de crédito" });
+const FORMAS_COM_TAXA = Object.freeze(["debito", "credito"]);
+const pagamentoDe = (a) => (a.recebido !== false && typeof a.pagamento === "string" && Object.hasOwn(FORMAS_PAGAMENTO, a.pagamento) ? a.pagamento : "");
+const taxaDe = (a) => (FORMAS_COM_TAXA.includes(pagamentoDe(a)) && ehNumero(a.taxa) && a.taxa > 0 && a.taxa <= 100 ? a.taxa : 0);
+const valorDaTaxa = (a) => arred(a.valor * taxaDe(a) / 100);
+// Sugestão: a taxa do atendimento mais recente nessa forma (null = nunca informada)
+function ultimaTaxa(forma) { const a = maisRecentes(extras.atendimentos.filter((x) => pagamentoDe(x) === forma && taxaDe(x) > 0))[0]; return a ? a.taxa : null; }
 const custoDoMaterial = (m) => arred(m.qtd * m.custo);
 const custoDosMateriais = (a) => somar(materiaisDe(a), custoDoMaterial);
 
@@ -52,10 +60,12 @@ function calcularComissoes(ini = "", fim = "9999-12-31") {
        dinheiro e não desconta de novo. O que foi pago além do gerado conta como despesa na data do pagamento, até novas comissões o cobrirem.
      • Produto vendido e material usado: o custo guardado no próprio registro conta no dia da venda ou do uso. A compra lançada é a troca de
        dinheiro por estoque: continua no Financeiro, mas não desconta do lucro.
+     • Taxa do cartão: porcentagem do valor cobrado, guardada no atendimento. Conta no dia do atendimento, só depois de recebido.
      • Perda (produto vencido, quebrado ou sumido): o custo guardado no registro conta no dia da perda. É um ajuste de estoque marcado com
        perda: true, para as versões antigas do app continuarem com o estoque certo. "Corrigir o estoque" é só contagem: não mexe no lucro.
      • Registro sem custo salvo não desconta nada (nenhum valor é inventado): registrosSemCusto() conta quantos são, e a tela avisa.
    Sem nada disso, devolve a própria lista de movimentações. */
+const CATEGORIA_TAXA = "Taxa do cartão";
 const linhaDoLucro = (id, descricao, categoria, valor, data) => ({ id, descricao, tipo: "despesa", categoria, valor, data });
 const custoDaVenda = (m) => (m.tipo === "venda" && ehNumero(m.custo) && m.custo > 0 ? arred(m.qtd * m.custo) : 0);
 const ehPerda = (m) => m.tipo === "ajuste" && m.perda === true && m.qtd < 0;
@@ -78,6 +88,7 @@ function movimentosDoLucro() {
       cobertura.set(id, arred((cobertura.get(id) || 0) + v));
       linhas.push(linhaDoLucro("comissao:" + a.id, "Comissão: " + a.nome, "Comissão", v, a.data));
     }
+    if (valorDaTaxa(a) > 0) linhas.push(linhaDoLucro("taxa:" + a.id, "Taxa do cartão: " + a.nome, CATEGORIA_TAXA, valorDaTaxa(a), a.data));
     materiaisDe(a).forEach((m, n) => { if (custoDoMaterial(m) > 0) linhas.push(linhaDoLucro("material:" + a.id + ":" + n, "Material: " + qtdTexto(m.qtd) + " " + m.nome, "Material usado", custoDoMaterial(m), a.data)); });
   });
   vendasDe(extras.movimentosProduto).forEach((m) => { if (custoDaVenda(m) > 0) linhas.push(linhaDoLucro("custo:" + m.id, "Custo: " + qtdTexto(m.qtd) + " " + m.nome, "Custo de produto vendido", custoDaVenda(m), m.data)); });
@@ -92,16 +103,17 @@ function movimentosDoLucro() {
 const registrosSemCusto = () => ({ vendas: vendasDe(extras.movimentosProduto).filter((m) => !temCusto(m)).length, perdas: extras.movimentosProduto.filter((m) => ehPerda(m) && !temCusto(m)).length, materiais: extras.atendimentos.filter((a) => materiaisDe(a).some((m) => !(m.custo > 0))).length });
 function textoDoLucro() {                          // completa a nota dos totais; vazio para quem não usa estas funções
   const comissoes = somar(extras.atendimentos, valorDaComissao), pendente = somar(calcularComissoes(), (c) => Math.max(0, c.pendente));
-  const custos = arred(somar(extras.movimentosProduto, custoDaVenda) + somar(extras.atendimentos, custoDosMateriais)), perdas = somar(extras.movimentosProduto, custoDaPerda), compras = totalComprasEstoque();
+  const custos = arred(somar(extras.movimentosProduto, custoDaVenda) + somar(extras.atendimentos, custoDosMateriais)), perdas = somar(extras.movimentosProduto, custoDaPerda), taxas = somar(extras.atendimentos, valorDaTaxa), compras = totalComprasEstoque();
   return (comissoes > 0 ? " As comissões dos atendimentos (" + formatarMoeda(comissoes) + ") já estão nas despesas e fora do lucro" + (pendente > 0 ? "; " + formatarMoeda(pendente) + " ainda a pagar." : ".") : "")
     + (custos > 0 ? " O custo dos produtos vendidos e dos materiais usados (" + formatarMoeda(custos) + ") também." : "")
+    + (taxas > 0 ? " As taxas do cartão (" + formatarMoeda(taxas) + ") estão nas despesas e fora do lucro." : "")
     + (perdas > 0 ? " As perdas de estoque (" + formatarMoeda(perdas) + ") estão nas despesas e fora do lucro." : "")
     + (compras > 0 ? " As compras de estoque (" + formatarMoeda(compras) + ") saíram do seu caixa, mas não entram nas despesas nem no lucro: o custo desconta quando você vende, usa ou perde." : "");
 }
 // Frase para a mensagem de quem acabou de registrar um atendimento
 function textoDescontosDoAtendimento(a) {
-  const c = valorDaComissao(a), m = custoDosMateriais(a), partes = [c > 0 ? "comissão de " + formatarMoeda(c) : "", m > 0 ? "material de " + formatarMoeda(m) : ""].filter(Boolean);
-  return (partes.length ? " Já fora do lucro: " + partes.join(" e ") + "." : "") + (materiaisDe(a).some((x) => !(x.custo > 0)) ? " Há material sem custo cadastrado: ele não desconta do lucro." : "");
+  const c = valorDaComissao(a), m = custoDosMateriais(a), t = valorDaTaxa(a), partes = [c > 0 ? "comissão de " + formatarMoeda(c) : "", m > 0 ? "material de " + formatarMoeda(m) : "", t > 0 ? "taxa do cartão de " + formatarMoeda(t) : ""].filter(Boolean);
+  return (partes.length ? " Já fora do lucro: " + partes.join(partes.length > 2 ? ", " : " e ") + "." : "") + (materiaisDe(a).some((x) => !(x.custo > 0)) ? " Há material sem custo cadastrado: ele não desconta do lucro." : "");
 }
 
 /* ---------- 2. Atendimento: materiais usados e comissão ---------- */
@@ -142,7 +154,7 @@ function dadosProDoAtendimento() {
 }
 function textoProDoAtendimento(a) {
   const m = materiaisDe(a), c = comissaoDe(a);
-  return [c ? c.nome + (valorDaComissao(a) > 0 ? " (comissão " + formatarMoeda(valorDaComissao(a)) + ")" : "") : "", m.length ? "usou " + m.map((x) => qtdTexto(x.qtd) + " " + x.nome).join(", ") : ""].filter(Boolean).join(" • ");
+  return [pagamentoDe(a) ? FORMAS_PAGAMENTO[pagamentoDe(a)] + (valorDaTaxa(a) > 0 ? " (taxa " + formatarMoeda(valorDaTaxa(a)) + ")" : "") : "", c ? c.nome + (valorDaComissao(a) > 0 ? " (comissão " + formatarMoeda(valorDaComissao(a)) + ")" : "") : "", m.length ? "usou " + m.map((x) => qtdTexto(x.qtd) + " " + x.nome).join(", ") : ""].filter(Boolean).join(" • ");
 }
 
 /* ---------- 3. Produtos e materiais ---------- */
@@ -439,6 +451,7 @@ function montarRelatorio(i) {
     clientes: agrupar(at.filter((a) => nomeDoCliente(a.clienteId)), (a) => a.clienteId, { qtd: 0, total: 0 }, (g, a) => { g.qtd++; g.total = arred(g.total + a.valor); }).map((g) => ({ ...g, nome: nomeDoCliente(g.nome) })).sort((a, b) => b.total - a.total || porNome(a, b)).slice(0, 10),
     produtos: agrupar(vendas, (m) => m.nome, { qtd: 0, total: 0, custo: 0 }, (g, m) => { g.qtd = arredQtd(g.qtd + m.qtd); g.total = arred(g.total + m.valor); g.custo = arred(g.custo + custoDaVenda(m)); }).sort((a, b) => b.total - a.total || porNome(a, b)),
     materiais: agrupar(materiaisUsados, (m) => m.nome, { qtd: 0, total: 0 }, (g, m) => { g.qtd = arredQtd(g.qtd + m.qtd); g.total = arred(g.total + custoDoMaterial(m)); }).sort((a, b) => b.total - a.total || porNome(a, b)),
+    pagamentos: agrupar(at.filter(pagamentoDe), pagamentoDe, { qtd: 0, total: 0, taxa: 0 }, (g, a) => { g.qtd++; g.total = arred(g.total + a.valor); g.taxa = arred(g.taxa + valorDaTaxa(a)); }).map((g) => ({ ...g, nome: FORMAS_PAGAMENTO[g.nome] })).sort((a, b) => b.total - a.total || porNome(a, b)),
     perdas: agrupar(noPeriodo(extras.movimentosProduto, i.ini, i.fim).filter(ehPerda), (m) => m.nome, { qtd: 0, total: 0 }, (g, m) => { g.qtd = arredQtd(g.qtd - m.qtd); g.total = arred(g.total + custoDaPerda(m)); }).sort((a, b) => b.total - a.total || porNome(a, b)),
     comissoes: calcularComissoes(i.ini, i.fim).filter((c) => c.qtd || c.pago)
   };
@@ -461,6 +474,7 @@ function tabelasDoRelatorio(r) {
     ["Despesas do trabalho por categoria", ["Categoria", "Qtd.", "Total", "Parte"], cat(r.despesas)],
     ["Despesas pessoais por categoria", ["Categoria", "Qtd.", "Total", "Parte"], cat(r.pessoais)],
     ["Serviços", ["Serviço", "Qtd.", "Faturado", "Material", "Comissão"], r.servicos.map((s) => [s.nome, s.qtd, R(s.total), R(s.materiais), R(s.comissoes)])],
+    ["Formas de pagamento", ["Forma", "Qtd.", "Recebido", "Taxa"], r.pagamentos.map((p) => [p.nome, p.qtd, R(p.total), R(p.taxa)])],
     ["Clientes que mais gastaram", ["Cliente", "Visitas", "Total"], r.clientes.map((c) => [c.nome, c.qtd, R(c.total)])],
     ["Produtos vendidos", ["Produto", "Qtd.", "Vendido", "Custo"], r.produtos.map((p) => [p.nome, p.qtd, R(p.total), R(p.custo)])],
     ["Materiais usados", ["Material", "Qtd.", "Custo"], r.materiais.map((m) => [m.nome, m.qtd, R(m.total)])],
@@ -507,8 +521,8 @@ const simNao = (v) => (v ? "Sim" : "Não");
 /* chave: [nome, tem período, cabeçalho, linhas(registros do período)] */
 const PLANILHAS = Object.freeze({
   movimentacoes: ["Movimentações do Financeiro", true, ["Data", "Tipo", "Grupo", "Categoria", "Descrição", "Valor"], (l) => l.map((m) => [formatarData(m.data), m.tipo === "ganho" ? "Ganho" : "Despesa", m.foraDoLucro || { receita: "Receita", profissional: "Trabalho", pessoal: "Pessoal" }[naturezaDaMovimentacao(m)], m.categoria, m.descricao, m.valor])],
-  atendimentos: ["Atendimentos", true, ["Data", "Serviço", "Cliente", "Preço de tabela", "Desconto", "Valor cobrado", "Recebido", "Brinde", "Profissional", "Comissão (%)", "Comissão", "Materiais", "Custo dos materiais", "Observação"],
-    (l) => l.map((a) => { const c = comissaoDe(a); return [formatarData(a.data), a.nome, nomeDoCliente(a.clienteId), a.precoTabela, a.desconto, a.valor, simNao(a.recebido !== false), simNao(a.brinde), c ? c.nome : "", c ? c.percentual : "", c ? valorDaComissao(a) : "", materiaisDe(a).map((m) => qtdTexto(m.qtd) + " " + m.nome).join(", "), custoDosMateriais(a), a.observacao]; })],
+  atendimentos: ["Atendimentos", true, ["Data", "Serviço", "Cliente", "Preço de tabela", "Desconto", "Valor cobrado", "Recebido", "Brinde", "Profissional", "Comissão (%)", "Comissão", "Materiais", "Custo dos materiais", "Observação", "Forma de pagamento", "Taxa do cartão (%)", "Taxa do cartão"],
+    (l) => l.map((a) => { const c = comissaoDe(a); return [formatarData(a.data), a.nome, nomeDoCliente(a.clienteId), a.precoTabela, a.desconto, a.valor, simNao(a.recebido !== false), simNao(a.brinde), c ? c.nome : "", c ? c.percentual : "", c ? valorDaComissao(a) : "", materiaisDe(a).map((m) => qtdTexto(m.qtd) + " " + m.nome).join(", "), custoDosMateriais(a), a.observacao, FORMAS_PAGAMENTO[pagamentoDe(a)] || "", taxaDe(a) || "", valorDaTaxa(a) || ""]; })],
   turnos: ["Turnos", true, ["Data", "Início", "Término", "Minutos", "Ganhos", "Entregas ou corridas", "Km"], (l) => l.map((t) => [formatarData(t.data), t.inicio, t.fim, t.minutos, t.ganhos, t.entregas, t.km])],
   combustivel: ["Abastecimentos", true, ["Data", "Veículo", "Km inicial", "Km final", "Km por litro", "Preço por litro", "Valor"], (l) => l.map((c) => [formatarData(c.data), nomeDoVeiculo(c.veiculoId), c.kmInicial, c.kmFinal, c.consumo, c.preco, c.custo])],
   manutencoes: ["Manutenções", true, ["Data", "Veículo", "Descrição", "Km", "Valor"], (l) => l.map((m) => [formatarData(m.data), nomeDoVeiculo(m.veiculoId), m.descricao, m.km, m.valor])],
@@ -564,8 +578,8 @@ function mostrarColunasPlanilha() {
 
 /* --- Excel (.xlsx): um zip sem compressão com os XML do formato, montado aqui, sem biblioteca nem internet ---
    Todo texto vai como texto (inlineStr): nada que alguém digitou vira fórmula. */
-const COLUNAS_REAIS = new Set(["Valor", "Preço de tabela", "Desconto", "Valor cobrado", "Comissão", "Custo dos materiais", "Ganhos", "Preço por litro", "Total gasto", "Custo", "Preço de venda", "Custo do que foi vendido ou perdido"]);
-const COLUNAS_SOMADAS = Object.freeze({ atendimentos: ["Desconto", "Valor cobrado", "Comissão", "Custo dos materiais"], turnos: ["Minutos", "Ganhos", "Entregas ou corridas", "Km"], combustivel: ["Valor"], manutencoes: ["Valor"], clientes: ["Atendimentos", "Total gasto"], pagamentosComissao: ["Valor"] });
+const COLUNAS_REAIS = new Set(["Valor", "Preço de tabela", "Desconto", "Valor cobrado", "Comissão", "Custo dos materiais", "Ganhos", "Preço por litro", "Total gasto", "Custo", "Preço de venda", "Custo do que foi vendido ou perdido", "Taxa do cartão"]);
+const COLUNAS_SOMADAS = Object.freeze({ atendimentos: ["Desconto", "Valor cobrado", "Comissão", "Custo dos materiais", "Taxa do cartão"], turnos: ["Minutos", "Ganhos", "Entregas ou corridas", "Km"], combustivel: ["Valor"], manutencoes: ["Valor"], clientes: ["Atendimentos", "Total gasto"], pagamentosComissao: ["Valor"] });
 // Linhas de total. No Financeiro, a mesma conta das telas: Receita menos Trabalho = lucro. Listas que misturam entradas e saídas não têm soma.
 function resumoDaPlanilha(chave, cabecalho, dados) {
   const total = (n, filtro = () => true) => arred(dados.filter(filtro).reduce((s, l) => s + (ehNumero(l[n]) ? l[n] : 0), 0));

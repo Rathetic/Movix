@@ -126,18 +126,26 @@ test("manutenção: lembrete por km e valor 0 não gera despesa", async () => {
     assert.equal(app.json("movimentacoes.length"), 0); assert.equal(app.json("extras.manutencoes[0].proxKm"), 4000);
   } finally { app.fechar(); }
 });
-test("manutenção: a descrição é pedida em todos os tipos e o tipo aparece nas listas", async () => {
+test("descrição: só é pedida quando a categoria não diz o que foi (Outros, Outra); em branco, vale a categoria", async () => {
   const antiga = { id: "m0", tipo: "Freios", descricao: "Freios", valor: 0, km: 900, data: "2026-10-01", veiculoId: "v1" };
   const app = await novo({ "motograna:manutencoes": [antiga] });
   try {
-    for (const tipo of ["Troca de óleo", "Pneus", "Kit relação", "Freios", "Corrente", "Outra"]) {
-      preencher(app, { tipoManut: tipo, descManut: "  ", valorManut: 10, kmManut: 1000, dataManut: "2026-11-01" }); await submit(app, "aoSalvarManutencao"); await app.quieto();
-      assert.equal(app.json("extras.manutencoes.length"), 1, tipo); assert.match(texto(app, "mensagemManut"), /Descreva a manutenção/);
-    }
-    assert.equal(app.json("movimentacoes.length"), 0);
-    preencher(app, { tipoManut: "Pneus", descManut: "Traseiro", valorManut: 10, kmManut: 1000, dataManut: "2026-11-01" }); await submit(app, "aoSalvarManutencao"); await app.quieto();
-    assert.equal(app.json("extras.manutencoes[1].descricao"), "Traseiro");
-    assert.equal(app.json("extras.manutencoes.map(nomeManutencao).join('|')"), "Freios|Pneus: Traseiro");
+    preencher(app, { tipoManut: "Outra", descManut: "  ", valorManut: 10, kmManut: 1000, dataManut: "2026-11-01" }); await submit(app, "aoSalvarManutencao"); await app.quieto();
+    assert.equal(app.json("extras.manutencoes.length"), 1); assert.match(texto(app, "mensagemManut"), /diga o que foi/);
+    for (const [tipo, desc] of [["Pneus", "Traseiro"], ["Corrente", ""], ["Outra", "Vela"]]) { preencher(app, { tipoManut: tipo, descManut: desc, valorManut: 10, kmManut: 1000, dataManut: "2026-11-01" }); await submit(app, "aoSalvarManutencao"); await app.quieto(); }
+    assert.equal(app.json("extras.manutencoes.map(nomeManutencao).join('|')"), "Freios|Pneus: Traseiro|Corrente|Vela");
+    assert.match(app.json("movimentacoes[1].descricao"), /^Corrente • /);
+    // Financeiro
+    const lancar = async (tipo, categoria, descricao) => { app.ev(`form.querySelector('input[name="tipo"][value="${tipo}"]').checked = true; atualizarCategorias()`); preencher(app, { categoria, descricao, valor: 10, data: "2026-11-02" }); app.ev("ajustarRotuloDescricao()"); await submit(app, "aoEnviarFormulario"); await app.quieto(); };
+    const n = app.json("movimentacoes.length"), fim = () => app.json("movimentacoes.slice(" + n + ").map((m) => [m.descricao, m.categoria])");
+    await lancar("ganho", "iFood", ""); await lancar("despesa", "Alimentação", " "); assert.deepEqual(fim(), [["iFood", "iFood"], ["Alimentação", "Alimentação"]]);
+    assert.equal(texto(app, "rotuloDescricao"), "Descrição (opcional)");
+    for (const [t, c] of [["ganho", "Outros"], ["despesa", "Outros"], ["despesa", "Outras despesas pessoais"]]) { await lancar(t, c, ""); assert.equal(fim().length, 2, c); assert.equal(texto(app, "rotuloDescricao"), "Descrição"); }
+    await lancar("despesa", "Outros", "Cartão de visita"); assert.equal(fim().length, 3);
+    // editar: trocar a categoria leva o nome junto; Outros continua pedindo
+    const editor = (v) => app.json(`(() => { const m = movimentacoes[${n}], v = ${JSON.stringify({ valor: 10, data: "2026-11-02", ...v })}; const e = EDITORES.movimentacoes.conferir(v, m); if (!e) EDITORES.movimentacoes.gravar(m, v); return [e, m.descricao]; })()`);
+    assert.equal(app.json(`EDITORES.movimentacoes.campos(movimentacoes[${n}])[0].valor`), ""); assert.deepEqual(editor({ descricao: "", categoria: "Uber" }), ["", "Uber"]); assert.match(editor({ descricao: "", categoria: "Outros" })[0], /diga o que foi/);
+    await app.quieto();
   } finally { app.fechar(); }
 });
 test("objetivos: criar, guardar, retirar (limite) e excluir", async () => {
