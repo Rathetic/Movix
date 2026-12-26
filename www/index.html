@@ -41,7 +41,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=29">
+  <link rel="stylesheet" href="style.css?v=30">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script src="capacitor.js"></script>
@@ -732,9 +732,11 @@
         <div class="jor-card serv-atendimento">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar atendimento</h3>
           <div id="avisoHorario" class="ag-aviso" role="status" hidden><p id="textoHorario"></p><button type="button" id="btnSoltarHorario" class="btn-link">Não é deste horário</button></div>
-          <form id="formAtendimento" novalidate>
-            <label for="atendServico">Serviço</label>
-            <select id="atendServico"></select>
+          <form id="formAtendimento" class="form-largo" novalidate>
+            <div class="campo-servico">
+              <label for="atendServico">Serviço</label>
+              <select id="atendServico"></select>
+            </div>
             <div id="blocoAtendNome" hidden>
               <label for="atendNome">Nome do serviço</label>
               <input type="text" id="atendNome" maxlength="60" placeholder="Ex.: Corte infantil">
@@ -770,8 +772,10 @@
               <button type="button" id="btnAddMaterial" class="btn-secundario">Adicionar material</button>
               <ul id="listaAtendMateriais" class="pro-lista"></ul>
             </div>
-            <label for="atendObs">Observação (opcional)</label>
-            <input type="text" id="atendObs" maxlength="120" placeholder="Ex.: cliente novo">
+            <div class="campo-obs">
+              <label for="atendObs">Observação (opcional)</label>
+              <input type="text" id="atendObs" maxlength="120" placeholder="Ex.: cliente novo">
+            </div>
             <label class="check"><input type="checkbox" id="atendRecebido" checked> Já recebi este valor</label>
             <div class="linha-2" id="blocoAtendPagamento">
               <div><label for="atendPagamento">Como o cliente pagou (opcional)</label><select id="atendPagamento"></select></div>
@@ -782,6 +786,30 @@
             <button type="submit" id="btnRegistrarAtendimento" class="btn-principal">Registrar atendimento</button>
             <button type="button" id="btnOutroAtendimento" class="btn-link" hidden>Registrar outro igual</button>
           </form>
+        </div>
+        </div>
+        <div class="serv-col">
+        <div class="jor-card serv-resumo">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Resumo</h3>
+          <div id="resumoServicos" class="gar-numeros"></div>
+        </div>
+        <div class="jor-card serv-catalogo">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Meus serviços</h3>
+          <details class="recolher recolher-form" id="recServico">
+            <summary>Adicionar serviço</summary>
+          <form id="formServico" class="serv-novo" novalidate>
+            <div class="linha-2">
+              <div><label for="servicoNome">Nome</label><input type="text" id="servicoNome" maxlength="60" placeholder="Ex.: Corte masculino"></div>
+              <div><label for="servicoPreco">Preço sugerido (R$)</label><input type="number" id="servicoPreco" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+            </div>
+            <label for="servicoDescricao">Descrição (opcional)</label>
+            <input type="text" id="servicoDescricao" maxlength="120" placeholder="Ex.: inclui lavagem">
+            <p id="mensagemServico" class="aviso" role="status"></p>
+            <button type="submit" class="btn-secundario">Adicionar serviço</button>
+          </form>
+          </details>
+          <ul id="listaServicos" class="historico"></ul>
+        </div>
         </div>
         <div class="jor-card serv-lista">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Atendimentos</h3>
@@ -823,29 +851,6 @@
             <summary>Pagamentos registrados</summary>
             <ul id="listaPagComissoes" class="historico"></ul>
           </details>
-        </div>
-        </div>
-        <div class="serv-col">
-        <div class="jor-card serv-resumo">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Resumo</h3>
-          <div id="resumoServicos" class="gar-numeros"></div>
-        </div>
-        <div class="jor-card serv-catalogo">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Meus serviços</h3>
-          <details class="recolher recolher-form" id="recServico">
-            <summary>Adicionar serviço</summary>
-          <form id="formServico" class="serv-novo" novalidate>
-            <div class="linha-2">
-              <div><label for="servicoNome">Nome</label><input type="text" id="servicoNome" maxlength="60" placeholder="Ex.: Corte masculino"></div>
-              <div><label for="servicoPreco">Preço sugerido (R$)</label><input type="number" id="servicoPreco" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
-            </div>
-            <label for="servicoDescricao">Descrição (opcional)</label>
-            <input type="text" id="servicoDescricao" maxlength="120" placeholder="Ex.: inclui lavagem">
-            <p id="mensagemServico" class="aviso" role="status"></p>
-            <button type="submit" class="btn-secundario">Adicionar serviço</button>
-          </form>
-          </details>
-          <ul id="listaServicos" class="historico"></ul>
         </div>
         <!-- PRODUTOS E MATERIAIS e COMISSÕES (PRO, negocio.js): aparecem só com o PRO, ou se já houver dados de quando a conta era PRO -->
         <div class="jor-card" id="cardProdutos" hidden>
@@ -892,7 +897,6 @@
             <ul id="listaMovProdutos" class="historico"></ul>
           </details>
         </div>
-        </div>
       </div>
     </section>
 
@@ -921,7 +925,7 @@
 
         <div class="jor-card">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Marcar horário</h3>
-          <form id="formAgenda" novalidate>
+          <form id="formAgenda" class="form-largo" novalidate>
             <div data-modulo="clientes">
               <label for="agCliente">Cliente</label>
               <select id="agCliente"></select>
@@ -930,8 +934,10 @@
               <label for="agQuem">Nome de quem vem</label>
               <input type="text" id="agQuem" maxlength="60" placeholder="Ex.: Ana Souza">
             </div>
-            <label for="agServico">Serviço</label>
-            <select id="agServico"></select>
+            <div class="campo-servico">
+              <label for="agServico">Serviço</label>
+              <select id="agServico"></select>
+            </div>
             <div id="blocoAgNome" hidden>
               <label for="agNome">Nome do serviço</label>
               <input type="text" id="agNome" maxlength="60" placeholder="Ex.: Corte infantil">
@@ -944,8 +950,10 @@
               <div><label for="agMinutos">Duração</label><select id="agMinutos"></select></div>
               <div><label for="agPreco">Preço (R$)</label><input type="number" id="agPreco" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
             </div>
-            <label for="agObs">Observação (opcional)</label>
-            <input type="text" id="agObs" maxlength="120" placeholder="Ex.: vem com o filho">
+            <div class="campo-obs">
+              <label for="agObs">Observação (opcional)</label>
+              <input type="text" id="agObs" maxlength="120" placeholder="Ex.: vem com o filho">
+            </div>
             <p id="mensagemAgenda" class="aviso" role="status"></p>
             <button type="submit" id="btnMarcarHorario" class="btn-principal">Marcar horário</button>
           </form>
@@ -983,23 +991,12 @@
           </form>
           </details>
         </div>
-        <div class="jor-card cli-lista">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg> Meus clientes</h3>
-          <label for="buscaCliente">Buscar</label>
-          <input type="search" id="buscaCliente" maxlength="60" placeholder="Nome ou telefone">
-          <ul id="listaClientes" class="historico"></ul>
-        </div>
-        <div class="jor-card cli-historico" id="blocoHistoricoCliente" hidden>
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> <span id="tituloHistoricoCliente">Histórico</span></h3>
-          <div id="infoCliente" class="periodo"></div>
-          <ul id="listaHistoricoCliente" class="historico"></ul>
-        </div>
-        </div>
-        <div class="serv-col">
         <div class="jor-card cli-resumo">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-trending-up"/></svg> Resumo</h3>
           <div id="resumoClientes" class="gar-numeros"></div>
         </div>
+        </div>
+        <div class="serv-col">
         <div class="jor-card cli-fidelidade" data-modulo="fidelidade">
           <details class="recolher" id="recFidelidade">
           <summary><h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg> Programa de fidelidade</h3></summary>
@@ -1029,6 +1026,17 @@
           <a id="linkProgramaExtraPro" class="btn-secundario" href="#/planos" hidden>Conhecer o PRO</a>
           </details>
         </div>
+        </div>
+        <div class="jor-card cli-lista">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg> Meus clientes</h3>
+          <label for="buscaCliente">Buscar</label>
+          <input type="search" id="buscaCliente" maxlength="60" placeholder="Nome ou telefone">
+          <ul id="listaClientes" class="historico"></ul>
+        </div>
+        <div class="jor-card cli-historico" id="blocoHistoricoCliente" hidden>
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> <span id="tituloHistoricoCliente">Histórico</span></h3>
+          <div id="infoCliente" class="periodo"></div>
+          <ul id="listaHistoricoCliente" class="historico"></ul>
         </div>
       </div>
     </section>
@@ -1071,12 +1079,6 @@
             <select id="veiculoAtivo"></select>
             <div id="resumoVeiculo" class="periodo resultado"></div>
             <p id="kmAtual" class="dica"></p>
-            <form id="formHodometro" class="hodometro" novalidate>
-              <label for="kmHodometro">Atualizar hodômetro (km)</label>
-              <div class="hodometro-linha"><input type="number" id="kmHodometro" min="0" step="0.1" inputmode="decimal"><button type="submit" class="btn-principal">Atualizar</button></div>
-              <p class="dica">Não aceita valor menor que o maior já registrado para este veículo.</p>
-              <p id="hodometroMsg" class="aviso" role="status"></p>
-            </form>
             <details class="novo-veiculo">
               <summary><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Cadastrar novo veículo</summary>
               <form id="formVeiculo" novalidate>
@@ -1098,6 +1100,15 @@
               <p id="mensagemVeiculo" class="aviso" role="status"></p>
             </details>
             <button type="button" id="btnExcluirVeiculo" class="btn-link">Excluir o veículo selecionado</button>
+          </div>
+
+          <div class="jor-card gar-hodometro">
+            <form id="formHodometro" class="hodometro" novalidate>
+              <label for="kmHodometro">Atualizar hodômetro (km)</label>
+              <div class="hodometro-linha"><input type="number" id="kmHodometro" min="0" step="0.1" inputmode="decimal"><button type="submit" class="btn-principal">Atualizar</button></div>
+              <p class="dica">Não aceita valor menor que o maior já registrado para este veículo.</p>
+              <p id="hodometroMsg" class="aviso" role="status"></p>
+            </form>
           </div>
 
           <div class="jor-card gar-resumo">
