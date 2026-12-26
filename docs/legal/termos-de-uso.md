@@ -3,7 +3,7 @@
 
 # Termos de Uso do MOVIX
 
-**Última atualização:** 25 de dezembro de 2026 (versão 2.4)
+**Última atualização:** 26 de dezembro de 2026 (versão 2.5)
 
 Estes Termos de Uso regem o uso do aplicativo MOVIX para Android e da versão do MOVIX que funciona no navegador. Leia com atenção. A forma como o MOVIX trata seus dados pessoais está na [Política de Privacidade](privacidade.html), que faz parte destes Termos.
 
@@ -124,14 +124,15 @@ Não é permitido:
 
 ## 9. Publicidade
 
-**Nesta versão, nenhum anúncio é exibido.** As regras abaixo valem se os anúncios forem ativados.
+**Nesta versão, só o site mostra anúncios, e todos são banners do próprio MOVIX. O aplicativo Android não mostra anúncios.** As regras abaixo valem para todos os anúncios, inclusive os que ainda não foram ativados.
 
 - Anúncios aparecem **somente** no **plano Free**, para contas com login feito e plano confirmado pelo servidor, e com consentimento válido quando a lei exigir.
 - Aparecem **somente** nas telas **Ajuda e suporte** e **Sobre o Movix**, com **no máximo um banner discreto** por tela, e só quando houver espaço adequado na tela.
 - **Não há anúncios** no Início, no login, na tela Planos, na Garagem (incluindo Combustível e Manutenção), na Jornada, nas Movimentações, no Frete, em Serviços, em Clientes nem em outras ferramentas financeiras ou operacionais.
 - **Não há anúncios** para o Premium mensal, o Premium anual, o Premium Vitalício e durante o teste Premium de 7 dias.
 - Não há anúncios em tela cheia, em vídeo, por notificação ou cobrindo conteúdo e navegação.
-- Os anúncios são fornecidos por terceiros (Google AdMob no Android e Google AdSense no site). O MOVIX não se responsabiliza pelo conteúdo dos produtos anunciados. Detalhes de privacidade estão na Política de Privacidade.
+- No site, os anúncios podem ser **banners do próprio MOVIX ou de parceiros**, escolhidos pelo MOVIX, ou do Google AdSense. No aplicativo Android, são do Google AdMob. Todo anúncio é identificado com a palavra "Publicidade", e o banner próprio ou de parceiro mostra também o nome do anunciante.
+- O MOVIX não se responsabiliza pelo conteúdo dos produtos anunciados. Detalhes de privacidade estão na Política de Privacidade.
 
 ## 10. Disponibilidade do serviço
 

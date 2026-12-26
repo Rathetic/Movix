@@ -1313,6 +1313,15 @@ html.tela-auth .conta .auth-logo { margin-bottom: var(--sp-2); }
 .anuncio { display: block; min-height: 0; margin: var(--sp-4) 0; padding: var(--sp-3); border: 1px dashed var(--borda); border-radius: var(--raio); background: var(--painel); overflow: hidden; }
 .anuncio .anuncio-rotulo { display: block; margin-bottom: var(--sp-2); font-size: var(--fs-xs); letter-spacing: .08em; text-transform: uppercase; color: var(--texto-suave); }
 .anuncio ins.adsbygoogle { min-height: 90px; }
+/* Banner próprio: cartão igual aos outros da tela, parado, com o rótulo "Publicidade" */
+.anuncio:has(.anuncio-proprio) { padding: var(--sp-5); border: 0; background: var(--painel); }
+.anuncio-proprio { display: grid; grid-template-columns: 72px 1fr; gap: var(--sp-3) var(--sp-4); align-items: center; }
+.anuncio-proprio img { width: 72px; height: 72px; object-fit: cover; border-radius: var(--r-lg); }
+.anuncio-proprio .anuncio-rotulo { letter-spacing: 0; text-transform: none; margin-bottom: var(--sp-1); }
+.anuncio-titulo { display: block; font-size: var(--fs-md); line-height: 1.25; }
+.anuncio-texto { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--texto-suave); }
+.anuncio-proprio a { grid-column: 1 / -1; }
+@media (min-width: 701px) { .anuncio-proprio { grid-template-columns: 88px 1fr auto; } .anuncio-proprio img { width: 88px; height: 88px; } .anuncio-proprio a { grid-column: auto; padding-inline: 24px; } }
 
 /* ---------- Exclusão de conta (Etapa 9) ---------- */
 .aviso-exclusao { margin-bottom: var(--sp-4); }

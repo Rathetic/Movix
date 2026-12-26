@@ -110,7 +110,7 @@ for (const pasta of ["", "www/"]) {
     assert.match(limpo(app.getElementById("ajudaPrazo").textContent), /em até 3 dias/); assert.match(limpo(manual.body.textContent), /em até 3 dias/);
   });
   test(onde + ": sem anúncios configurados, nenhum texto dá a entender que eles já aparecem", () => {
-    const desligados = !config.anuncios.adsenseCliente && !config.anuncios.admobBanner;
+    const an = config.anuncios, desligados = an.fonte !== "proprio" && !(an.fonte === "google" && an.adsenseCliente) && !an.admobBanner;
     const ajuda = limpo([...app.querySelectorAll('[data-pagina="ajuda"] details')].find((x) => /anúncios\?/.test(x.querySelector("summary").textContent)).textContent);
     for (const t of [item(d["termos.html"], "9."), item(d["privacidade.html"], "6."), ajuda]) assert.equal(/Nesta versão, nenhum anúncio é exibido/.test(t), desligados, t.slice(0, 80));
   });
