@@ -29,6 +29,14 @@ function situacaoDoMes(conta, mes, ids = new Set(movimentacoes.map((m) => m.id))
   const feito = conta.feitos[mes];
   return ids.has(idDoLancamento(conta, mes)) || (feito && ids.has(feito)) ? "lancado" : feito === PULADO ? "pulado" : "aberto";
 }
+// Conta parcelada: quantas ainda faltam lançar. O que ficou para trás há mais de MESES_ATRAS conta como resolvido, como na lista.
+function parcelasQueFaltam(conta, ids) {
+  const fim = ultimoMes(conta), limite = somarMeses(dataParaTexto(new Date()).slice(0, 7), -MESES_ATRAS);
+  let faltam = 0;
+  for (let mes = conta.inicio > limite ? conta.inicio : limite; mes <= fim; mes = somarMeses(mes, 1)) if (situacaoDoMes(conta, mes, ids) === "aberto") faltam++;
+  return faltam;
+}
+const textoFaltam = (n) => (n === 1 ? "Falta 1 parcela" : "Faltam " + n + " parcelas");
 // Meses em aberto até o mês atual, do vencimento mais antigo ao mais novo
 function contasEmAberto() {
   const atual = dataParaTexto(new Date()).slice(0, 7), ids = new Set(movimentacoes.map((m) => m.id)), lista = [];
@@ -46,24 +54,27 @@ function erroDaConta({ nome, categoria, valor, dia, vezes }, atual) {
     : !Number.isFinite(valor) || !(arred(valor) > 0) ? "Informe um valor maior que zero." : !Number.isInteger(dia) || dia < 1 || dia > 31 ? "O dia do vencimento vai de 1 a 31."
     : vezes !== undefined && (!Number.isInteger(vezes) || vezes < 1 || vezes > 480) ? "O número de parcelas vai de 1 a 480. Deixe em branco se não tem fim." : "";
 }
+const erroDasPagas = (pagas, vezes) => (!pagas ? "" : !Number.isInteger(pagas) || pagas < 0 ? "Parcelas já pagas: use um número inteiro." : !vezes ? "Para informar as já pagas, diga também o total de parcelas." : pagas >= vezes ? "As parcelas já pagas precisam ser menos que o total." : "");
 const numeroOuNada = (v) => (v === "" || Number.isNaN(v) ? undefined : Number(v));
 async function aoCadastrarConta(ev) {
   ev.preventDefault();
   const msg = (t) => aviso("mensagemConta", t, true);
-  const dados = { nome: $("contaNome").value.trim().slice(0, 50), categoria: $("contaCategoria").value, valor: valorCampo("contaValor"), dia: Number($("contaDia").value), vezes: numeroOuNada($("contaVezes").value.trim()) };
-  const erro = erroDaConta(dados), inicio = $("contaInicio").value;
+  const dados = { nome: $("contaNome").value.trim().slice(0, 50), categoria: $("contaCategoria").value, valor: valorCampo("contaValor"), dia: Number($("contaDia").value), vezes: numeroOuNada($("contaVezes").value.trim()) }, pagas = numeroOuNada($("contaPagas").value.trim()) || 0;
+  const erro = erroDaConta(dados) || erroDasPagas(pagas, dados.vezes), primeiro = $("contaInicio").value;
   if (erro) return msg(erro);
-  if (!RE_MES.test(inicio)) return msg("Escolha o primeiro mês.");
+  if (!RE_MES.test(primeiro)) return msg("Escolha o primeiro mês.");
   if (extras.contas.some((c) => c.nome.toLowerCase() === dados.nome.toLowerCase()) && !confirm("Você já tem uma conta chamada " + dados.nome + ". Cadastrar outra?")) return;
   const atual = dataParaTexto(new Date()).slice(0, 7), feitos = {};      // começou antes de hoje: os meses que já passaram podem ficar de fora
-  if (inicio < atual && confirm("Esta conta começou antes deste mês. Os meses anteriores já estão resolvidos?\n\nOK: mostrar só de " + nomeDoMes(atual) + " em diante.\nCancelar: mostrar também os anteriores, para lançar."))
-    for (let mes = inicio; mes < atual; mes = somarMeses(mes, 1)) feitos[mes] = PULADO;
+  const inicio = somarMeses(primeiro, -pagas), limite = somarMeses(atual, -MESES_ATRAS);       // parcelas já pagas contam na numeração, sem virar lançamento
+  for (let mes = inicio > limite ? inicio : limite; mes < primeiro; mes = somarMeses(mes, 1)) feitos[mes] = PULADO;
+  if (primeiro < atual && confirm("Esta conta começou antes deste mês. Os meses anteriores já estão resolvidos?\n\nOK: mostrar só de " + nomeDoMes(atual) + " em diante.\nCancelar: mostrar também os anteriores, para lançar."))
+    for (let mes = primeiro; mes < atual; mes = somarMeses(mes, 1)) feitos[mes] = PULADO;
   $("btnCadastrarConta").disabled = true;
   if (dados.vezes === undefined) delete dados.vezes;
   const falha = await gravarOuDesfazer(() => { extras.contas.push({ id: gerarId(), ...dados, valor: arred(dados.valor), inicio, feitos }); salvarExtras("contas"); });
   $("btnCadastrarConta").disabled = false;
   if (falha) return msg(falha);
-  ["contaNome", "contaValor", "contaDia", "contaVezes"].forEach((id) => { $(id).value = ""; });
+  ["contaNome", "contaValor", "contaDia", "contaVezes", "contaPagas"].forEach((id) => { $(id).value = ""; });
   aviso("mensagemConta", "Conta cadastrada. Ela aparece aqui todo mês para você lançar.", false);
   atualizarTela();
 }
@@ -97,7 +108,8 @@ async function lancarConta(id, mes, valor, data) {
   if (falha) return falha;
   mesAberto = null;
   atualizarTela();
-  toast(conta.nome + parcelaDe(conta, mes) + ": " + formatarMoeda(arred(valor)) + " lançados no Financeiro.");
+  const resta = conta.vezes ? parcelasQueFaltam(conta) : 0;
+  toast(conta.nome + parcelaDe(conta, mes) + ": " + formatarMoeda(arred(valor)) + " lançados no Financeiro." + (conta.vezes ? " " + (resta ? textoFaltam(resta) + "." : "Era a última parcela. 🎉") : ""));
   return "";
 }
 async function marcarPulado(id, mes, pular) {
@@ -142,7 +154,7 @@ function formularioDoMes({ conta, mes, vence }) {
 function renderizarContas() {
   const aLancar = $("listaContasAbertas");
   if (!aLancar) return;
-  const hoje = dataParaTexto(new Date()), atual = hoje.slice(0, 7), abertas = contasEmAberto(), lista = $("listaContas");
+  const hoje = dataParaTexto(new Date()), atual = hoje.slice(0, 7), abertas = contasEmAberto(), lista = $("listaContas"), ids = new Set(movimentacoes.map((m) => m.id));
   aLancar.innerHTML = "";
   abertas.forEach((x) => {
     const { conta, mes, vence } = x, chave = conta.id + "|" + mes, nome = conta.nome + parcelaDe(conta, mes);
@@ -161,8 +173,15 @@ function renderizarContas() {
   [...extras.contas].sort((a, b) => a.dia - b.dia || a.nome.localeCompare(b.nome)).forEach((c) => {
     const fim = ultimoMes(c), acabou = fim < atual, s = c.inicio <= atual && !acabou ? situacaoDoMes(c, atual) : "";
     const estado = acabou ? "terminou em " + nomeDoMes(fim) : c.inicio > atual ? "começa em " + nomeDoMes(c.inicio) : { lancado: "lançada em ", pulado: "pulada em ", aberto: "em aberto em " }[s] + nomeDoMes(atual);
-    const li = criarItem("neutro com-acoes", c.nome, "Todo dia " + c.dia + " • " + c.categoria + (c.vezes ? " • " + c.vezes + (c.vezes === 1 ? " parcela" : " parcelas") : "") + " • " + estado, formatarMoeda(c.valor),
+    const li = criarItem("neutro com-acoes", c.nome, "Todo dia " + c.dia + " • " + c.categoria + " • " + estado, formatarMoeda(c.valor),
       () => removerExtra("contas", c.id), "Excluir esta conta? Ela para de aparecer. O que você já lançou continua no Financeiro.", () => editarRegistro("contas", c.id));
+    if (c.vezes) {
+      const resta = parcelasQueFaltam(c, ids), feitas = c.vezes - resta, p = el("div", "conta-parcelas"), barra = el("div", "barra"), cheio = el("div", "barra-preenchimento");
+      cheio.style.width = Math.round(feitas / c.vezes * 100) + "%";
+      barra.setAttribute("aria-hidden", "true"); barra.append(cheio);
+      p.append(barra, el("p", "", resta ? feitas + " de " + c.vezes + " • " + textoFaltam(resta).replace(/^F/, "f") + ", " + formatarMoeda(arred(resta * c.valor)) + ", até " + nomeDoMes(fim) : "Todas as parcelas resolvidas 🎉"));
+      li.querySelector(".btn-editar").before(p);
+    }
     if (s === "pulado") li.insertBefore(botaoDaConta("Não pular", "btn-alternar", "Não pular " + c.nome + " em " + nomeDoMes(atual), () => marcarPulado(c.id, atual, false)), li.querySelector(".btn-editar"));
     lista.append(li);
   });

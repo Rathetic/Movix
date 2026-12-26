@@ -1755,7 +1755,7 @@ html:not(.tela-auth) .jor-cabecalho .jor-sub { margin-top: 6px; color: #dedae8; 
     border: 0; background: none; backdrop-filter: none;
   }
   .menu-inferior::before { content: ""; position: absolute; z-index: -1; inset: 0 70px 0 0; border: 1px solid rgba(255, 255, 255, .13); border-radius: 36px; background: linear-gradient(rgba(44, 41, 54, .98), rgba(16, 14, 22, .99)); box-shadow: 0 10px 30px rgba(0, 0, 0, .55); }
-  .menu-inferior a { min-height: 64px; padding: 6px 0; border-radius: 28px; font-size: clamp(9px, 2.5vw, .7rem); letter-spacing: -.035em; }
+  .menu-inferior a { min-height: 64px; padding: 6px 0; border-radius: 28px; font-size: clamp(9px, 2.75vw, .72rem); letter-spacing: -.035em; }
   .menu-inferior a[aria-current="page"] { color: #fff; background: radial-gradient(70% 60% at 50% 100%, rgba(139, 92, 246, .85), transparent); }
   .menu-inferior a[aria-current="page"]::before, .menu-inferior button.tem-ativo::before { display: none; }
   .menu-inferior button { position: absolute; right: 0; top: 0; bottom: 0; width: 64px; min-height: 0; border: 1px solid rgba(255, 255, 255, .13); border-radius: 50%; overflow: hidden; background: #18161f; color: #fff; box-shadow: 0 10px 30px rgba(0, 0, 0, .55); }
@@ -2019,6 +2019,63 @@ li.mais-historico { list-style: none; }
   .financeiro .relatorio .periodo p.l > span:last-child, .financeiro .relatorio .periodo p > span:last-child { font-size: .85rem; }
 }
 @media (min-width: 381px) and (max-width: 700px) {   /* em tela mais estreita o preço fica embaixo: nomes compridos não se partem */
-  :is(.servicos, .fin-contas) .item.com-acoes .info:has(+ .valor:not(:empty)) { flex: 1 1 calc(100% - 108px); }
-  :is(.servicos, .fin-contas) .item.com-acoes .info + .valor:not(:empty) { flex: 0 0 auto; min-width: 92px; text-align: right; white-space: nowrap; }
+  :is(.servicos, .clientes, .fin-contas) .item.com-acoes .info:has(+ .valor:not(:empty)) { flex: 1 1 calc(100% - 108px); }
+  :is(.servicos, .clientes, .fin-contas) .item.com-acoes .info + .valor:not(:empty) { flex: 0 0 auto; min-width: 92px; text-align: right; white-space: nowrap; }
 }
+
+/* ===== Histórico por dia e parcelas ===== */
+#listaHistorico .dia-historico { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px var(--sp-3); padding: var(--sp-3) var(--sp-1) 0; list-style: none; }
+#listaHistorico .dia-historico:first-child { padding-top: 0; }
+.dia-historico h4 { margin: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--texto); }
+.dia-somas { display: flex; gap: var(--sp-3); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+.dia-somas .g { color: var(--verde); } .dia-somas .d { color: var(--vermelho); }
+.conta-parcelas { flex: 1 1 100%; } .conta-parcelas .barra { height: 8px; margin-top: 0; } .conta-parcelas p { margin: var(--sp-1) 0 0; font-size: .82rem; color: var(--texto-suave); }
+.valores-ocultos :is(.dia-somas, .conta-parcelas p) { filter: blur(9px); user-select: none; }
+#contaInicio + .dica, .servicos select + .dica { margin-top: var(--sp-3); }
+.gar .gar-outras .linha > :last-child:nth-child(odd):not(:first-child) { grid-column: auto; }
+@media (max-width: 380px) { #listaHistorico .item > button { padding-inline: var(--sp-2) !important; } }   /* os três botões cabem lado a lado */
+
+/* ===== Confortos de uso (conforto.js) ===== */
+.atalhos-data { display: flex; gap: var(--sp-2); margin-top: 6px; }
+.atalhos-data button { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 4px 6px; background: transparent; border: 1px solid var(--borda); border-radius: 999px; color: var(--texto-suave); font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; }
+.atalhos-data button:hover { color: var(--texto); border-color: var(--violeta-claro); }
+.campo-senha { position: relative; } .campo-senha input { width: 100%; padding-right: 92px; }
+.ver-senha { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); min-height: 40px; padding: 0 12px; background: transparent; border: 0; color: var(--violeta-claro); font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer; }
+.toast { cursor: pointer; }
+:is(.linha, .linha-2):has(.atalhos-data) { align-items: start !important; }
+.gar-numeros > p > span { overflow-wrap: normal !important; }
+.copias-automaticas > summary { display: flex; align-items: center; justify-content: space-between; list-style: none; font-weight: 700; } .copias-automaticas > summary::-webkit-details-marker { display: none; }
+.copias-automaticas > summary::after { content: ""; flex: none; width: 10px; height: 10px; margin-right: 6px; border: solid var(--violeta-claro); border-width: 0 2px 2px 0; transform: translateY(-3px) rotate(45deg); }
+.copias-automaticas[open] > summary::after { transform: translateY(3px) rotate(225deg); }
+#ultimoBackup, .linha-2 + .dica { margin-top: var(--sp-3); }
+.btn-topo { position: fixed; right: 16px; bottom: calc(24px + var(--safe-bottom)); z-index: 27; width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--borda); background: var(--fundo-card, #1b1630); color: var(--texto); font-size: 1.25rem; cursor: pointer; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+.btn-topo[hidden], .lobby-ativo .btn-topo { display: none; }
+.ola-data { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--texto-suave); }
+.alerta-link { color: inherit; text-decoration: none; } .alerta-link::after { content: "›"; margin-left: 8px; opacity: .7; }
+.item.com-link { position: relative; } .item.com-link .alerta-link::before { content: ""; position: absolute; inset: 0; }
+.btn-link { min-height: 44px; } .novo-cliente { margin-top: 0; color: var(--violeta-claro); padding-inline: 0; }
+.frete-inverter { display: block; margin: 4px 0 0; padding-inline: 0; color: var(--violeta-claro); font-size: .9rem; }
+.graf-totais { margin-bottom: var(--sp-4); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.acoes-cliente { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.acoes-cliente > * { flex: 1 1 100px; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; text-decoration: none; text-align: center; }
+.cof-atalhos { grid-column: 1 / -1; display: flex; gap: var(--sp-2); } .cof-atalhos button { flex: 1 1 0; min-width: 0; min-height: 44px; padding-inline: 4px; }
+.cof-ritmo { grid-column: 1 / -1; margin: 0; } .cof-ritmo:empty { display: none; }
+.acoes-objetivo > .btn-editar, .acoes-objetivo > .btn-excluir { width: 100%; min-height: 44px; justify-self: stretch; grid-column: auto !important; }
+.acoes-objetivo > .cof-atalhos { order: 1; } .acoes-objetivo > .cof-ritmo { order: 2; } .acoes-objetivo > .btn-editar, .acoes-objetivo > .btn-excluir { order: 3; }
+.cof-total { margin: 0 0 var(--sp-3); font-weight: 700; } .valores-ocultos :is(.cof-total, .cof-ritmo, .graf-totais p > span:last-child) { filter: blur(9px); user-select: none; }
+.ajuda-indice { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); } .ajuda-indice button { min-height: 44px; }
+.ajuda-topico { scroll-margin-top: 90px; }
+#formAbastecimento .btn-principal { margin-top: var(--sp-3); } .gar-feita { min-height: 44px; }
+#precoPorLitro:empty { display: none; }
+@media (max-width: 700px) {
+  .btn-topo { bottom: calc(var(--barra-inferior) + 16px); }
+  #cardContas, #blocoMetas, #formAgenda, #blocoHistoricoCliente { scroll-margin-top: 76px; }
+  .cof .cof-novo .linha-2, .cof .cof-novo .linha { grid-template-columns: 1fr !important; }
+  #totaisHistoricoVeiculo { grid-template-columns: repeat(2, minmax(0, 1fr)); } #totaisHistoricoVeiculo > :first-child { grid-column: 1 / -1; }
+  .ajuda-indice { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; } .ajuda-indice button { flex: none; white-space: nowrap; }
+}
+@media (max-width: 420px) { .graf-totais > p:not(.dica) { padding: 10px 8px; } .graf-totais > p:not(.dica) > span:last-child { font-size: .86rem; } }
+@media (min-width: 350px) and (max-width: 479px) { .rec .rec-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); } .rec .stat { padding: var(--sp-3); } .rec .stat strong { font-size: 1.2rem; } }
+@media (max-width: 340px) { .ag-dia small { font-size: .62rem; } }
+.form-largo > .linha-2 > div { align-self: start; }
+#listaLembretes .gar-feita { grid-column: 1 / -1; flex: 1 1 100%; width: 100%; margin: 0; }

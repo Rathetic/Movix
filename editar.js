@@ -138,6 +138,12 @@ const EDITORES = {
       : x.ativo !== false && extras.servicos.some((s) => s.id !== x.id && s.ativo !== false && s.nome.toLowerCase() === v.nome.toLowerCase()) ? "Já existe um serviço com esse nome." : ""),
     gravar(x, v) { Object.assign(x, { nome: v.nome, preco: arred(v.preco) }); if (v.descricao) x.descricao = v.descricao; else delete x.descricao; salvarExtras("servicos"); }
   },
+  objetivos: {
+    titulo: "Editar objetivo",
+    campos: (o) => [entradaTexto("nome", "Objetivo", o.nome, { max: 40 }), entradaNumero("meta", "Valor desejado (R$)", o.meta)],
+    conferir: (v) => (!v.nome ? "Dê um nome ao objetivo." : !(v.meta > 0) ? "Informe um valor desejado maior que zero." : ""),
+    gravar(o, v) { Object.assign(o, { nome: v.nome, meta: arred(v.meta) }); salvarExtras("objetivos"); }
+  },
   clientes: {
     titulo: "Editar cliente",
     campos: (c) => [entradaTexto("nome", "Nome", c.nome), entradaTexto("telefone", "Telefone (opcional)", c.telefone, { max: 20 }),
