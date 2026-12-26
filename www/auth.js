@@ -16,6 +16,8 @@ const TEMPO_LIMITE_MS = 15000;         // requisição de autenticação inteira
 const ESPERAS_RENOVACAO_MS = [2000, 5000, 15000, 30000, 60000];
 const RETRY_AFTER_MAX_MS = 3600000;    // um Retry-After exagerado não bloqueia a renovação por mais de 1 h
 const SENHA_MIN = 8;
+// Senha forte: comprimento mínimo + ao menos uma letra e um número. Vale só para criar conta e definir nova senha; o login de quem já tem conta não é revalidado.
+const senhaForte = (s) => typeof s === "string" && s.length >= SENHA_MIN && /[A-Za-z]/.test(s) && /\d/.test(s);
 const REENVIO_ESPERA_MS = 60000;       // entre dois e-mails de confirmação (o servidor também limita)
 const IDADE_CHAVE = "movix:idade";     // { maior18: true, em }: só neste aparelho; não vai ao servidor nem aos backups
 
@@ -363,7 +365,7 @@ async function aoEnviarAuth(ev) {
   if (falta) { $(falta.campo).focus(); return mostrarMensagemAuth(falta.texto, true); }
   if (!emailValido(email)) return mostrarMensagemAuth("Informe um e-mail válido.", true);
   if (modoAuth === "criar") {
-    if (senha.length < SENHA_MIN) return mostrarMensagemAuth("A senha precisa ter ao menos " + SENHA_MIN + " caracteres.", true);
+    if (!senhaForte(senha)) return mostrarMensagemAuth("A senha precisa ter ao menos " + SENHA_MIN + " caracteres, com pelo menos uma letra e um número.", true);
     if (senha !== $("authConfirmar").value) return mostrarMensagemAuth("As senhas não são iguais.", true);
   } else if (senha === "") return mostrarMensagemAuth("Informe a senha.", true);
 
@@ -454,7 +456,7 @@ async function aoDefinirNovaSenha(ev) {
   ev.preventDefault();
   const senha = $("novaSenha").value, aviso = $("mensagemNovaSenha");
   aviso.classList.add("erro-msg");
-  if (senha.length < SENHA_MIN) { aviso.textContent = "A senha precisa ter ao menos " + SENHA_MIN + " caracteres."; return; }
+  if (!senhaForte(senha)) { aviso.textContent = "A senha precisa ter ao menos " + SENHA_MIN + " caracteres, com pelo menos uma letra e um número."; return; }
   if (senha !== $("novaSenhaConfirmar").value) { aviso.textContent = "As senhas não são iguais."; return; }
   try {
     const user = await authFetch("/user", { metodo: "PUT", token: tokenRecuperacao.tokens.access_token, corpo: { password: senha } });
