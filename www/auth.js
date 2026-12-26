@@ -155,6 +155,7 @@ function traduzirErro(e) {
     over_email_send_rate_limit: "Limite de e-mails atingido. Aguarde alguns minutos.",
     signup_disabled: "Novos cadastros estão desativados.",
     same_password: "A nova senha deve ser diferente da atual.",
+    sem_espaco: "Sem espaço livre neste navegador para abrir outra conta.",
     email_address_invalid: "E-mail inválido.",
     validation_failed: "Confira os dados informados."
   };
@@ -194,18 +195,32 @@ function nomeDaConta(user) {
 }
 const entrouComGoogle = (user) => user.google === true || Boolean(user.app_metadata && Array.isArray(user.app_metadata.providers) && user.app_metadata.providers.includes("google"));
 
-function guardarSessao(tokens, user) {
+function guardarSessao(tokens, user, aviso) {
   versaoSessao++;
   cancelarRenovacao();
-  sessao = {
+  const nova = {
     access_token: tokens.access_token,
     refresh_token: tokens.refresh_token,
     expires_at: Number(tokens.expires_at) || agoraSeg() + (Number(tokens.expires_in) || 3600),
     user: { id: user.id, email: user.email, nome: nomeDaConta(user), ...(entrouComGoogle(user) ? { google: true } : {}) }
   };
+  // Outra conta neste aparelho: os dados dela ficam à parte (registro.js, seção 0). A página recarrega já no espaço dela, sem mostrar nem
+  // enviar nada da anterior: por isso a sessão nova não passa por esta página.
+  if (MovixEspaco.precisaTrocar(nova.user.id)) {
+    clearTimeout(timerRenovacao);
+    try { localStorage.setItem(SESSAO_CHAVE, JSON.stringify(nova)); } catch (erro) { const e = new Error("sem espaço"); e.codigo = "sem_espaco"; throw e; }
+    const planos = typeof irParaPlanos !== "undefined" && irParaPlanos;
+    MovixEspaco.trocar(aviso);                                    // cobre a tela na hora
+    if (sessao) { sessao = null; avisarMudancaDeSessao(); }       // havia outra conta aberta aqui: o que ela estava enviando para já
+    if (planos) location.hash = "#/planos";
+    return;
+  }
+  sessao = nova;
+  MovixEspaco.entrou(sessao.user.id);
   try { localStorage.setItem(SESSAO_CHAVE, JSON.stringify(sessao)); } catch (erro) { /* sem espaço: segue só em memória */ }
   agendarRenovacao();
   avisarMudancaDeSessao();
+  if (aviso) toast(aviso);
 }
 
 function carregarSessao() {
@@ -376,16 +391,14 @@ async function aoEnviarAuth(ev) {
   try {
     if (modoAuth === "entrar") {
       const d = await authFetch("/token?grant_type=password", { corpo: { email, password: senha } });
-      guardarSessao(d, d.user);
-      toast("Bem-vindo de volta!");
+      guardarSessao(d, d.user, "Bem-vindo de volta!");
     } else {
       const nome = nomeDoCadastro();
       const d = await authFetch("/signup" + parametroRedirecionamento(), { corpo: { email, password: senha, data: { nome } } });
       declararMaioridade();
       ["authNome", "authSobrenome"].forEach((id) => { $(id).value = ""; });
       if (d && d.access_token) {          // projeto sem confirmação de e-mail: já entra
-        guardarSessao(d, d.user);
-        toast("Conta criada! Você já está conectado.");
+        guardarSessao(d, d.user, "Conta criada! Você já está conectado.");
       } else {                            // mensagem neutra: não revela se o e-mail já existia
         definirModoAuth("entrar");
         mostrarMensagemAuth("Pronto! Se o e-mail for novo, enviamos um link de confirmação. Confirme e depois entre.", false);
@@ -444,7 +457,8 @@ async function aoEsqueciSenha() {
 }
 
 async function aoSair() {
-  if (!confirm("Sair da conta neste aparelho? Seus dados continuam salvos aqui.")) return;
+  if (!confirm("Sair da conta neste aparelho? Seus dados continuam salvos aqui."
+    + (typeof turnoAtual !== "undefined" && turnoAtual ? "\n\nHá um turno em andamento. Ele continua guardado nesta conta, mas os quilômetros pelo GPS param se outra conta entrar." : ""))) return;
   const token = sessao && sessao.access_token;
   encerrarSessaoLocal();       // primeiro local, para funcionar mesmo sem internet
   renderizarConta();
@@ -460,10 +474,9 @@ async function aoDefinirNovaSenha(ev) {
   if (senha !== $("novaSenhaConfirmar").value) { aviso.textContent = "As senhas não são iguais."; return; }
   try {
     const user = await authFetch("/user", { metodo: "PUT", token: tokenRecuperacao.tokens.access_token, corpo: { password: senha } });
-    guardarSessao(tokenRecuperacao.tokens, user);
+    guardarSessao(tokenRecuperacao.tokens, user, "Senha alterada! Você já está conectado.");
     tokenRecuperacao = null;
     $("novaSenha").value = ""; $("novaSenhaConfirmar").value = ""; aviso.textContent = "";
-    toast("Senha alterada! Você já está conectado.");
   } catch (e) { aviso.textContent = traduzirErro(e); return; }
   renderizarConta();
 }
@@ -488,7 +501,7 @@ async function processarLinkDoEmail() {
   try {
     const user = await authFetch("/user", { metodo: "GET", token: tokens.access_token });
     if (p.get("type") === "recovery") tokenRecuperacao = { tokens, user };
-    else { guardarSessao(tokens, user); toast("E-mail confirmado! Você já está conectado."); }
+    else { guardarSessao(tokens, user, "E-mail confirmado! Você já está conectado."); }
   } catch (e) { mostrarMensagemAuth(traduzirErro(e), true); }
   renderizarConta();
   const secao = $("sec-conta");
@@ -558,8 +571,7 @@ async function processarVoltaDoGoogle() {
     if (!codigo || !prova) { const e = new Error("recusado"); e.recusado = true; throw e; }
     const d = await authFetch("/token?grant_type=pkce", { corpo: { auth_code: codigo, code_verifier: prova } });
     if (!tokensValidos(d) || !d.user || !d.user.id) throw new Error("resposta inválida");
-    guardarSessao(d, d.user);
-    toast("Você entrou com o Google!");
+    guardarSessao(d, d.user, "Você entrou com o Google!");
   } catch (e) {
     mostrarErroGoogle(e.rede ? "Sem conexão com a internet. Tente novamente." : e.recusado ? "O login com o Google não foi concluído." : "Não foi possível entrar com o Google. Tente de novo ou use e-mail e senha.");
     for (let i = 0; i < 50 && typeof aplicarTela !== "function"; i++) await new Promise((r) => setTimeout(r, 100));   // o lobby.js carrega depois deste arquivo
@@ -678,6 +690,9 @@ async function iniciarAuth() {
   definirModoAuth("entrar");
   renderizarConta();
   renderizarIdade();
+  const aviso = MovixEspaco.aviso();                              // entrou com outra conta: a página acabou de recarregar no espaço dela
+  if (aviso) toast(aviso);
+  else if (MovixEspaco.estreia) toast("Agora cada conta tem os seus próprios registros neste aparelho. Os que já estavam aqui ficaram com a conta que sincronizava antes: entre nela para vê-los.", true);
   if (!(await processarVoltaDoGoogle())) await processarLinkDoEmail();
   if (sessao) {
     if (sessao.expires_at - agoraSeg() < MARGEM_RENOVACAO) await renovarSessao();

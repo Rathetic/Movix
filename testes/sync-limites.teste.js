@@ -146,7 +146,7 @@ test("A1.2: logout ou troca de conta com a renovação travada => interrompe na 
   for (const [acao, uid] of [["encerrarSessaoLocal()", null], ["guardarSessao({ access_token: 'at-u2', refresh_token: 'rt-u2', expires_in: 7200 }, { id: 'u2', email: 'b@x' })", "u2"]]) {
     const srv = new SupabaseFake(); srv.usuario("u2"); const app = await appRapido(srv), reg = {}, vivos = vigiarLimites(app); travarToken(app, srv, reg);
     await comApp(app, async () => {
-      vencer(app); app.abrir(); await ate(() => reg.enviados, 5000);
+      app.ev("MovixEspaco.precisaTrocar = () => false"); vencer(app); app.abrir(); await ate(() => reg.enviados, 5000);
       app.ev(acao); await espera(20);
       assert.equal(reg.abortado, true, "a renovação continuou aberta"); assert.equal(app.json("sincronizando"), false); assert.equal(vivos.size, 0); assert.equal(app.json("renovacaoPendente"), null);
       await app50(40000);
@@ -158,7 +158,7 @@ test("A1.3: resposta tardia de uma renovação que ignora o cancelamento não al
   const srv = new SupabaseFake(); srv.usuario("u2"); const app = await appRapido(srv); let solta;
   app.w.fetch = async (u, o) => { if (!ehToken(u)) return srv.fetch(u, o); await new Promise((r) => { solta = r; }); return srv.fetch(u, { ...o, signal: undefined }); };
   await comApp(app, async () => {
-    vencer(app); app.abrir(); await ate(() => solta, 5000);
+    app.ev("MovixEspaco.precisaTrocar = () => false"); vencer(app); app.abrir(); await ate(() => solta, 5000);
     app.ev("guardarSessao({ access_token: 'at-u2', refresh_token: 'rt-u2', expires_in: 7200 }, { id: 'u2', email: 'b@x' })"); await espera(20); assert.equal(app.json("sincronizando"), false);
     solta(); await espera(60); assert.equal(app.json("sessao.user.id"), "u2"); assert.equal(app.json("sessao.access_token"), "at-u2"); assert.equal(app.lsJson("movix:sessao").user.id, "u2");
   });

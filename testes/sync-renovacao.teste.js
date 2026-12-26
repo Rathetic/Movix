@@ -30,6 +30,8 @@ async function criar(srv, extra = {}) {
 }
 const semSync = (app) => app.ev("estadoSync.ativo = false");
 const evento = (app, nome, alvo) => (alvo || app.w).dispatchEvent(new app.w.Event(nome));
+// MESMO: a troca na mesma página (segunda barreira; na vida real a página recarrega no espaço da outra conta: duas-contas.teste.js)
+const MESMO = "MovixEspaco.precisaTrocar = () => false";
 const TROCA = "guardarSessao({ access_token: 'at-u2', refresh_token: 'rt-u2', expires_in: 7200 }, { id: 'u2', email: 'b@x' })";
 const respostaToken = (app, srv, fn) => { app.w.fetch = async (u, o) => { const r = await srv.fetch(u, o); return ehToken(u) ? (fn(nTokens(srv)) || r) : r; }; };
 
@@ -96,7 +98,7 @@ test("M1h: logout ou troca de conta durante a espera => a espera é descartada e
   await Promise.all([["encerrarSessaoLocal()", null], [TROCA, "u2"]].map(async ([acao, uid]) => {
     const srv = new SupabaseFake(); srv.usuario("u2"); const app = await criar(srv); srv.falhar = (r) => (ehToken(r) && nTokens(srv) === 1 ? { status: 429 } : null);
     await comApp(app, async () => {
-      app.vencer(); app.abrir(); await ate(() => app.renov.length && app.retries.length, 10000); app.ev(acao); await app50(60000);
+      app.ev(MESMO); app.vencer(); app.abrir(); await ate(() => app.renov.length && app.retries.length, 10000); app.ev(acao); await app50(60000);
       assert.equal(nTokens(srv), 1); assert.equal(rest(srv).length, 0); assert.equal(app.json("sessao && sessao.user.id"), uid); assert.equal(app.json("sincronizando"), false);
       if (uid) { app.vencer(); assert.equal(await app.ev("renovarSessao()"), true, "a espera da conta anterior bloqueou a nova"); assert.equal(app.json("sessao.user.id"), "u2"); }
     });
@@ -206,7 +208,7 @@ test("R6: logout ou troca de conta durante a espera, seguido de retomada => nada
   await Promise.all([["encerrarSessaoLocal()", null, 0], [TROCA, "u2", 1]].map(async ([acao, uid, agendados]) => {
     const srv = new SupabaseFake(); srv.usuario("u2"); const app = await criar(srv), agenda = vigiarAgenda(app); semSync(app); srv.falhar = QUEDA_1(srv);
     await comApp(app, async () => {
-      app.vencer(); await app.ev("renovarSessao()"); app.ev(acao); retomar(app); retomar(app); assert.equal(agenda.size, agendados); await app50(60000);
+      app.ev(MESMO); app.vencer(); await app.ev("renovarSessao()"); app.ev(acao); retomar(app); retomar(app); assert.equal(agenda.size, agendados); await app50(60000);
       assert.equal(nTokens(srv), 1); assert.equal(app.json("sessao && sessao.user.id"), uid); assert.equal(app.json("sessao && sessao.access_token"), uid && "at-u2"); assert.equal(rest(srv).length, 0);
     });
   }));
