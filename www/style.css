@@ -700,7 +700,7 @@ html.tela-auth .so-lobby { display: inline-block; margin: 0 0 var(--sp-2); }
      • botão Pausar visível            -> turno em andamento (ou em pausa)
      • "Registrar turno encerrado" visível -> turno encerrado aguardando registro
    Depende de :has(); em navegador sem suporte o selo de status fica oculto. */
-.jornada, .frete, .financeiro, .graficos, .comb, .gar, .cof, .rec, .ajuda, .sobre {
+.jornada, .frete, .financeiro, .graficos, .comb, .gar, .cof, .rec, .ajuda, .sobre, .assistente {
   --fundo: #0c0b11; --painel: #18161f; --painel-2: #22202c;
   --violeta: #773FE5; --violeta-claro: #A77AFF;
   --verde: #35D6A0; --vermelho: #FF7278; --texto: #f6f4fb; --texto-suave: #aaa5b8;
@@ -2079,3 +2079,36 @@ li.mais-historico { list-style: none; }
 @media (max-width: 340px) { .ag-dia small { font-size: .62rem; } }
 .form-largo > .linha-2 > div { align-self: start; }
 #listaLembretes .gar-feita { grid-column: 1 / -1; flex: 1 1 100%; width: 100%; margin: 0; }
+
+/* ===== Assistente (assistente.js) ===== */
+[data-pagina="assistente"], .mais-grade [data-rota="assistente"] { --foto: url("img/mascote-topo.webp"); }
+.as-conversa { display: grid; gap: var(--sp-3); align-content: end; }
+.as-balao { max-width: 88%; scroll-margin: 90px 0 100px; padding: 14px 16px; border-radius: 22px; line-height: 1.45; overflow-wrap: anywhere; }
+.as-movix { justify-self: start; border-bottom-left-radius: 6px; background: var(--painel); }
+.as-pessoa { justify-self: end; border-bottom-right-radius: 6px; color: #fff; background: var(--grad); }
+.as-com-cartao { width: 100%; max-width: 560px; }
+.as-espera { color: var(--texto-suave); }
+.as-linhas { margin-top: var(--sp-3); }
+.as-linhas p { display: flex; justify-content: space-between; gap: var(--sp-4); padding: 9px 0; border-top: 1px solid var(--borda); font-size: var(--fs-sm); }
+.as-linhas span { color: var(--texto-suave); } .as-linhas strong { white-space: nowrap; } .as-linhas .g, .as-feito.g { color: var(--verde); } .as-linhas .d { color: var(--vermelho); }
+.as-exemplos { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+.as-exemplo { display: inline-flex; align-items: center; min-height: var(--alvo-toque); padding: 8px 16px; border: 1px solid var(--borda-forte); border-radius: 22px; font: inherit; font-size: var(--fs-sm); font-weight: 600; text-align: left; text-decoration: none; color: var(--texto); background: var(--painel-2); cursor: pointer; }
+.as-exemplo:hover { border-color: var(--violeta-claro); }
+.as-cartao { margin-top: var(--sp-3); padding: var(--sp-4); border-radius: 18px; background: var(--painel-2); }
+.as-cartao .linha-2 { grid-template-columns: 1fr 1fr; } .as-cartao .linha-2 > div { min-width: 0; }
+.as-acoes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); margin-top: var(--sp-4); } .as-acoes button { width: 100%; margin: 0; padding-left: 8px; padding-right: 8px; }
+.as-feito { margin: 0; font-weight: 700; color: var(--texto-suave); } .as-feito:focus { outline: none; }
+.as-escrever { position: sticky; z-index: 5; bottom: var(--sp-4); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2); padding: 6px; border: 1px solid var(--borda-forte); border-radius: 32px; background: var(--painel); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+.as-escrever input { margin: 0; min-height: 48px; padding: 0 16px; border: 0; background: none; }
+.as-escrever .btn-principal { width: 48px; min-height: 48px; margin: 0; padding: 0; border-radius: 50%; }
+.as-escrever .icone { width: 1.3rem; height: 1.3rem; margin: 0; }
+.assistente:has(.as-cartao) .as-escrever { position: static; }      /* com um registro aberto, o campo não cobre os botões dele */
+.as-nota { text-align: center; }
+.ola-perguntar { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: var(--alvo-toque); margin-top: var(--sp-2); font-size: var(--fs-sm); font-weight: 600; text-decoration: none; color: var(--violeta-claro); }
+@media (max-width: 700px) {
+  .as-balao { scroll-margin-bottom: calc(var(--barra-inferior) + 84px); }
+  .as-com-cartao:has(.as-cartao) { scroll-margin-bottom: calc(var(--barra-inferior) + 12px); }
+  html.teclado-aberto .as-balao { scroll-margin-bottom: 84px; }
+  .as-escrever { bottom: calc(var(--barra-inferior) + 6px); }
+  html.teclado-aberto .as-escrever { bottom: 8px; }
+}

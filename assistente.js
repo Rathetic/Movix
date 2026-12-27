@@ -1,0 +1,423 @@
+/* =====================================================
+   Movix – Assistente: conversa sobre o próprio dinheiro (#/assistente)
+
+   REGRAS
+     • Responde com as MESMAS contas do resto do app (calcularTotais, contasEmAberto, metas...). Aqui não se cria cálculo de lucro novo.
+     • Registrar: a frase só prepara um cartão com os campos abertos. Nada é gravado sem o toque em "Salvar".
+     • Combustível, manutenção e outros gastos do veículo continuam só na Garagem: o cartão não os oferece.
+     • Primeiro tenta entender aqui no aparelho (sem internet e sem enviar nada). A conversa fica só na memória: recarregou, sumiu.
+     • Inteligência artificial (MOVIX_CONFIG.assistente.ia): DESLIGADA. Ligada, atende só o que não foi entendido aqui, para quem
+       entrou na conta e aceitou o aviso. Vão a pergunta e um resumo de totais (resumoParaIA), nunca os registros, nomes de clientes ou descrições.
+       Ao ligar, publicar junto a Política de Privacidade e a Ajuda.
+     • Não dá conselho de investimento nem apaga ou edita registros.
+   Carregado depois do conforto.js, antes do nav.js.
+   ===================================================== */
+(function () {
+  "use strict";
+  const CHAVE_IA = "movix:assistenteIA";      // "sim" = aceitou o aviso (vale por conta, neste aparelho)
+  const LIMITE_TEXTO = 300, MESES = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const NOME_MES = (m) => (m === 2 ? "março" : MESES[m]), DIAS = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
+  const NOME_DIA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+  const limpar = (t) => String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+  const somaDias = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
+  /* ---------- 1. Datas ---------- */
+
+  // Um dia citado na frase: { data, trecho } ou null
+  function lerDia(t, hoje) {
+    const pronto = (d, m) => ({ data: dataParaTexto(d), trecho: m[0] });
+    let m;
+    if ((m = /\banteontem\b/.exec(t))) return pronto(somaDias(hoje, -2), m);
+    if ((m = /\bontem\b/.exec(t))) return pronto(somaDias(hoje, -1), m);
+    if ((m = /\bhoje\b/.exec(t))) return pronto(hoje, m);
+    if ((m = /\bamanha\b/.exec(t))) return pronto(somaDias(hoje, 1), m);
+    if ((m = /\b(?:ha|faz) (\d{1,3}) dias?\b/.exec(t)) || (m = /\b(\d{1,3}) dias? atras\b/.exec(t))) return pronto(somaDias(hoje, -Number(m[1])), m);
+    if ((m = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?\b/.exec(t)) || (m = new RegExp("\\b(?:dia )?(\\d{1,2})[o°]? de (" + MESES.join("|") + ")(?: de (\\d{4}))?\\b").exec(t))) {
+      const mes = /^\d/.test(m[2]) ? Number(m[2]) - 1 : MESES.indexOf(m[2]), dia = Number(m[1]);
+      let ano = m[3] ? Number(m[3].length === 2 ? "20" + m[3] : m[3]) : hoje.getFullYear();
+      if (!m[3] && new Date(ano, mes, dia) > hoje) ano -= 1;                       // sem ano: a última vez que esse dia passou
+      const d = new Date(ano, mes, dia);
+      return d.getMonth() === mes && d.getDate() === dia ? pronto(d, m) : null;
+    }
+    if ((m = /\bdia (\d{1,2})\b/.exec(t))) {
+      const dia = Number(m[1]);
+      for (let n = 0; n < 3; n++) { const d = new Date(hoje.getFullYear(), hoje.getMonth() - n, dia); if (d.getDate() === dia && d <= hoje) return pronto(d, m); }
+      return null;
+    }
+    if ((m = /\b(?:n[ao]|dess[ae]|nest[ae]|ness[ae]|ultim[ao]) (domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:[- ]feira)?(?: passad[ao])?\b/.exec(t)))
+      return pronto(somaDias(hoje, -(((hoje.getDay() - DIAS.indexOf(m[1]) + 7) % 7) || 7)), m);
+    return null;
+  }
+
+  // Período de uma pergunta. Sem período na frase: este mês
+  function lerPeriodo(t, hoje) {
+    const [, semana, mes] = obterPeriodos(), a = hoje.getFullYear(), x = dataParaTexto;
+    let m;
+    const doMes = (ano, n, nome) => ({ inicio: x(new Date(ano, n, 1)), fim: x(new Date(ano, n + 1, 0)), nome });
+    if (/\b(semana passada|ultima semana|semana anterior)\b/.test(t)) { const [p, q, r] = semana.inicio.split("-").map(Number), s = new Date(p, q - 1, r); return { inicio: x(somaDias(s, -7)), fim: x(somaDias(s, -1)), nome: "na semana passada" }; }
+    if (/\b(mes passado|ultimo mes|mes anterior)\b/.test(t)) return doMes(a, hoje.getMonth() - 1, "no mês passado");
+    if (/\bano passado\b/.test(t)) return { inicio: (a - 1) + "-01-01", fim: (a - 1) + "-12-31", nome: "no ano passado" };
+    if ((m = /\bultimos (\d{1,3}) dias\b/.exec(t)) && Number(m[1]) > 0) return { inicio: x(somaDias(hoje, 1 - Number(m[1]))), fim: x(hoje), nome: "nos últimos " + Number(m[1]) + " dias" };
+    if (/\bsemana\b/.test(t)) return { inicio: semana.inicio, fim: semana.fim, nome: "nesta semana" };
+    const dia = lerDia(t, hoje);
+    if (dia) return { inicio: dia.data, fim: dia.data, nome: dia.trecho === "hoje" || dia.trecho === "ontem" || dia.trecho === "anteontem" ? dia.trecho : "em " + formatarData(dia.data) };
+    if ((m = new RegExp("\\b(" + MESES.join("|") + ")\\b(?: de (\\d{4}))?").exec(t))) {
+      const n = MESES.indexOf(m[1]), ano = m[2] ? Number(m[2]) : n > hoje.getMonth() ? a - 1 : a;
+      return doMes(ano, n, "em " + NOME_MES(n) + (ano === a ? "" : " de " + ano));
+    }
+    if (/\b(este|esse|neste|nesse|no) ano\b/.test(t)) return { inicio: a + "-01-01", fim: a + "-12-31", nome: "neste ano" };
+    if (/\b(ao todo|no total|desde o (comeco|inicio)|ate hoje|sempre)\b/.test(t)) return { inicio: "", fim: "", nome: "desde o começo" };
+    return { inicio: mes.inicio, fim: mes.fim, nome: "neste mês", padrao: !/\bmes\b/.test(t) };
+  }
+
+  /* ---------- 2. Categorias ---------- */
+
+  const PISTAS = {
+    ganho: [["99Food", /\b99 ?food\b/], ["Uber Eats", /\buber ?eats\b/], ["iFood", /\bi ?food\b/], ["Zé Delivery", /\b(ze delivery|zé|no ze|do ze|pelo ze)\b/], ["99", /\b(no|na|do|da|pelo|pela|app|com o|com a) 99( ?pop)?\b|\b99 ?pop\b/], ["Uber", /\buber\b/],
+      ["Táxi", /\btaxi\b/], ["Gorjeta", /\b(gorjetas?|caixinha)\b/], ["Entrega particular", /\bentregas?\b/], ["Corrida particular", /\b(corridas?|viage(m|ns))\b/],
+      ["Pacote ou plano de cliente", /\bpacotes?\b/], ["Venda de produto", /\b(vend(a|as|i|eu)|produtos?)\b/], ["Serviço prestado", /\b(servicos?|cortes?|cabelos?|barbas?|unhas?|faxinas?|manicure|sobrancelhas?|atendimentos?|clientes?|fretes?|diarias?)\b/]],
+    despesa: [["Financiamento do veículo", /\b(financiamento|(parcela|prestacao) (do|da) (carro|moto|veiculo))\b/], ["Alimentação (casa)", /\b(mercado|supermercado|feira|acougue|padaria|compras? (de|da|do) casa)\b/],
+      ["Alimentação", /\b(almoco|almocei|lanches?|marmitas?|janta|jantar|jantei|cafe|comida|refeicao|agua mineral|alimentacao)\b/], ["Moradia", /\b(aluguel|condominio|iptu|moradia)\b/], ["Água", /\bagua\b/], ["Energia", /\b(luz|energia)\b/],
+      ["Internet", /\b(internet|wi-?fi)\b/], ["Gás", /\bgas\b/], ["Telefone", /\b(telefone|celular|recarga|chip)\b/], ["Assinaturas e serviços", /\b(assinaturas?|netflix|spotify|streaming)\b/],
+      ["Saúde", /\b(saude|farmacia|remedios?|medic[oa]|dentista|exames?|consulta)\b/], ["Educação", /\b(educacao|escola|cursos?|faculdade|livros?|material escolar)\b/],
+      ["Compras pessoais", /\b(roupas?|sapatos?|tenis|presentes?|compras pessoais)\b/], ["Lazer", /\b(lazer|cinema|bar|cerveja|festa|passeio|viagem|jogos?)\b/]]
+  };
+  const DO_VEICULO = [["Combustível", /\b(gasolina|etanol|alcool|diesel|gnv|combustivel|abasteci(mento)?|posto)\b/], ["Manutenção", /\b(manutencao|oleo|pneus?|oficina|mecanico|revisao|freios?|lavagem|corrente da moto)\b/],
+    ["Pedágio", /\bpedagios?\b/], ["Multa", /\bmultas?\b/], ["Documentação/IPVA", /\b(ipva|licenciamento|documentacao|seguro (do|da) (carro|moto))\b/], ["Aluguel do veículo", /\baluguel (do|da) (carro|moto|veiculo)\b/]];
+  const achar = (lista, t) => (lista.find(([, r]) => r.test(t)) || [""])[0];
+  const categoriasDoCartao = (tipo) => CATEGORIAS[tipo].filter((c) => tipo === "ganho" || !CATEGORIAS_SO_DA_GARAGEM.includes(c));
+
+  /* ---------- 3. Registrar por frase ---------- */
+
+  const VERBOS = { ganho: /\b(ganhei|recebi|faturei|fiz|vendi|entrou|entraram|caiu|caiu na conta|tirei|ganho|ganhos|recebimento)\b/, despesa: /\b(gastei|paguei|comprei|saiu|abasteci|almocei|jantei|despesa|gasto|coloquei|botei|deixei)\b/ };
+  const PERGUNTA = /\?|\b(quanto|quantos|quantas|qual|quais|quando|quem|onde|como|sera|mostra|mostre|me diz|me diga|resumo|compara|comparar|tenho)\b/;
+
+  // Valores em reais citados na frase, sem datas, nomes de aplicativo e quantidades ("10 corridas", "5 litros", "3x")
+  function lerValores(t, dia) {
+    let s = dia ? t.replace(dia.trecho, " ") : t;
+    s = s.replace(/\bdia \d{1,2}\b|\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, " ").replace(/\b(no|na|do|da|pelo|pela|app|com o|com a) 99( ?pop)?\b(?![.,]\d)|\b99 ?(food|pop)\b/g, " ");
+    const lista = [];
+    const re = /(r\$ ?|menos |-)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?![\d.,]*\d)( ?mil\b)?( ?(?:reais|real|conto|contos|pila|pilas)\b)?(?: ?(x|vezes|km|quilometros?|l|litros?|h|horas?|min|minutos?|dias?|corridas?|entregas?|viagens|cortes?|servicos?|clientes?|parcelas?|%|unidades?)(?![a-z]))?/g;
+    for (let m; (m = re.exec(s));) {
+      const dinheiro = Boolean((m[1] && m[1][0] === "r") || m[4] || /\bpor $/.test(s.slice(0, m.index)));
+      if (m[5] && !dinheiro) continue;
+      const bruto = /\.\d{3}/.test(m[2]) ? m[2].replace(/\./g, "").replace(",", ".") : m[2].replace(",", ".");
+      const valor = arred(Number(bruto) * (m[3] ? 1000 : 1));
+      if (valor > 0 && valor < 1e7) lista.push({ valor, dinheiro });
+    }
+    const claros = lista.filter((x) => x.dinheiro);
+    return (claros.length ? claros : lista).map((x) => x.valor);
+  }
+
+  function lerRegistro(original, hoje) {
+    const t = limpar(original), ganho = VERBOS.ganho.exec(t), despesa = VERBOS.despesa.exec(t);
+    if (PERGUNTA.test(t)) return null;
+    if (!ganho && !despesa) {      // frase curta sem verbo: "iFood 120", "almoço 25"
+      const c = achar(PISTAS.ganho, t), d = achar(DO_VEICULO, t) || achar(PISTAS.despesa, t);
+      if (Boolean(c) === Boolean(d) || t.split(" ").length > 6 || !lerValores(t, lerDia(t, hoje)).length) return null;
+      return lerRegistro((c ? "ganhei " : "gastei ") + original.replace(/^\s*[-+]\s*/, ""), hoje);
+    }
+    const tipo = ganho && despesa ? (ganho.index < despesa.index ? "ganho" : "despesa") : ganho ? "ganho" : "despesa";
+    const dia = lerDia(t, hoje), valores = lerValores(t, dia), data = dia ? dia.data : dataParaTexto(hoje);
+    if (/\b(nao|nunca) (ganhei|recebi|gastei|paguei|comprei|fiz)\b/.test(t)) return null;
+    if (tipo === "despesa") { const v = achar(DO_VEICULO, t); if (v && !/\bfinanciamento\b/.test(t)) return { garagem: v, valor: valores[0] || 0 }; }
+    if (ganho && despesa && valores.length > 1) return { muitos: true };
+    if (!dia && /\bdia \d|\b\d{1,2}\/\d/.test(t)) return { semData: true };
+    if (!valores.length) return { semValor: true, tipo };
+    if (new Set(valores).size > 1) return { muitos: true };
+    if (data > dataParaTexto(hoje)) return { futuro: true };
+    return { rascunho: { tipo, valor: valores[0], categoria: achar(PISTAS[tipo], t), descricao: "", data } };
+  }
+
+  /* ---------- 4. Perguntas ---------- */
+
+  const linha = (nome, valor, classe) => ({ nome, valor, classe });
+  const reais = (v) => formatarMoeda(arred(v));
+  const noPeriodo = (p) => doLucro().filter((m) => (!p.inicio || m.data >= p.inicio) && (!p.fim || m.data <= p.fim));
+  function porCategoria(p, quais) {
+    const mapa = new Map();
+    noPeriodo(p).filter(quais).forEach((m) => mapa.set(m.categoria || "Outros", arred((mapa.get(m.categoria || "Outros") || 0) + m.valor)));
+    return [...mapa].sort((a, b) => b[1] - a[1]);
+  }
+  const vazioEm = (p) => ({ texto: "Não encontrei nenhum registro " + p.nome + ".", links: [["Registrar no Financeiro", "#/financeiro"]] });
+
+  function responderCategoria(nome, tipo, p) {
+    const lista = noPeriodo(p).filter((m) => m.tipo === tipo && m.categoria === nome), total = arred(lista.reduce((s, m) => s + m.valor, 0));
+    if (!lista.length) return { texto: "Não encontrei " + (tipo === "ganho" ? "ganhos" : "gastos") + " em " + nome + " " + p.nome + "." };
+    return { texto: "Você " + (tipo === "ganho" ? "ganhou " : "gastou ") + reais(total) + " em " + nome + " " + p.nome + ", em " + lista.length + (lista.length === 1 ? " registro." : " registros.") };
+  }
+  function responderMetas() {
+    const [, semana, mes] = obterPeriodos(), linhas = [], frases = [];
+    [[metaSemanal, semana, "semana"], [metaMensal, mes, "mês"]].forEach(([meta, p, nome]) => {
+      if (!(meta > 0)) return;
+      const lucro = calcularTotais(p.inicio, p.fim).lucro, falta = arred(meta - lucro);
+      linhas.push(linha("Meta " + (nome === "mês" ? "do mês" : "da semana"), reais(meta)), linha("Lucro " + (nome === "mês" ? "do mês" : "da semana"), reais(lucro), lucro < 0 ? "d" : "g"));
+      frases.push(falta > 0 ? "Faltam " + reais(falta) + " para a meta " + (nome === "mês" ? "do mês" : "da semana") + "." : "Você já bateu a meta " + (nome === "mês" ? "do mês" : "da semana") + "!");
+    });
+    return frases.length ? { texto: frases.join(" "), linhas } : { texto: "Você ainda não definiu uma meta. Dá para criar a da semana ou a do mês no Início.", links: [["Ir para o Início", "#/inicio"]] };
+  }
+  function responderAReceber() {
+    const devem = atendimentosAReceber(), fontes = totalAReceberDasFontes(), atend = arred(devem.reduce((s, a) => s + a.valor, 0));
+    if (!devem.length && !(fontes > 0)) return { texto: "Não há nada marcado como a receber agora." };
+    const mapa = new Map();
+    devem.forEach((a) => { const c = extras.clientes.find((x) => x.id === a.clienteId), n = c ? c.nome : a.nome; mapa.set(n, arred((mapa.get(n) || 0) + a.valor)); });
+    const nomes = [...mapa].sort((a, b) => b[1] - a[1]), linhas = nomes.slice(0, 6).map(([n, v]) => linha(n, reais(v)));
+    if (nomes.length > 6) linhas.push(linha("Outros", reais(nomes.slice(6).reduce((s, x) => s + x[1], 0))));
+    if (fontes > 0) linhas.push(linha("Locais e aplicativos", reais(fontes)));
+    return { texto: "Você tem " + reais(atend + fontes) + " a receber.", linhas, links: [["Abrir Recebimentos", "#/recebimentos"]] };
+  }
+  function responderContas(hoje) {
+    if (!extras.contas.length) return { texto: "Você ainda não cadastrou contas que se repetem. Elas ficam no Financeiro.", links: [["Abrir o Financeiro", "#/financeiro"]] };
+    const abertas = contasEmAberto(), dia = dataParaTexto(hoje);
+    if (!abertas.length) return { texto: "Nenhuma conta em aberto até o fim deste mês." };
+    const atrasadas = abertas.filter((x) => x.vence < dia).length;
+    return { texto: "Você tem " + abertas.length + (abertas.length === 1 ? " conta em aberto" : " contas em aberto") + " até o fim do mês, somando " + reais(abertas.reduce((s, x) => s + x.conta.valor, 0)) + "."
+      + (atrasadas ? " " + (atrasadas === 1 ? "Uma já venceu." : atrasadas + " já venceram.") : ""),
+      linhas: abertas.slice(0, 8).map((x) => linha(x.conta.nome + ", " + (x.vence < dia ? "venceu " : "vence ") + formatarData(x.vence).slice(0, 5), reais(x.conta.valor), x.vence < dia ? "d" : "")), links: [["Abrir o Financeiro", "#/financeiro"]] };
+  }
+  function responderCofrinho() {
+    const o = extras.objetivos;
+    if (!o.length) return { texto: "Você ainda não criou um objetivo no Cofrinho.", links: [["Abrir o Cofrinho", "#/cofrinho"]] };
+    return { texto: "Você já guardou " + reais(o.reduce((s, x) => s + x.guardado, 0)) + " no Cofrinho.", linhas: o.slice(0, 8).map((x) => linha(x.nome, reais(x.guardado) + " de " + reais(x.meta))), links: [["Abrir o Cofrinho", "#/cofrinho"]] };
+  }
+  function responderMelhorDia(p) {
+    const dias = new Map();
+    noPeriodo(p).forEach((m) => { if (!ehDespesaPessoal(m)) dias.set(m.data, arred((dias.get(m.data) || 0) + (m.tipo === "ganho" ? m.valor : -m.valor))); });
+    const ordem = [...dias].sort((a, b) => b[1] - a[1]);
+    if (!ordem.length) return vazioEm(p);
+    const [data, v] = ordem[0], [a, m, d] = data.split("-").map(Number);
+    return { texto: "Seu melhor dia " + p.nome + " foi " + NOME_DIA[new Date(a, m - 1, d).getDay()] + ", " + formatarData(data) + ", com lucro de " + reais(v) + ".", linhas: ordem.slice(1, 3).map((x) => linha(formatarData(x[0]), reais(x[1]), x[1] < 0 ? "d" : "g")) };
+  }
+  function responderMedia(p, gasto) {
+    if (gasto) {
+      const g = noPeriodo(p).filter((m) => m.tipo !== "ganho"), dias = new Set(g.map((m) => m.data)).size;
+      return dias ? { texto: "Você teve gastos em " + dias + (dias === 1 ? " dia " : " dias ") + p.nome + ". A média é de " + reais(g.reduce((s, m) => s + m.valor, 0) / dias) + " por dia com gasto." } : { texto: "Não encontrei gastos " + p.nome + "." };
+    }
+    const t = calcularTotais(p.inicio, p.fim), n = new Set(noPeriodo(p).filter((m) => m.tipo === "ganho").map((m) => m.data)).size;
+    if (!n) return vazioEm(p);
+    return { texto: "Você teve ganhos em " + n + (n === 1 ? " dia " : " dias ") + p.nome + ". A média por dia com ganho é " + reais(t.ganhos / n) + " de ganho e " + reais(t.lucro / n) + " de lucro." };
+  }
+  function responderComparacao(t, hoje) {
+    const semana = /\bsemana\b/.test(t);
+    let i;
+    if (semana) { const s = obterPeriodos()[1].inicio, [a, m, d] = s.split("-").map(Number), seg = new Date(a, m - 1, d); i = { ini: s, fim: dataParaTexto(hoje), antesIni: dataParaTexto(somaDias(seg, -7)), antesFim: dataParaTexto(somaDias(hoje, -7)) }; }
+    else i = intervaloPro("1", hoje);
+    const agora = calcularTotais(i.ini, i.fim), antes = calcularTotais(i.antesIni, i.antesFim), dif = arred(agora.lucro - antes.lucro), nome = semana ? "da semana passada" : "do mês passado";
+    return { texto: (dif === 0 ? "Seu lucro está igual ao " + nome : "Seu lucro está " + reais(Math.abs(dif)) + (dif > 0 ? " acima " : " abaixo ") + nome) + ", comparando os mesmos dias.",
+      linhas: [linha("Lucro até hoje", reais(agora.lucro), agora.lucro < 0 ? "d" : "g"), linha("Lucro nos mesmos dias " + nome, reais(antes.lucro), antes.lucro < 0 ? "d" : "g"), linha("Ganhos até hoje", reais(agora.ganhos)), linha("Ganhos antes", reais(antes.ganhos))] };
+  }
+  function responderMaiores(p) {
+    const lista = porCategoria(p, (m) => m.tipo !== "ganho");
+    if (!lista.length) return { texto: "Não encontrei gastos " + p.nome + "." };
+    return { texto: "Seu maior gasto " + p.nome + " é " + lista[0][0] + ", com " + reais(lista[0][1]) + ".", linhas: lista.slice(0, 5).map(([n, v]) => linha(n, reais(v))) };
+  }
+  function responderResumo(p, foco) {
+    const t = calcularTotais(p.inicio, p.fim);
+    if (!noPeriodo(p).length) return vazioEm(p);
+    if ((foco === "ganhos" && !t.ganhos) || (foco === "gastos" && !(t.despesas + t.pessoais))) return { texto: "Não encontrei " + foco + " " + p.nome + "." };
+    const linhas = [linha("Ganhos", reais(t.ganhos), "g"), linha("Gastos do trabalho", reais(t.despesas), "d"), linha("Lucro do trabalho", reais(t.lucro), t.lucro < 0 ? "d" : "g")];
+    if (t.pessoais > 0) linhas.push(linha("Gastos pessoais", reais(t.pessoais), "d"), linha("Sobra", reais(t.saldo), t.saldo < 0 ? "d" : "g"));
+    const texto = foco === "ganhos" ? "Você ganhou " + reais(t.ganhos) + " " + p.nome + "."
+      : foco === "gastos" ? "Você gastou " + reais(t.despesas + t.pessoais) + " " + p.nome + (t.pessoais > 0 && t.despesas > 0 ? ", somando trabalho e gastos pessoais." : ".")
+      : t.saldo < 0 ? "Você está no vermelho em " + reais(-t.saldo) + " " + p.nome + "." : (t.pessoais > 0 ? "Sobraram " + reais(t.saldo) + " " + p.nome + ", já tirando os gastos pessoais." : "Seu lucro é de " + reais(t.lucro) + " " + p.nome + ".");
+    return { texto, linhas };
+  }
+
+  // "quanto recebi do João?": nome que não é categoria nem período é procurado nas descrições, em vez de virar o total
+  const COMUNS = /^(mes|meses|semana|semanas|ano|dia|dias|hoje|ontem|anteontem|total|tudo|todo|dinheiro|trabalho|reais|lucro|ganhos?|gastos?|despesas?|ultim[ao]s?|passad[ao]|meu|minha|que|ate|agora|verdade|fato|quanto|domingo|segunda|terca|quarta|quinta|sexta|sabado|comeco|inicio|movix|app|geral|media|hora|pessoal|pessoais|servicos?)$/;
+  function nomeCitado(t) {
+    const re = /\b(?:do|da|de|com|no|na|pro|pra|para|pelo|pela) (?:o |a )?([a-z]{3,})\b/g;
+    for (let m; (m = re.exec(t));) if (!COMUNS.test(m[1]) && !MESES.includes(m[1])) return m[1];
+    return "";
+  }
+  function responderDescricao(nome, tipo, p) {
+    const lista = noPeriodo(p).filter((m) => m.tipo === tipo && limpar(m.descricao || "").includes(nome)), palavra = tipo === "ganho" ? "ganhos" : "gastos";
+    return lista.length ? { texto: "Encontrei " + reais(lista.reduce((s, m) => s + m.valor, 0)) + " em " + palavra + " com \"" + nome + "\" na descrição " + p.nome + "." }
+      : { texto: "Não encontrei " + palavra + " com \"" + nome + "\" na descrição " + p.nome + ".", exemplos: [tipo === "ganho" ? "Quanto ganhei este mês?" : "Quanto gastei este mês?"] };
+  }
+
+  const EXEMPLOS = ["Quanto sobrou este mês?", "Onde gastei mais?", "Quanto falta para a meta?", "Quem me deve?", "Ganhei 120 no iFood"];
+  const AJUDA = { texto: "Eu respondo com os números que você registrou aqui e preparo registros para você salvar. Experimente uma destas frases:", exemplos: EXEMPLOS };
+
+  // Resposta pronta, ou null quando a frase não foi entendida aqui
+  function entender(original, hoje = new Date(), anterior = "", periodo = null) {
+    const t = limpar(original);
+    if (!t) return AJUDA;
+    if (/\b(invest(ir|imentos?|e|o)|acoes|acao da|bitcoin|cripto\w*|tesouro direto|cdb|poupanca rende|emprestimo|apostas?|bet)\b/.test(t) && !VERBOS.despesa.test(t))
+      return { texto: "Não dou conselho sobre investimento, empréstimo ou aposta. Posso mostrar quanto sobra por mês e quanto você já guardou, para você decidir ou conversar com um profissional.", exemplos: ["Quanto sobrou este mês?", "Quanto já guardei?"] };
+    if (/\b(apag(a|ar|ue)|exclu(i|ir|a)|delet(a|ar|e)|corrig(e|ir)|edit(a|ar)|alter(a|ar))\b/.test(t)) return { texto: "Eu não mudo nem apago registros. Isso você faz no Histórico do Financeiro.", links: [["Abrir o Financeiro", "#/financeiro"]] };
+    if (/^como (eu )?(posso |faco (pra |para )?|devo |fazer (pra |para )?)?[a-z]+r\b/.test(t)) return null;      // pede conselho, não um número
+    // "e ontem?", "e em novembro?": repete a pergunta de antes com o novo período
+    if (anterior && t.split(" ").length <= 5 && !VERBOS.ganho.test(t) && !VERBOS.despesa.test(t) && /^(e|mas) /.test(t)) { const novo = lerPeriodo(t, hoje); if (!novo.padrao) return entender(anterior, hoje, "", novo); }
+    if (/^quanto (eu )?tenho( (de dinheiro|na conta|no banco|agora|hoje))?[?. ]*$/.test(t)) return { texto: "Eu não vejo o saldo da sua conta no banco. Posso mostrar quanto sobrou do que você registrou aqui.", exemplos: ["Quanto sobrou este mês?", "Quanto já guardei?"] };
+    if (/\bpor hora\b/.test(t)) return { texto: "O ganho por hora aparece na Jornada, nos turnos que você registra.", links: [["Abrir a Jornada", "#/jornada"]] };
+    const r = periodo ? null : lerRegistro(original, hoje);
+    if (r) {
+      if (r.garagem) return { texto: "Gasto de " + r.garagem.toLowerCase().replace("ipva", "IPVA") + " é registrado na Garagem, para entrar também nas contas do veículo.", links: [r.garagem === "Combustível" ? ["Registrar abastecimento", "#/garagem/combustivel"] : ["Abrir Manutenção", "#/garagem/manutencao"]] };
+      if (r.muitos) return { texto: "Encontrei mais de um valor na frase. Me diga um registro de cada vez, por exemplo: \"Ganhei 120 no iFood\"." };
+      if (r.semValor) return { texto: "Qual foi o valor? Escreva a frase com o número, por exemplo: \"" + (r.tipo === "ganho" ? "Ganhei 120 no iFood" : "Gastei 25 no almoço") + "\"." };
+      if (r.semData) return { texto: "Não entendi a data. Escreva como \"ontem\", \"dia 5\" ou \"05/12\"." };
+      if (r.futuro) return { texto: "Essa data ainda não chegou. Eu preparo só o que já aconteceu." };
+      return { texto: "Confira e toque em Salvar. Antes disso, nada é registrado.", rascunho: r.rascunho };
+    }
+    if (/^(oi+|ola|opa|e ai|bom dia|boa tarde|boa noite|eai|fala)\b[\s!.,]*(movix)?[\s!.]*$/.test(t)) return { texto: "Oi! O que você quer saber sobre o seu dinheiro?", exemplos: EXEMPLOS.slice(0, 3) };
+    if (/^(valeu|obrigad[oa]|brigad[oa]|show|beleza|tmj)\b/.test(t)) return { texto: "Tamo junto! Quando precisar, é só perguntar." };
+    if (/\b(ajuda|o que voce (faz|sabe)|como (voce )?funciona|o que (posso|da pra) perguntar)\b/.test(t)) return AJUDA;
+    if (/\b(metas?)\b/.test(t)) return responderMetas();
+    if (/\b((a|pra|para) receber|me dev(e|em|endo)|fiado|falta receber|devendo)\b/.test(t)) return responderAReceber();
+    if (/\b((a|pra|para|falta) pagar|contas?|boletos?|venc(e|em|er|imento|imentos|eu|ida|idas)|atrasad[oa]s?)\b/.test(t) && !/\bconta (do|da|no) /.test(t)) return responderContas(hoje);
+    if (/\b(cofrinho|guardei|guardado|objetivos?|economizei|juntei)\b/.test(t)) return responderCofrinho();
+    const p = periodo || lerPeriodo(t, hoje);
+    if (/\b(compar\w+|(mais|menos|melhor|pior) (do )?que|em relacao)\b/.test(t)) return responderComparacao(t, hoje);
+    if (/\bmelhor(es)? dias?\b|\bdia (que|em que) (eu )?mais\b/.test(t)) return responderMelhorDia(p);
+    if (/\bmedia\b|\bpor dia\b/.test(t)) return responderMedia(p, /\bgast/.test(t));
+    if (/\b(maior(es)? (gastos?|despesas?)|(gast(o|ei|ando)|vai) mais|onde (eu )?(gast\w+|vai)|com o que|no que)\b/.test(t)) return responderMaiores(p);
+    const ganho = /\b(ganh(ei|o|os|ando|amos)|recebi|fatur(ei|amento)|fiz|entrou|entradas?|receitas?|vend(i|as?))\b/.test(t), gasto = /\b(gast(ei|o|os|ando|amos)|paguei|saiu|saidas?|despesas?)\b/.test(t);
+    const pergunta = PERGUNTA.test(t) || t.split(" ").length <= 5;
+    if (pergunta && (gasto || !ganho)) { const c = achar(DO_VEICULO, t) || achar(PISTAS.despesa, t); if (c && (gasto || !/\b(lucro|sobr\w+)\b/.test(t))) return c === "Manutenção" ? manutencaoTotal(p) : responderCategoria(c, "despesa", p); }
+    if (pergunta && !gasto) { const c = achar(PISTAS.ganho, t); if (c) return responderCategoria(c, "ganho", p); }
+    if (/\b(lucro|lucrei|sobr(a|ou|ando|aram)|saldo|resumo|balanco|como (estou|to|ta|esta|foi)|no vermelho|no azul)\b/.test(t)) return responderResumo(p, "");
+    if (ganho !== gasto) { const nome = nomeCitado(t); if (nome) return responderDescricao(nome, ganho ? "ganho" : "despesa", p); }
+    if (ganho && !gasto) return responderResumo(p, "ganhos");
+    if (gasto && !ganho) return responderResumo(p, "gastos");
+    if (ganho && gasto) return responderResumo(p, "");
+    return null;
+  }
+  function manutencaoTotal(p) {      // "Manutenção" e a antiga "Manutenção veicular" são a mesma coisa para quem pergunta
+    const v = arred(noPeriodo(p).filter((m) => m.tipo === "despesa" && ehCategoriaManutencao(m.categoria)).reduce((s, m) => s + m.valor, 0));
+    return { texto: v > 0 ? "Você gastou " + reais(v) + " em manutenção " + p.nome + "." : "Não encontrei gastos em manutenção " + p.nome + "." };
+  }
+
+  /* ---------- 5. Inteligência artificial (desligada em config.js) ---------- */
+
+  const iaLigada = () => Boolean(MOVIX_CONFIG.assistente && MOVIX_CONFIG.assistente.ia === true);
+  const aceitouIA = () => { try { return localStorage.getItem(CHAVE_IA) === "sim"; } catch (erro) { return false; } };
+  // Tudo o que vai junto com a pergunta: só totais e nomes de categorias do próprio Movix
+  function resumoParaIA(hoje = new Date()) {
+    const [d, s, m] = obterPeriodos(), passado = intervaloPro("passado", hoje), conhecidas = new Set([...CATEGORIAS.ganho, ...CATEGORIAS.despesa]);
+    const bloco = (inicio, fim) => { const t = calcularTotais(inicio, fim); return { ganhos: t.ganhos, gastosTrabalho: t.despesas, lucro: t.lucro, gastosPessoais: t.pessoais, sobra: t.saldo }; };
+    const top = (tipo) => porCategoria({ inicio: m.inicio, fim: m.fim }, (x) => (x.tipo === "ganho") === (tipo === "ganho")).filter(([n]) => conhecidas.has(n)).slice(0, 8).map(([categoria, total]) => ({ categoria, total }));
+    const abertas = contasEmAberto();
+    return { hoje: d.inicio, periodos: { hoje: bloco(d.inicio, d.fim), semana: bloco(s.inicio, s.fim), mes: bloco(m.inicio, m.fim), mesPassado: bloco(passado.ini, passado.fim) },
+      ganhosPorCategoriaNoMes: top("ganho"), gastosPorCategoriaNoMes: top("despesa"), metaSemanal: metaSemanal || 0, metaMensal: metaMensal || 0,
+      contasEmAberto: { quantidade: abertas.length, total: arred(abertas.reduce((t, x) => t + x.conta.valor, 0)) },
+      aReceber: arred(totalAReceberDasFontes() + atendimentosAReceber().reduce((t, a) => t + a.valor, 0)), guardadoNoCofrinho: arred(extras.objetivos.reduce((t, o) => t + o.guardado, 0)) };
+  }
+  // O que veio do servidor só vira cartão se passar pelas mesmas regras do formulário
+  function conferirRascunho(r, hoje = new Date()) {
+    if (!r || (r.tipo !== "ganho" && r.tipo !== "despesa")) return null;
+    const valor = arred(Number(r.valor)), data = typeof r.data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.data) && dataValida(r.data) && r.data <= dataParaTexto(hoje) ? r.data : dataParaTexto(hoje);
+    if (!Number.isFinite(valor) || !(valor > 0) || valor >= 1e7) return null;
+    return { tipo: r.tipo, valor, data, descricao: "", categoria: categoriasDoCartao(r.tipo).includes(r.categoria) ? r.categoria : "" };
+  }
+  const dataValida = (t) => { const [a, m, d] = t.split("-").map(Number), x = new Date(a, m - 1, d); return x.getFullYear() === a && x.getMonth() === m - 1 && x.getDate() === d; };
+  async function perguntarIA(texto) {
+    const cfg = lerConfiguracao(), token = cfg.ok ? await obterTokenValido() : null;
+    if (!token) return { texto: "Para eu responder a isso, entre na sua conta.", links: [["Abrir Conta", "#/conta"]] };
+    try {
+      const r = await fetch(cfg.url + "/functions/v1/assistente", { method: "POST", headers: { apikey: cfg.chave, Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ pergunta: texto.slice(0, LIMITE_TEXTO), resumo: resumoParaIA() }) });
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j || typeof j.resposta !== "string" || !j.resposta.trim()) return { texto: (j && typeof j.mensagem === "string" && j.mensagem.slice(0, 200)) || "Não consegui responder agora. Tente de novo daqui a pouco." };
+      const rascunho = conferirRascunho(j.registro);
+      return { texto: j.resposta.trim().slice(0, 1200), ia: true, ...(rascunho ? { rascunho } : {}) };
+    } catch (erro) { return { texto: "Sem conexão com a internet. As perguntas sobre os seus totais funcionam mesmo assim.", exemplos: EXEMPLOS.slice(0, 3) }; }
+  }
+  const naoEntendi = () => ({ texto: "Ainda não sei responder a isso. Eu entendo perguntas sobre ganhos, gastos, lucro, metas, contas e valores a receber.", exemplos: EXEMPLOS });
+
+  /* ---------- 6. Tela ---------- */
+
+  const conversa = $("conversaAssistente"), campo = $("campoAssistente"), formAssistente = $("formAssistente");
+  let ocupada = false, perguntaAnterior = "";
+  function balao(classe) { const b = el("div", "as-balao " + classe); conversa.append(b); return b; }
+  const mostrarFim = (b) => b.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  function botoesDeExemplo(lista) {
+    const area = el("div", "as-exemplos");
+    lista.forEach((x) => { const b = el("button", "as-exemplo", x); b.type = "button"; b.addEventListener("click", () => enviar(x)); area.append(b); });
+    return area;
+  }
+  function mostrarResposta(r) {
+    const b = balao("as-movix" + (r.rascunho ? " as-com-cartao" : ""));
+    b.append(el("p", "", r.texto));
+    if (r.linhas && r.linhas.length) { const d = el("div", "as-linhas"); r.linhas.forEach((x) => { const p = el("p"); p.append(el("span", "", x.nome), el("strong", x.classe || "", x.valor)); d.append(p); }); b.append(d); }
+    if (r.rascunho) b.append(cartaoDeRegistro(r.rascunho));
+    if (r.links) { const d = el("div", "as-exemplos"); r.links.forEach(([nome, href]) => { const a = el("a", "as-exemplo", nome); a.href = href; d.append(a); }); b.append(d); }
+    if (r.exemplos) b.append(botoesDeExemplo(r.exemplos));
+    if (r.ia) b.append(el("small", "dica", "Resposta de inteligência artificial. Pode conter erros: confira os números."));
+    mostrarFim(b);
+    if (r.rascunho) setTimeout(() => mostrarFim(b), 380);      // o teclado fechou e a barra de baixo voltou (nav.js): o Salvar não pode ficar atrás dela
+    return b;
+  }
+
+  // O registro proposto, com tudo aberto para corrigir. Só o "Salvar" grava
+  let numeroDoCartao = 0;
+  function cartaoDeRegistro(r) {
+    const n = ++numeroDoCartao, f = el("form", "as-cartao"); f.noValidate = true;
+    const par = (rotulo, c) => { const d = el("div"), l = el("label", "", rotulo); c.id = "as" + rotulo.replace(/\W/g, "") + n; l.htmlFor = c.id; d.append(l, c); return d; };
+    const entrada = (tipo, valor, mais) => Object.assign(document.createElement("input"), { type: tipo, value: valor }, mais);
+    const tipo = document.createElement("select"), categoria = document.createElement("select");
+    [["ganho", "Ganho"], ["despesa", "Despesa"]].forEach(([v, t]) => tipo.append(new Option(t, v)));
+    tipo.value = r.tipo;
+    const valor = entrada("number", r.valor.toFixed(2), { min: "0.01", step: "0.01", inputMode: "decimal" }), data = entrada("date", r.data, {}), descricao = entrada("text", r.descricao, { maxLength: 60 });
+    const blocoDescricao = par("Descrição", descricao), rotulo = blocoDescricao.firstChild, erro = el("p", "erro"), salvar = el("button", "btn-principal", "Salvar"), cancelar = el("button", "btn-secundario", "Cancelar");
+    erro.setAttribute("role", "alert"); salvar.type = "submit"; cancelar.type = "button";
+    const pintarCategorias = (escolhida) => {
+      categoria.replaceChildren(new Option("Escolha a categoria", ""), ...categoriasDoCartao(tipo.value).map((c) => new Option(c, c)));
+      categoria.value = escolhida; ajustar();
+    };
+    const ajustar = () => { rotulo.textContent = !categoria.value ? "Descrição" : rotuloDescricao(categoria.value); f.classList.toggle("as-ganho", tipo.value === "ganho"); };
+    tipo.addEventListener("change", () => pintarCategorias("")); categoria.addEventListener("change", ajustar);
+    const l1 = el("div", "linha-2"), l2 = el("div", "linha-2"), acoes = el("div", "as-acoes");
+    l1.append(par("Tipo", tipo), par("Valor (R$)", valor)); l2.append(par("Categoria", categoria), par("Data", data)); acoes.append(salvar, cancelar);
+    f.append(l1, l2, blocoDescricao, erro, acoes);
+    pintarCategorias(r.categoria);
+    const encerrar = (texto, classe) => { if (f.previousElementSibling) f.previousElementSibling.remove(); f.replaceWith(Object.assign(el("p", "as-feito " + classe, texto), { tabIndex: -1 })); };
+    cancelar.addEventListener("click", () => encerrar("Cancelado. Nada foi registrado.", ""));
+    f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const v = arred(parseFloat(valor.value)), cat = categoria.value, desc = descricao.value.trim();
+      const falta = !categoriasDoCartao(tipo.value).includes(cat) ? "Escolha a categoria." : !Number.isFinite(v) || !(v > 0) ? "Informe um valor maior que zero."
+        : !data.value || !dataValida(data.value) ? "Informe uma data válida." : !desc && pedeDescricao(cat) ? "Nesta categoria, diga o que foi na descrição." : "";
+      if (falta) { erro.textContent = falta; return; }
+      const nova = { id: gerarId(), descricao: desc || cat, tipo: tipo.value, categoria: cat, valor: v, data: data.value };
+      salvar.disabled = true;
+      const falha = await gravarOuDesfazer(() => { movimentacoes.push(nova); salvarDados(); });
+      if (falha) { salvar.disabled = false; erro.textContent = falha; return; }
+      atualizarTela();
+      encerrar((nova.tipo === "ganho" ? "Ganho" : "Despesa") + " de " + reais(v) + " em " + cat + " salvo, " + formatarData(nova.data) + ".", "g");
+      toast("Movimentação registrada!");
+    });
+    return f;
+  }
+
+  function pedirAceiteDaIA(texto) {
+    const b = mostrarResposta({ texto: "Para responder a isso, uso inteligência artificial de uma empresa parceira. Envio a sua pergunta e um resumo dos seus totais, sem nomes de clientes e sem as descrições dos registros. Pode ser?" });
+    const area = el("div", "as-exemplos"), sim = el("button", "as-exemplo", "Pode, e lembrar da escolha"), nao = el("button", "as-exemplo", "Agora não");
+    sim.type = nao.type = "button";
+    sim.addEventListener("click", () => { area.remove(); try { localStorage.setItem(CHAVE_IA, "sim"); } catch (erro) { /* pergunta de novo na próxima */ } atender(() => perguntarIA(texto)); });
+    nao.addEventListener("click", () => { area.remove(); mostrarResposta({ texto: "Tudo bem, nada foi enviado.", exemplos: EXEMPLOS.slice(0, 3) }); });
+    area.append(sim, nao); b.append(area); mostrarFim(b);
+  }
+  async function atender(buscar) {
+    ocupada = true;
+    const espera = balao("as-movix as-espera"); espera.append(el("p", "", "Pensando..."));
+    mostrarFim(espera);
+    try { const r = await buscar(); espera.remove(); mostrarResposta(r); } finally { espera.remove(); ocupada = false; }
+  }
+  async function enviar(texto) {
+    const t = String(texto).trim().slice(0, LIMITE_TEXTO);
+    if (!t || ocupada) return;
+    balao("as-pessoa").append(el("p", "", t));
+    campo.value = "";
+    const r = entender(t, new Date(), perguntaAnterior);
+    if (r && !r.rascunho && !/^(e|mas) /.test(limpar(t))) perguntaAnterior = t;
+    if (r && r.rascunho) campo.blur();      // fecha o teclado: o cartão precisa caber na tela
+    if (r) mostrarResposta(r);
+    else if (!iaLigada()) mostrarResposta(naoEntendi());
+    else if (aceitouIA()) await atender(() => perguntarIA(t));
+    else pedirAceiteDaIA(t);
+  }
+
+  formAssistente.addEventListener("submit", (ev) => { ev.preventDefault(); enviar(campo.value); });
+  $("exemplosAssistente").append(...botoesDeExemplo(EXEMPLOS).childNodes);
+  window.MovixAssistente = Object.freeze({ entender, resumoParaIA, conferirRascunho, enviar });
+})();

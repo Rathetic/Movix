@@ -41,7 +41,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=32">
+  <link rel="stylesheet" href="style.css?v=33">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script src="capacitor.js"></script>
@@ -112,6 +112,7 @@
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-crown" viewBox="0 0 24 24"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/></symbol>
     <symbol id="i-circle-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
   </svg>
   <!-- LOBBY: tela inicial para quem não está logado (conteúdo ilustrativo, sem dados reais) -->
@@ -277,6 +278,7 @@
   <div class="menu-mais" id="menuMais" role="dialog" aria-modal="true" aria-label="Mais opções" hidden>
     <div class="mais-puxador" aria-hidden="true"></div>
     <div class="mais-grade">
+      <a href="#/assistente" data-rota="assistente"><svg class="icone" aria-hidden="true"><use href="#i-message-circle"/></svg><span>Assistente</span></a>
       <a href="#/agenda" data-rota="agenda"><svg class="icone" aria-hidden="true"><use href="#i-calendar"/></svg><span>Agenda</span></a>
       <a href="#/clientes" data-rota="clientes"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg><span>Clientes</span></a>
       <a href="#/recebimentos" data-rota="recebimentos"><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg><span>Recebimentos</span></a>
@@ -337,6 +339,7 @@
         <p><b>Movix</b><span id="olaFrase"></span></p>
       </div>
       <a href="#/financeiro" class="ola-registrar" id="btnRegistrarAqui" data-com-registro><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Registrar ganho ou despesa</a>
+      <a href="#/assistente" class="ola-perguntar" data-com-registro><svg class="icone" aria-hidden="true"><use href="#i-message-circle"/></svg> Pergunte ao Movix: quanto sobrou este mês?</a>
       <!-- INSTALAR (script.js, iniciarInstalar): só no site, quando o navegador permite instalar e ainda não foi instalado -->
       <div class="instalar" id="cartaoInstalar" data-com-registro role="region" aria-labelledby="instalarTitulo" hidden>
         <img src="img/icon-192.png" width="56" height="56" alt="" loading="lazy">
@@ -1469,6 +1472,27 @@
       </div>
     </section>
 
+    <!-- ASSISTENTE (assistente.js): perguntas sobre os próprios números e registros preparados por frase; só grava com o toque em Salvar -->
+    <section data-pagina="assistente" class="assistente" id="sec-assistente">
+      <header class="jor-cabecalho">
+        <div class="jor-titulo-bloco">
+          <h2><svg class="icone" aria-hidden="true"><use href="#i-message-circle"/></svg> Assistente</h2>
+          <p class="jor-sub">Pergunte sobre o seu dinheiro ou diga o que entrou e saiu.</p>
+        </div>
+      </header>
+      <div class="as-conversa" id="conversaAssistente" role="log" aria-live="polite" aria-label="Conversa com a assistente">
+        <div class="as-balao as-movix">
+          <p>Oi! Pergunte sobre o seu dinheiro ou me conte um ganho ou gasto. Eu preparo o registro e você confere antes de salvar.</p>
+          <div class="as-exemplos" id="exemplosAssistente"></div>
+        </div>
+      </div>
+      <form id="formAssistente" class="as-escrever" novalidate>
+        <input type="text" id="campoAssistente" aria-label="Sua mensagem" maxlength="300" autocomplete="off" enterkeyhint="send" placeholder="Ex.: gastei 25 no almoço">
+        <button type="submit" class="btn-principal" aria-label="Enviar"><svg class="icone" aria-hidden="true"><use href="#i-send"/></svg></button>
+      </form>
+      <p class="dica as-nota">Uso os registros deste aparelho. A conversa não fica guardada.</p>
+    </section>
+
     <!-- RECORDES (etapa 10: redesign visual; ids preservados) -->
     <section data-pagina="recordes" class="rec" id="sec-recordes">
 
@@ -1862,6 +1886,12 @@
             <summary>Posso deixar o Movix na tela inicial do celular?</summary>
             <p><strong>Android (Chrome):</strong> abra o menu de três pontos e toque em "Instalar app" ou "Adicionar à tela inicial". Os registros deste navegador continuam lá.</p>
             <p><strong>iPhone (Safari):</strong> toque em Compartilhar e depois em "Adicionar à Tela de Início". No iPhone, o Movix instalado começa vazio: entre com a sua conta para trazer os dados sincronizados, ou faça um backup no Safari e restaure no Movix instalado.</p>
+          </details>
+          <details class="ajuda-item" id="ajudaAssistente">
+            <summary>O que a Assistente faz?</summary>
+            <p>Em <a href="#/assistente">Mais › Assistente</a>, pergunte "quanto sobrou este mês?", "onde gastei mais?" ou "quem me deve?". Ela responde com os registros deste aparelho.</p>
+            <p>Se você escrever "ganhei 120 no iFood", ela prepara o registro. Nada é gravado antes de você conferir e tocar em Salvar.</p>
+            <p>As perguntas são respondidas no próprio aparelho, funcionam sem internet e não ficam guardadas. Ela não vê a sua conta do banco, não muda registros antigos e não dá conselho de investimento.</p>
           </details>
           <details class="ajuda-item">
             <summary>O que é sincronizado com a conta?</summary>
@@ -2304,7 +2334,7 @@
        Qualquer falha (arquivo ausente/HTTP, erro de execução, objeto ou função ausentes, rejeição, resposta diferente
        de "ok" ou módulo que não responde) mostra a tela de erro e NÃO carrega nem inicializa o app: sem fallback. */
     (function () {
-      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "contas.js", "cobranca.js", "conforto.js", "nav.js"];
+      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "contas.js", "cobranca.js", "conforto.js", "assistente.js", "nav.js"];
       var bloqueado = false, resolvido = false, preparando = false;
       window.__movixProtecaoLocal = true;
       function bloquear(detalhe) {
