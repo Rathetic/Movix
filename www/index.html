@@ -41,7 +41,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=33">
+  <link rel="stylesheet" href="style.css?v=34">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script src="capacitor.js"></script>
@@ -172,7 +172,7 @@
         <ul class="lobby-gente">
           <li><img src="img/mascote-jornada.webp" width="768" height="960" alt="Cachorro caramelo de capacete roxo pilotando uma moto" decoding="async" loading="lazy"><strong>Motoboy e entregador</strong><span>Turnos, entregas, combustível e frete por quilômetro.</span></li>
           <li><img src="img/mascote-motorista.webp" width="768" height="960" alt="Tucano ao volante de um carro à noite" decoding="async" loading="lazy"><strong>Motorista</strong><span>Ganhos por aplicativo, gastos do carro e manutenção.</span></li>
-          <li><img src="img/mascote-barbeira.webp" width="768" height="960" alt="Capivara barbeira com avental roxo" decoding="async" loading="lazy"><strong>Quem presta serviço</strong><span>Catálogo, clientes, atendimentos e fidelidade.</span></li>
+          <li><img src="img/mascote-barbeira.webp" width="768" height="960" alt="Capivara barbeira com avental roxo" decoding="async" loading="lazy"><strong>Quem presta serviço</strong><span>Barbearia, salão, oficina, obra, faxina, aulas e muito mais: serviços, clientes e agenda.</span></li>
         </ul>
       </section>
 
@@ -279,6 +279,7 @@
     <div class="mais-puxador" aria-hidden="true"></div>
     <div class="mais-grade">
       <a href="#/assistente" data-rota="assistente"><svg class="icone" aria-hidden="true"><use href="#i-message-circle"/></svg><span>Assistente</span></a>
+      <a href="#/ferramentas" data-rota="ferramentas"><svg class="icone" aria-hidden="true"><use href="#i-wrench"/></svg><span>Ferramentas</span></a>
       <a href="#/agenda" data-rota="agenda"><svg class="icone" aria-hidden="true"><use href="#i-calendar"/></svg><span>Agenda</span></a>
       <a href="#/clientes" data-rota="clientes"><svg class="icone" aria-hidden="true"><use href="#i-users"/></svg><span>Clientes</span></a>
       <a href="#/recebimentos" data-rota="recebimentos"><svg class="icone" aria-hidden="true"><use href="#i-banknote"/></svg><span>Recebimentos</span></a>
@@ -819,6 +820,7 @@
             <button type="submit" class="btn-secundario">Adicionar serviço</button>
           </form>
           </details>
+          <p class="dica" id="linkProntos" hidden><a href="#/ferramentas">Ver serviços prontos da sua profissão</a></p>
           <ul id="listaServicos" class="historico"></ul>
         </div>
         </div>
@@ -907,6 +909,76 @@
             <summary>Vendas, compras, perdas e ajustes</summary>
             <ul id="listaMovProdutos" class="historico"></ul>
           </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- FERRAMENTAS (ferramentas.js): orçamento, contas do ofício e serviços prontos, conforme a profissão do perfil. Nada aqui lança dinheiro. -->
+    <section data-pagina="ferramentas" class="servicos ferramentas" id="sec-ferramentas">
+      <header class="jor-cabecalho">
+        <div class="jor-titulo-bloco">
+          <h2><svg class="icone" aria-hidden="true"><use href="#i-wrench"/></svg> Ferramentas</h2>
+          <p class="jor-sub" id="ferProfissao"></p>
+          <a href="#/conta" id="ferTrocar" class="fer-trocar">Escolher profissão</a>
+        </div>
+      </header>
+
+      <div class="serv-grade">
+        <div class="jor-card">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Orçamentos</h3>
+          <p id="resumoOrcamentos" class="dica"></p>
+          <details class="recolher recolher-form" id="recOrcamento">
+            <summary id="orResumo">Novo orçamento</summary>
+            <form id="formOrcamento" novalidate>
+              <label for="orCliente">Cliente</label>
+              <input type="text" id="orCliente" maxlength="60" list="orClientes" autocomplete="off" placeholder="Nome de quem pediu">
+              <datalist id="orClientes"></datalist>
+              <datalist id="orServicos"></datalist>
+              <div id="orCampos" class="fer-campos"></div>
+              <p class="orc-titulo">Itens</p>
+              <ul id="orItens" class="or-itens"></ul>
+              <button type="button" id="btnOrItem" class="btn-secundario">Adicionar item</button>
+              <div class="fer-campos">
+                <div><label for="orDeslocamento">Deslocamento (R$)</label><input type="number" id="orDeslocamento" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+                <div><label for="orDesconto">Desconto (R$)</label><input type="number" id="orDesconto" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+                <div><label for="orValidade">Vale por quantos dias</label><input type="number" id="orValidade" min="1" max="365" step="1" inputmode="numeric" value="7"></div>
+              </div>
+              <label for="orObs">Observação (opcional)</label>
+              <input type="text" id="orObs" maxlength="300" placeholder="Ex.: metade no início e metade na entrega">
+              <details class="orc-personalizar">
+                <summary>Seus dados na mensagem</summary>
+                <label for="orNegocio">Seu nome ou do seu negócio</label>
+                <input type="text" id="orNegocio" maxlength="60" autocomplete="off">
+                <label for="orContato">Telefone, Pix ou rede social</label>
+                <input type="text" id="orContato" maxlength="60" autocomplete="off">
+                <label for="orRecado">Recado para o cliente</label>
+                <textarea id="orRecado" maxlength="300" rows="2"></textarea>
+                <p class="dica">Preencha uma vez só. Vale para todos os orçamentos, também no Frete, e fica guardado neste aparelho.</p>
+              </details>
+              <p class="or-total">Total <strong id="orTotal">R$ 0,00</strong></p>
+              <p id="mensagemOrcamento" class="aviso" role="status"></p>
+              <button type="submit" id="btnSalvarOrcamento" class="btn-principal">Salvar orçamento</button>
+              <button type="button" id="btnOrCancelar" class="btn-link" hidden>Cancelar edição</button>
+            </form>
+          </details>
+          <ul id="listaOrcamentos" class="historico"></ul>
+          <button type="button" id="btnMaisOrcamentos" class="btn-secundario btn-largo" hidden>Mostrar mais</button>
+        </div>
+
+        <div class="jor-card fer-meia">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-chart-column"/></svg> Contas do trabalho</h3>
+          <div id="ferContas" class="abas" role="group" aria-label="Escolha a conta"></div>
+          <div id="ferConta"></div>
+          <div id="ferResultado" class="fer-resultado" role="status"></div>
+          <button type="button" id="ferUsar" class="btn-secundario btn-largo" hidden>Usar no orçamento</button>
+        </div>
+
+        <div class="jor-card fer-meia" id="cardProntos">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-plus"/></svg> Serviços prontos</h3>
+          <p id="textoProntos" class="dica"></p>
+          <ul id="listaProntos" class="prontos"></ul>
+          <p id="mensagemProntos" class="aviso" role="status"></p>
+          <button type="button" id="btnAddProntos" class="btn-principal">Adicionar marcados</button>
         </div>
       </div>
     </section>
@@ -1898,7 +1970,7 @@
             <p id="ajudaSincroniza">Ao entrar na conta, a sincronização liga sozinha (você pode pausar em <a href="#/conta">Conta</a> e voltar tocando em "Ativar sincronização"). Vão para a nuvem: movimentações do Financeiro, contas que se repetem, veículos, abastecimentos, manutenções, turnos registrados, Cofrinho, metas, tarifa global e perfil profissional.</p>
             <p id="ajudaContas"><strong>Duas contas no mesmo aparelho:</strong> cada conta tem os seus próprios registros e a sua própria sincronização. Para trocar, toque em "Sair da conta" em <a href="#/conta">Conta</a> e entre com a outra: o Movix abre os dados dela, e os da primeira ficam guardados até você voltar. Os registros feitos antes de entrar em qualquer conta ficam com a primeira que entrar. Depois de sair, "Usar sem conta" continua com os registros da última conta usada.</p>
             <p id="ajudaNegocio"><strong>Só se você tocar em "Sincronizar clientes e serviços", em Conta:</strong> clientes, serviços, horários marcados na agenda, atendimentos, programa de fidelidade, fontes de recebimento, pagamentos das fontes, produtos e materiais, vendas e compras de produtos, profissionais e pagamentos de comissão. Ligue em cada aparelho em que quiser ver essas listas. Se o mesmo cliente foi cadastrado nos dois aparelhos, ele aparece duas vezes: exclua um.</p>
-            <p id="ajudaSoAparelho"><strong>Ficam só neste aparelho:</strong> estimativas de combustível, turno em andamento e ajustes do Frete.</p>
+            <p id="ajudaSoAparelho"><strong>Ficam só neste aparelho:</strong> orçamentos, estimativas de combustível, turno em andamento e ajustes do Frete.</p>
             <p>Se você perder ou trocar o aparelho, o que fica só nele não volta pela conta. Faça backup regularmente.</p>
           </details>
           <details class="ajuda-item">
@@ -1995,7 +2067,7 @@
           </details>
           <details class="ajuda-item">
             <summary>Entregas ou corridas: como a Jornada sabe?</summary>
-            <p>Pela sua profissão: motoboy registra entregas e motorista de aplicativo registra corridas. Motorista particular e "Outro" escolhem Entregas ou Corridas antes de iniciar o turno, e quem tem fontes das duas atividades também vê essa escolha. Durante o turno a atividade fica fixa. Os campos, as fontes e a categoria do ganho seguem a atividade escolhida.</p>
+            <p>Pela sua profissão: motoboy registra entregas; motorista de aplicativo, taxista e mototaxista registram corridas. Motorista particular e "Outra profissão por conta própria" escolhem Entregas ou Corridas antes de iniciar o turno, e quem tem fontes das duas atividades também vê essa escolha. Durante o turno a atividade fica fixa. Os campos, as fontes e a categoria do ganho seguem a atividade escolhida.</p>
           </details>
           <details class="ajuda-item">
             <summary>Como funciona a calculadora de tarifa?</summary>
@@ -2035,6 +2107,21 @@
           <details class="ajuda-item">
             <summary>Como mando um recibo?</summary>
             <p>Na lista de atendimentos, toque em Recibo. O WhatsApp abre com o texto pronto, e você envia. O recibo não substitui a nota fiscal.</p>
+          </details>
+        </div>
+        <div class="jor-card ajuda-topico" id="ajudaFerramentas">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-wrench"/></svg> Ferramentas da profissão</h3>
+          <details class="ajuda-item">
+            <summary>O que tem em Ferramentas?</summary>
+            <p>Em <a href="#/ferramentas">Ferramentas</a> ficam os orçamentos, as contas do seu trabalho (tinta, piso, peças, receita, hora de trabalho e outras) e uma lista de serviços comuns da sua profissão. O que aparece muda conforme a profissão escolhida em <a href="#/conta">Conta</a>.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>O orçamento entra no meu dinheiro?</summary>
+            <p>Não. Quando o cliente aprovar, toque em Aprovado e depois em Marcar horário ou Registrar atendimento. O ganho só entra quando você confirma o atendimento.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Onde ficam os meus orçamentos?</summary>
+            <p>Só neste aparelho e no arquivo de backup. Eles ainda não vão para a sua conta, então não aparecem em outro aparelho. O Movix não envia nada ao cliente: o WhatsApp abre com o texto e você envia.</p>
           </details>
         </div>
         <div class="jor-card ajuda-topico" id="ajudaAgenda" data-modulo="servicos">
@@ -2186,7 +2273,7 @@
           <li>Programa de fidelidade</li>
         </ul>
         <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-user"/></svg> Para quem</h3>
-        <p>Trabalhadores autônomos e profissionais independentes: motoboys e entregadores, motoristas de aplicativo, motoristas particulares, barbeiros, cabeleireiros, manicures, maquiadores e outros autônomos.</p>
+        <p>Trabalhadores autônomos e profissionais independentes: motoboys e entregadores, motoristas de aplicativo, motoristas particulares, barbeiros, cabeleireiros, manicures, mecânicos, pedreiros, eletricistas, pintores, diaristas, confeiteiros, professores particulares e outros autônomos.</p>
       </div>
 
       <div class="jor-card sobre-links">
@@ -2334,7 +2421,7 @@
        Qualquer falha (arquivo ausente/HTTP, erro de execução, objeto ou função ausentes, rejeição, resposta diferente
        de "ok" ou módulo que não responde) mostra a tela de erro e NÃO carrega nem inicializa o app: sem fallback. */
     (function () {
-      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "contas.js", "cobranca.js", "conforto.js", "assistente.js", "nav.js"];
+      var lista = ["script.js", "auth.js", "sync.js", "planos.js", "frete.js", "lobby.js", "editar.js", "copias.js", "negocio.js", "agenda.js", "contas.js", "cobranca.js", "conforto.js", "assistente.js", "ferramentas.js", "nav.js"];
       var bloqueado = false, resolvido = false, preparando = false;
       window.__movixProtecaoLocal = true;
       function bloquear(detalhe) {

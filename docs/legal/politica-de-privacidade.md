@@ -3,7 +3,7 @@
 
 # Política de Privacidade do MOVIX
 
-**Última atualização:** 26 de dezembro de 2026 (versão 3.2)
+**Última atualização:** 28 de dezembro de 2026 (versão 3.3)
 
 Esta Política explica, de forma direta, quais dados o MOVIX trata, para quê, onde eles ficam, com quem são compartilhados e como você exerce os seus direitos. Ela vale para o aplicativo MOVIX para Android e para a versão do MOVIX que funciona no navegador.
 
@@ -55,13 +55,14 @@ Esses dados são **informados por você**. O MOVIX não os busca em bancos, cart
 ### 3.3. Dados dos seus clientes e dos profissionais que trabalham com você
 
 - **Clientes (módulo Clientes):** nome do cliente e, se você quiser, telefone e uma observação curta, além do histórico de atendimentos e dos horários marcados para ele. Na agenda, você também pode escrever só o nome de quem vem, sem cadastro.
+- **Orçamentos (tela Ferramentas):** nome de quem pediu, itens, valores e o que você escrever sobre o trabalho, como endereço, veículo e placa ou aparelho. Ficam só no aparelho e nos backups: ainda não são sincronizados, nem com a opção "Sincronizar clientes e serviços" ligada.
 - **Profissionais (Comissões, no Premium):** nome do profissional, porcentagem de comissão, atendimentos em que ele recebeu comissão e pagamentos feitos a ele.
 - **Quem decide:** são dados de **outras pessoas**, que **você** escolhe registrar para organizar o seu trabalho. Você é responsável por ter um motivo legítimo para guardá-los, informar essas pessoas quando a lei exigir e registrar só o necessário. Não use a observação para dados sensíveis (como saúde, religião ou orientação sexual) nem para dados de crianças.
 - **Onde ficam:** no seu aparelho, nas cópias de segurança automáticas do aparelho e nos arquivos de backup que você exportar.
 - **No servidor, só se você quiser:** em Conta, a opção "Sincronizar clientes e serviços" guarda esses dados também no servidor, para aparecerem nos seus outros aparelhos. Ela vem **desligada**, e o aplicativo mostra o que será enviado antes de ligar. Nesse caso, você decide sobre os dados dessas pessoas e o MOVIX só os guarda para você (item 4.2). Você pode desligar quando quiser: o envio para, e o que já foi enviado continua na sua conta até você excluir os registros ou a conta.
 - **O que o MOVIX não faz:** não usa esses dados para outra finalidade, não os vende e não entra em contato com essas pessoas. O pagamento de uma comissão entra no Financeiro **sem o nome do profissional**.
-- **Mensagens no WhatsApp:** os botões "Lembrar no WhatsApp", "Cobrar", "Recibo" e "Chamar" só abrem o WhatsApp no número do cliente, com a mensagem pronta. O envio é feito por você e segue as regras desse serviço.
-- **Como apagar:** exclua o cliente na tela Clientes (os atendimentos, os ganhos e os horários marcados continuam, sem o nome dele). Um nome escrito direto na agenda sai quando você exclui o horário. Um profissional sem comissão pendente pode ser excluído do cadastro; os atendimentos e pagamentos já registrados mantêm o nome dele até você editá-los ou excluí-los. Para apagar tudo do aparelho, apague os dados do aplicativo. Se a sincronização desses dados estiver ligada, excluir um registro também apaga o conteúdo dele no servidor; só o código do registro fica, para que os seus outros aparelhos também o excluam. As cópias de segurança do servidor podem mantê-lo por até 30 dias (item 4.2).
+- **Mensagens no WhatsApp:** os botões "Lembrar no WhatsApp", "Cobrar", "Recibo", "Chamar" e o envio de orçamento só abrem o WhatsApp, no número do cliente quando houver, com a mensagem pronta. O envio é feito por você e segue as regras desse serviço.
+- **Como apagar:** exclua o cliente na tela Clientes (os atendimentos, os ganhos e os horários marcados continuam, sem o nome dele). Um nome escrito direto na agenda sai quando você exclui o horário, e o de um orçamento, quando você exclui o orçamento. Um profissional sem comissão pendente pode ser excluído do cadastro; os atendimentos e pagamentos já registrados mantêm o nome dele até você editá-los ou excluí-los. Para apagar tudo do aparelho, apague os dados do aplicativo. Se a sincronização desses dados estiver ligada, excluir um registro também apaga o conteúdo dele no servidor; só o código do registro fica, para que os seus outros aparelhos também o excluam. As cópias de segurança do servidor podem mantê-lo por até 30 dias (item 4.2).
 
 ### 3.4. Localização durante o turno
 

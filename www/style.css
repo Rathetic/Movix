@@ -2112,3 +2112,30 @@ li.mais-historico { list-style: none; }
   .as-escrever { bottom: calc(var(--barra-inferior) + 6px); }
   html.teclado-aberto .as-escrever { bottom: 8px; }
 }
+
+/* ===== Ferramentas da profissão (ferramentas.js) ===== */
+[data-pagina="ferramentas"], .mais-grade [data-rota="ferramentas"] { --foto: url("img/tela-servicos.webp"); }
+.fer-trocar { display: inline-flex; align-items: center; min-height: var(--alvo-toque); color: var(--violeta-claro); text-decoration: underline; text-underline-offset: 3px; }
+.fer-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 0 var(--sp-3); align-items: end; } .fer-campos > * { min-width: 0; }
+.ferramentas .abas .aba { flex: 0 1 auto; min-height: var(--alvo-toque); text-align: left; }
+.fer-resultado { margin-top: var(--sp-4); padding: var(--sp-4); border-radius: 20px; background: var(--fundo); border: 1px solid var(--borda); display: grid; gap: var(--sp-2); }
+.fer-resultado > :is(.dica, .aviso) { margin: 0; } .fer-resultado .linha-info { margin: 0; } .fer-resultado .linha-info > :last-child { font-weight: 700; text-align: right; }
+.fer-forte { font-size: 1.15rem; font-weight: 700; flex-wrap: wrap; }
+#ferUsar, #btnMaisOrcamentos, #btnAddProntos { margin-top: var(--sp-3); }
+.or-itens, .prontos { list-style: none; margin: 0; padding: 0; }
+.or-item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--sp-3); padding-bottom: var(--sp-3); margin-bottom: var(--sp-3); border-bottom: 1px solid var(--borda); }
+.or-item .or-nome { grid-column: 1 / -1; } .or-item .or-tirar { grid-column: 1 / -1; justify-self: end; min-height: var(--alvo-toque); margin: 0; }
+.or-total { display: flex; justify-content: space-between; align-items: baseline; margin-top: var(--sp-4); font-weight: 700; } .or-total strong { font-size: 1.5rem; }
+.or-ver { flex: 1 1 100%; min-width: 0; }
+.pronto { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: var(--sp-3); align-items: center; border-bottom: 1px solid var(--borda); } .pronto .check { margin: 0; min-height: var(--alvo-toque); overflow-wrap: anywhere; }
+.pronto .check input { width: 1.25rem; height: 1.25rem; accent-color: var(--violeta); flex: none; } .pronto > input { margin: 4px 0; min-width: 0; }
+#linkProntos a { display: inline-flex; align-items: center; min-height: var(--alvo-toque); }
+@media (min-width: 900px) {
+  .ferramentas .fer-meia { grid-column: auto; } .ferramentas .fer-meia:has(+ [hidden]) { grid-column: 1 / -1; }
+  .or-item { grid-template-columns: minmax(0, 1fr) 130px 170px auto; align-items: end; } .or-item :is(.or-nome, .or-tirar) { grid-column: auto; }
+}
+.pronto:has(> input[hidden]) .check { grid-column: 1 / -1; }
+.ferramentas .item.com-acoes > button { flex: 1 1 calc(33% - 8px); }
+@media (min-width: 900px) { .ferramentas .item.com-acoes > button { flex: 0 1 auto; padding-inline: var(--sp-4); } }
+.ferramentas .item.com-acoes { justify-content: flex-start; } .ferramentas .item.com-acoes .valor { margin-left: auto; }
+.or-ver .botoes-backup > * { width: 100%; margin: 0; }

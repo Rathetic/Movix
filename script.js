@@ -1001,7 +1001,7 @@ function mostrarUltimoBackup() {
 function montarPacoteBackup() {
   // Remuneração é uma configuração local (não altera turnos antigos), mas precisa
   // acompanhar o backup exportado para não se perder ao trocar/restaurar aparelho.
-  return { app: "Movix", versao: 2, movimentacoes, metaSemanal, combustivel: extras.combustivel, estimativas: extras.estimativas, manutencoes: extras.manutencoes, turnos: extras.turnos, objetivos: extras.objetivos, veiculos: extras.veiculos, servicos: extras.servicos, atendimentos: extras.atendimentos, clientes: extras.clientes, fontes: extras.fontes, turnoFontes: extras.turnoFontes, pagamentosFonte: extras.pagamentosFonte, produtos: extras.produtos, movimentosProduto: extras.movimentosProduto, profissionais: extras.profissionais, pagamentosComissao: extras.pagamentosComissao, agenda: extras.agenda, contas: extras.contas, fidelidade: programaSalvo ? { ...programaFidelidade } : null, metaMensal, remuneracao: { ...remuneracao }, perfil: perfilProfissional ? { ...perfilProfissional, modulos: { ...perfilProfissional.modulos } } : null };
+  return { app: "Movix", versao: 2, movimentacoes, metaSemanal, combustivel: extras.combustivel, estimativas: extras.estimativas, manutencoes: extras.manutencoes, turnos: extras.turnos, objetivos: extras.objetivos, veiculos: extras.veiculos, servicos: extras.servicos, atendimentos: extras.atendimentos, clientes: extras.clientes, fontes: extras.fontes, turnoFontes: extras.turnoFontes, pagamentosFonte: extras.pagamentosFonte, produtos: extras.produtos, movimentosProduto: extras.movimentosProduto, profissionais: extras.profissionais, pagamentosComissao: extras.pagamentosComissao, agenda: extras.agenda, contas: extras.contas, orcamentos: extras.orcamentos, fidelidade: programaSalvo ? { ...programaFidelidade } : null, metaMensal, remuneracao: { ...remuneracao }, perfil: perfilProfissional ? { ...perfilProfissional, modulos: { ...perfilProfissional.modulos } } : null };
 }
 
 // Baixa um arquivo .json com todas as movimentações
@@ -1184,7 +1184,8 @@ const CHAVES_EXTRAS = {
   profissionais: "motograna:profissionais",              // quem recebe comissão
   pagamentosComissao: "motograna:pagamentosComissao",
   agenda: "motograna:agenda",                // horários marcados (agenda.js)
-  contas: "motograna:contas"                 // contas que se repetem (contas.js)
+  contas: "motograna:contas",                // contas que se repetem (contas.js)
+  orcamentos: "motograna:orcamentos"         // orçamentos enviados aos clientes (ferramentas.js): só aparelho e backup
 };
 // Campos numéricos obrigatórios de cada tipo (valida dados salvos e importados)
 const CAMPOS_NUM = {
@@ -1205,10 +1206,11 @@ const CAMPOS_NUM = {
   profissionais: ["percentual"],
   pagamentosComissao: ["valor"],
   agenda: ["minutos", "preco"],
-  contas: ["valor", "dia"]
+  contas: ["valor", "dia"],
+  orcamentos: ["validade", "deslocamento", "desconto", "total"]
 };
 const TIPOS_MANUTENCAO = ["Troca de óleo", "Pneus", "Kit relação", "Freios", "Corrente", "Outra"];
-const extras = { combustivel: [], estimativas: [], manutencoes: [], turnos: [], objetivos: [], veiculos: [], servicos: [], atendimentos: [], clientes: [], fontes: [], turnoFontes: [], pagamentosFonte: [], produtos: [], movimentosProduto: [], profissionais: [], pagamentosComissao: [], agenda: [], contas: [] };
+const extras = { combustivel: [], estimativas: [], manutencoes: [], turnos: [], objetivos: [], veiculos: [], servicos: [], atendimentos: [], clientes: [], fontes: [], turnoFontes: [], pagamentosFonte: [], produtos: [], movimentosProduto: [], profissionais: [], pagamentosComissao: [], agenda: [], contas: [], orcamentos: [] };
 
 const COR_VERDE = "#34d399", COR_VERMELHO = "#f87171", COR_VIOLETA = "#a78bfa", COR_TEXTO = "#a79fc2", COR_GRADE = "#2b2050";
 let tipoGrafico = "barras";
@@ -1416,7 +1418,7 @@ const maisRecentes = (lista) => [...lista].sort((a, b) => b.data.localeCompare(a
 function itemExtraValido(nome, i) {
   return Boolean(i) && typeof i.id === "string"
     && (["objetivos", "veiculos", "servicos", "clientes", "fontes", "turnoFontes", "produtos", "profissionais", "contas"].includes(nome) || /^\d{4}-\d{2}-\d{2}$/.test(i.data))
-    && (!["servicos", "atendimentos", "clientes", "fontes", "produtos", "movimentosProduto", "profissionais", "pagamentosComissao", "agenda", "contas"].includes(nome) || (typeof i.nome === "string" && i.nome.trim() !== ""))
+    && (!["servicos", "atendimentos", "clientes", "fontes", "produtos", "movimentosProduto", "profissionais", "pagamentosComissao", "agenda", "contas", "orcamentos"].includes(nome) || (typeof i.nome === "string" && i.nome.trim() !== ""))
     && !(nome === "atendimentos" && i.brinde === true && i.valor !== 0)   // brinde de fidelidade sempre tem valor zero
     && !(nome === "atendimentos" && i.recebido !== undefined && typeof i.recebido !== "boolean")
     && (nome !== "fontes" || (/^\d{4}-\d{2}-\d{2}$/.test(i.dataInicio) && typeof i.ativa === "boolean"
@@ -1435,6 +1437,9 @@ function itemExtraValido(nome, i) {
     && (nome !== "contas" || (i.valor > 0 && Number.isInteger(i.dia) && i.dia >= 1 && i.dia <= 31 && /^\d{4}-(0[1-9]|1[0-2])$/.test(i.inicio) && typeof i.categoria === "string"
       && (i.vezes === undefined || (Number.isInteger(i.vezes) && i.vezes >= 1 && i.vezes <= 480)) && Boolean(i.feitos) && typeof i.feitos === "object" && !Array.isArray(i.feitos)
       && Object.values(i.feitos).every((v) => typeof v === "string")))
+    && (nome !== "orcamentos" || (["aberto", "aprovado", "recusado"].includes(i.situacao) && Number.isInteger(i.validade) && i.validade >= 1 && i.validade <= 365 && i.deslocamento >= 0 && i.desconto >= 0 && i.total >= 0
+      && Array.isArray(i.campos) && i.campos.every((c) => Array.isArray(c) && c.length === 2 && c.every((t) => typeof t === "string"))
+      && Array.isArray(i.itens) && i.itens.length > 0 && i.itens.every((x) => Boolean(x) && typeof x.nome === "string" && typeof x.qtd === "number" && x.qtd > 0 && typeof x.preco === "number" && x.preco >= 0)))
     && CAMPOS_NUM[nome].every((c) => typeof i[c] === "number" && isFinite(i[c]));
 }
 
@@ -2650,15 +2655,42 @@ const MODULOS = Object.freeze({ garagem: "Garagem (veículo, combustível e manu
   servicos: "Serviços (catálogo e atendimentos)", clientes: "Clientes (cadastro e histórico)", fidelidade: "Fidelidade (brinde a cada N atendimentos)" });
 // Sem perfil escolhido: o app de sempre (Garagem, Jornada e Frete ligados). Serviços é novo e só aparece com o perfil.
 const MODULOS_SEM_PERFIL = Object.freeze({ garagem: true, jornada: true, frete: true, servicos: false, clientes: false, fidelidade: false });
+// Cada linha: [id, nome, veículo?, fidelidade?, serviço de exemplo, detalhe do serviço, observação do cliente]. O id fica gravado no perfil e na nuvem: não mude nem apague.
+// Prestador de serviço começa com Serviços e Clientes; a Garagem entra para quem costuma ir até o cliente. Os exemplos aparecem nos campos de Serviços, Agenda e Clientes.
+const PRESTADORES = Object.freeze({
+  "Construção e reforma": [
+    ["pedreiro", "Pedreiro(a)", 1, 0, "Assentar piso", "por metro, sem material", "obra no quintal"], ["eletricista", "Eletricista", 1, 0, "Instalar chuveiro", "sem a peça", "casa 220 V"], ["encanador", "Encanador(a)", 1, 0, "Consertar vazamento", "sem a peça", "registro atrás da casa"],
+    ["pintor", "Pintor(a)", 1, 0, "Pintar quarto", "duas demãos, sem a tinta", "prefere cor clara"], ["gesseiro", "Gesseiro(a) / drywall", 1, 0, "Forro de gesso", "por metro", "apartamento no 3º andar"], ["marceneiro", "Marceneiro(a)", 1, 0, "Armário sob medida", "com instalação", "quer porta de correr"],
+    ["serralheiro", "Serralheiro(a) / soldador(a)", 1, 0, "Portão de ferro", "com instalação", "medidas anotadas"], ["vidraceiro", "Vidraceiro(a)", 1, 0, "Box de banheiro", "com instalação", "vidro fumê"], ["montador", "Montador(a) de móveis", 1, 0, "Montar guarda-roupa", "até 6 portas", "prédio sem elevador"],
+    ["jardineiro", "Jardineiro(a)", 1, 0, "Podar jardim", "leva o entulho", "tem cachorro no quintal"], ["marido_aluguel", "Pequenos reparos em casa", 1, 0, "Instalar prateleira", "até 3 furos", "só de manhã"]] ,
+  "Oficina e consertos": [
+    ["mecanico", "Mecânico(a)", 0, 0, "Troca de óleo", "inclui o filtro", "Gol 2012 prata"], ["borracheiro", "Borracheiro(a)", 0, 0, "Remendo de pneu", "carro ou moto", "caminhonete preta"], ["funileiro", "Funileiro(a) / pintura automotiva", 0, 0, "Pintar para-choque", "com polimento", "Onix 2018 branco"],
+    ["lava_jato", "Lava-jato / estética automotiva", 0, 1, "Lavagem completa", "inclui aspirar", "carro prata, toda sexta"], ["chaveiro", "Chaveiro(a)", 1, 0, "Cópia de chave", "chave simples", "porta de ferro"], ["tecnico_celular", "Técnico(a) de celular e informática", 0, 0, "Trocar tela", "com a peça", "Galaxy A14"],
+    ["tecnico_refrigeracao", "Ar-condicionado e refrigeração", 1, 0, "Limpeza de ar-condicionado", "até 12.000 BTUs", "aparelho no quarto"], ["tecnico_eletro", "Técnico(a) de eletrodomésticos", 1, 0, "Conserto de máquina de lavar", "sem a peça", "máquina de 11 kg"]],
+  "Beleza e bem-estar": [
+    ["barbeiro", "Barbeiro(a)", 0, 1, "Corte masculino", "inclui lavagem", "prefere máquina 2"], ["cabeleireiro", "Cabeleireiro(a)", 0, 1, "Escova", "inclui lavagem", "cabelo longo"], ["manicure", "Manicure", 0, 1, "Pé e mão", "com esmalte", "prefere cor clara"], ["maquiador", "Maquiador(a)", 0, 1, "Maquiagem para festa", "com cílios", "pele sensível"],
+    ["esteticista", "Esteticista / depilação", 0, 1, "Limpeza de pele", "cerca de 1 hora", "pele sensível"], ["sobrancelha", "Designer de sobrancelhas e cílios", 0, 1, "Design de sobrancelha", "com henna", "volta a cada 20 dias"], ["massagista", "Massagista", 0, 1, "Massagem relaxante", "50 minutos", "prefere à noite"], ["tatuador", "Tatuador(a) / piercing", 0, 0, "Tatuagem pequena", "até 5 cm", "quer no braço"]],
+  "Casa e cuidados": [
+    ["diarista", "Diarista / faxineiro(a)", 0, 0, "Faxina completa", "casa de 2 quartos", "chave com a vizinha"], ["cuidador", "Cuidador(a) de idosos", 0, 0, "Diária de cuidador", "12 horas", "horário da caminhada: 9h"], ["baba", "Babá", 0, 0, "Diária de babá", "8 horas", "duas crianças"],
+    ["costureira", "Costureiro(a)", 0, 0, "Barra de calça", "por peça", "medidas anotadas"], ["pet", "Banho e tosa / cuidador(a) de pets", 0, 1, "Banho e tosa", "porte pequeno", "Thor, poodle"]],
+  "Comida e vendas": [
+    ["confeiteiro", "Confeiteiro(a) / doces e salgados", 0, 0, "Bolo de aniversário", "por quilo", "sem lactose"], ["cozinheiro", "Marmitas / cozinheiro(a)", 0, 1, "Marmita média", "com entrega no bairro", "sem cebola"], ["ambulante", "Vendedor(a) ambulante / feirante", 0, 0, "Venda do dia", "barraca da feira", "compra toda semana"],
+    ["revendedor", "Revendedor(a)", 0, 0, "Pedido de cosméticos", "entrega em 7 dias", "paga no dia 10"], ["artesao", "Artesão(ã)", 0, 0, "Peça personalizada", "pronta em 5 dias", "gosta de azul"]],
+  "Aulas, eventos e digital": [
+    ["professor", "Professor(a) particular", 0, 0, "Aula de reforço", "1 hora", "7º ano, matemática"], ["personal", "Personal trainer", 0, 0, "Aula de treino", "1 hora", "treina às 6h"], ["fotografo", "Fotógrafo(a) / filmagem", 0, 0, "Ensaio de fotos", "20 fotos editadas", "aniversário em maio"],
+    ["musico", "Músico(a) / DJ", 0, 0, "Apresentação", "2 horas", "festa em local aberto"], ["designer", "Designer / redes sociais", 0, 0, "Arte para post", "até 2 ajustes", "loja de roupas"], ["programador", "Programador(a) / sites", 0, 0, "Página para empresa", "até 5 seções", "já tem domínio"]]
+});
+const transporte = (nome, frete, receitas) => ({ grupo: "Transporte e entregas", nome, modulos: { garagem: true, jornada: true, frete, servicos: false, clientes: false, fidelidade: false }, receitas });
 const PROFISSOES = Object.freeze({
-  motoboy: { nome: "Motoboy / entregador", modulos: { garagem: true, jornada: true, frete: true, servicos: false, clientes: false, fidelidade: false }, receitas: ["apps", "geral"] },
-  motorista_app: { nome: "Motorista de aplicativo", modulos: { garagem: true, jornada: true, frete: false, servicos: false, clientes: false, fidelidade: false }, receitas: ["apps", "geral"] },
-  motorista_particular: { nome: "Motorista particular", modulos: { garagem: true, jornada: true, frete: true, servicos: false, clientes: false, fidelidade: false }, receitas: ["apps", "servicos", "geral"] },
-  barbeiro: { nome: "Barbeiro", modulos: { garagem: false, jornada: false, frete: false, servicos: true, clientes: true, fidelidade: true }, receitas: ["servicos", "geral"] },
-  cabeleireiro: { nome: "Cabeleireiro(a)", modulos: { garagem: false, jornada: false, frete: false, servicos: true, clientes: true, fidelidade: true }, receitas: ["servicos", "geral"] },
-  manicure: { nome: "Manicure", modulos: { garagem: false, jornada: false, frete: false, servicos: true, clientes: true, fidelidade: true }, receitas: ["servicos", "geral"] },
-  maquiador: { nome: "Maquiador(a)", modulos: { garagem: false, jornada: false, frete: false, servicos: true, clientes: true, fidelidade: true }, receitas: ["servicos", "geral"] },
-  outro: { nome: "Outro profissional autônomo", modulos: { garagem: false, jornada: false, frete: false, servicos: true, clientes: true, fidelidade: false }, receitas: ["apps", "servicos", "geral"] }
+  motoboy: transporte("Motoboy / entregador(a)", true, ["apps", "geral"]),
+  motorista_app: transporte("Motorista de aplicativo", false, ["apps", "geral"]),
+  motorista_particular: transporte("Motorista particular", true, ["apps", "servicos", "geral"]),
+  taxista: transporte("Taxista", false, ["apps", "geral"]),
+  mototaxista: transporte("Mototaxista", false, ["apps", "geral"]),
+  freteiro: transporte("Fretes e mudanças / caminhoneiro(a)", true, ["apps", "servicos", "geral"]),
+  ...Object.fromEntries(Object.entries(PRESTADORES).flatMap(([grupo, lista]) => lista.map(([id, nome, veiculo, fidelidade, ...exemplos]) =>
+    [id, { grupo, nome, modulos: { garagem: Boolean(veiculo), jornada: false, frete: false, servicos: true, clientes: true, fidelidade: Boolean(fidelidade) }, receitas: ["servicos", "geral"], exemplos }]))),
+  outro: { nome: "Outra profissão por conta própria", modulos: { garagem: false, jornada: false, frete: false, servicos: true, clientes: true, fidelidade: false }, receitas: ["apps", "servicos", "geral"] }
 });
 // classe posta no <html> quando o módulo está desligado (nomes explícitos: o CSS e o nav.js usam os mesmos)
 const CLASSES_SEM_MODULO = Object.freeze({ garagem: "sem-modulo-garagem", jornada: "sem-modulo-jornada", frete: "sem-modulo-frete", servicos: "sem-modulo-servicos", clientes: "sem-modulo-clientes", fidelidade: "sem-modulo-fidelidade" });
@@ -2705,13 +2737,28 @@ function renderizarPerfil() {
   if (!sel) return;
   if (!sel.options.length) {
     const vazio = el("option", "", "Escolha sua profissão"); vazio.value = ""; sel.append(vazio);
-    Object.entries(PROFISSOES).forEach(([id, p]) => { const o = el("option", "", p.nome); o.value = id; sel.append(o); });
+    const grupos = new Map();
+    Object.entries(PROFISSOES).forEach(([id, p]) => {
+      const o = el("option", "", p.nome); o.value = id;
+      if (p.grupo && !grupos.has(p.grupo)) { const g = el("optgroup"); g.label = p.grupo; grupos.set(p.grupo, g); sel.append(g); }
+      (grupos.get(p.grupo) || sel).append(o);
+    });
   }
   sel.value = perfilProfissional ? perfilProfissional.profissao : "";
   Object.keys(MODULOS).forEach((m) => { const c = $("modulo-" + m); if (c) c.checked = moduloAtivo(m); });
   const dica = $("dicaPerfil");
   if (dica) dica.hidden = Boolean(perfilProfissional);
+  ajustarExemplos();
   renderizarPassos();
+}
+// "Ex.: ..." dos campos conforme a profissão. Sem exemplos próprios (ou sem perfil), volta o texto do index.html
+const CAMPOS_DE_EXEMPLO = Object.freeze({ servicoNome: 0, atendNome: 0, agNome: 0, servicoDescricao: 1, clienteObs: 2 });
+function ajustarExemplos() {
+  const p = perfilProfissional && PROFISSOES[perfilProfissional.profissao], exemplos = p && p.exemplos;
+  const por = (id, texto) => { const c = $(id); if (!c) return; if (c.dataset.exemplo === undefined) c.dataset.exemplo = c.placeholder; c.placeholder = texto ? "Ex.: " + texto : c.dataset.exemplo; };
+  Object.entries(CAMPOS_DE_EXEMPLO).forEach(([id, n]) => por(id, exemplos && exemplos[n]));
+  const brinde = exemplos && !["barbeiro", "cabeleireiro"].includes(perfilProfissional.profissao) ? "1 " + (exemplos[0].charAt(0).toLowerCase() + exemplos[0].slice(1)) + " grátis" : "";
+  por("fidRecompensa", brinde); por("fidExtraRecompensa", brinde && "10% de desconto");
 }
 function aoEscolherProfissao() {   // ao trocar a profissão, sugere os módulos dela (o usuário ainda pode mudar antes de salvar)
   const p = PROFISSOES[$("perfilProfissao").value];
@@ -2855,9 +2902,11 @@ async function registrarAtendimento() {      // devolve true só depois da confi
     salvarExtras("atendimentos");
     r = registrarMovimentacaoDeOrigem({ tipo: "servico", id: at.id }, { descricao: at.nome, tipo: "ganho", categoria: CATEGORIA_SERVICO, valor: at.valor, data: at.data });
     if (typeof concluirHorario === "function") concluirHorario(at);      // veio da agenda (agenda.js)
+    if (typeof concluirOrcamento === "function") concluirOrcamento(at);  // veio de um orçamento (ferramentas.js)
   });
   if (erro) return aviso("mensagemAtendimento", erro, true);
   if (typeof soltarHorario === "function") soltarHorario();
+  if (typeof soltarOrcamento === "function") soltarOrcamento();
   $("atendObs").value = ""; $("atendNome").value = "";
   if ($("atendRecebido")) $("atendRecebido").checked = true;
   if (typeof limparPagamento === "function") limparPagamento();
@@ -4207,7 +4256,7 @@ const FONTES_PREDEFINIDAS = Object.freeze([
 const atividadeValida = (a) => a === "entrega" || a === "corrida";
 const TIPOS_FONTE = ["plataforma", "propria"];
 const CHAVE_ATIVIDADE = "motograna:atividadeJornada";   // escolha do aparelho (como o veículo ativo)
-const PROFISSOES_CORRIDA = ["motorista_app", "motorista_particular"];   // padrão "corridas" (como antes da escolha)
+const PROFISSOES_CORRIDA = ["motorista_app", "motorista_particular", "taxista", "mototaxista"];   // padrão "corridas" (como antes da escolha)
 const PROFISSOES_ESCOLHEM_ATIVIDADE = ["motorista_particular", "outro"];
 const mesmoNome = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 function tarifaValida(t) {
@@ -4841,6 +4890,7 @@ function atualizarExtras() {
   if (typeof renderizarNegocio === "function") renderizarNegocio();   // funções do PRO (negocio.js)
   if (typeof renderizarAgenda === "function") renderizarAgenda();
   if (typeof renderizarContas === "function") renderizarContas();
+  if (typeof renderizarFerramentas === "function") renderizarFerramentas();
 }
 
 function iniciarExtras() {

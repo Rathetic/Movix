@@ -29,6 +29,7 @@
     garagem: "Garagem",
     cofrinho: "Cofrinho",
     assistente: "Assistente",
+    ferramentas: "Ferramentas",
     recordes: "Recordes",
     planos: "Planos",
     conta: "Conta",
@@ -45,7 +46,7 @@
   const ROTAS_ANTIGAS = { combustivel: { rota: "garagem", area: "combustivel" } };
   const ROTA_PADRAO = "inicio";
   // Rotas que ficam dentro do botão "Mais" (para ele ficar destacado quando uma delas está aberta)
-  const ROTAS_DO_MAIS = ["assistente", "agenda", "clientes", "recebimentos", "graficos", "garagem", "cofrinho", "recordes", "planos", "conta", "backup", "ajuda", "sobre"];
+  const ROTAS_DO_MAIS = ["assistente", "ferramentas", "agenda", "clientes", "recebimentos", "graficos", "garagem", "cofrinho", "recordes", "planos", "conta", "backup", "ajuda", "sobre"];
   // Endereços antigos (#sec-...) continuam funcionando: levam para a página que hoje contém a seção
   const ENDERECOS_ANTIGOS = {
     "sec-resumo": "inicio", "sec-alertas": "inicio", "sec-hoje": "inicio",
