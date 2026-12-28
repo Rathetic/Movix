@@ -75,9 +75,10 @@ async function aoMarcarHorario(ev) {
   $("btnMarcarHorario").disabled = true;
   const novo = { id: gerarId(), data, hora, minutos, nome: nome.slice(0, 60), servicoId: s ? s.id : null, preco: arred(preco), ...(cliente ? { clienteId: cliente.id } : { quem: quem.slice(0, 60) }),
     ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) };
-  const erro = await gravarOuDesfazer(() => { extras.agenda.push(novo); salvarExtras("agenda"); });
+  const erro = await gravarOuDesfazer(() => { extras.agenda.push(novo); salvarExtras("agenda"); if (typeof orcamentoMarcado === "function") orcamentoMarcado(novo); });
   $("btnMarcarHorario").disabled = false;
   if (erro) return msg(erro);
+  if (typeof soltarOrcamento === "function") soltarOrcamento();      // veio de um orçamento (ferramentas.js)
   ["agNome", "agQuem", "agObs", "agHora"].forEach((id) => { $(id).value = ""; });
   aviso("mensagemAgenda", "Marcado: " + formatarData(data) + " às " + hora + ".", false);
   mostrarDia(data);

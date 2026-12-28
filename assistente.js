@@ -75,7 +75,7 @@
   const PISTAS = {
     ganho: [["99Food", /\b99 ?food\b/], ["Uber Eats", /\buber ?eats\b/], ["iFood", /\bi ?food\b/], ["Zé Delivery", /\b(ze delivery|zé|no ze|do ze|pelo ze)\b/], ["99", /\b(no|na|do|da|pelo|pela|app|com o|com a) 99( ?pop)?\b|\b99 ?pop\b/], ["Uber", /\buber\b/],
       ["Táxi", /\btaxi\b/], ["Gorjeta", /\b(gorjetas?|caixinha)\b/], ["Entrega particular", /\bentregas?\b/], ["Corrida particular", /\b(corridas?|viage(m|ns))\b/],
-      ["Pacote ou plano de cliente", /\bpacotes?\b/], ["Venda de produto", /\b(vend(a|as|i|eu)|produtos?)\b/], ["Serviço prestado", /\b(servicos?|cortes?|cabelos?|barbas?|unhas?|faxinas?|manicure|sobrancelhas?|atendimentos?|clientes?|fretes?|diarias?)\b/]],
+      ["Pacote ou plano de cliente", /\bpacotes?\b/], ["Venda de produto", /\b(vend(a|as|i|eu)|produtos?)\b/], ["Serviço prestado", /\b(servicos?|cortes?|cabelos?|barbas?|unhas?|faxinas?|manicure|sobrancelhas?|atendimentos?|clientes?|fretes?|diarias?|obras?|reformas?|consertos?|instalac(ao|oes)|pinturas?|montage(m|ns)|aulas?|ensaios?|massage(m|ns)|tatuage(m|ns)|empreitadas?|mao de obra)\b/]],
     despesa: [["Financiamento do veículo", /\b(financiamento|(parcela|prestacao) (do|da) (carro|moto|veiculo))\b/], ["Alimentação (casa)", /\b(mercado|supermercado|feira|acougue|padaria|compras? (de|da|do) casa)\b/],
       ["Alimentação", /\b(almoco|almocei|lanches?|marmitas?|janta|jantar|jantei|cafe|comida|refeicao|agua mineral|alimentacao)\b/], ["Moradia", /\b(aluguel|condominio|iptu|moradia)\b/], ["Água", /\bagua\b/], ["Energia", /\b(luz|energia)\b/],
       ["Internet", /\b(internet|wi-?fi)\b/], ["Gás", /\bgas\b/], ["Telefone", /\b(telefone|celular|recarga|chip)\b/], ["Assinaturas e serviços", /\b(assinaturas?|netflix|spotify|streaming)\b/],
