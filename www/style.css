@@ -2139,3 +2139,24 @@ li.mais-historico { list-style: none; }
 @media (min-width: 900px) { .ferramentas .item.com-acoes > button { flex: 0 1 auto; padding-inline: var(--sp-4); } }
 .ferramentas .item.com-acoes { justify-content: flex-start; } .ferramentas .item.com-acoes .valor { margin-left: auto; }
 .or-ver .botoes-backup > * { width: 100%; margin: 0; }
+
+/* ===== Melhorias de 28/12: valores compridos, atalhos de serviço, horários livres, recebimentos sem fontes ===== */
+.card strong { white-space: nowrap; }
+@media (max-width: 700px) {
+  .card:not(.card-lucro) strong.valor-longo { font-size: 1.08rem; } .card:not(.card-lucro) strong.valor-enorme { font-size: .92rem; }
+  .card-lucro strong.valor-enorme { font-size: 1.6rem; }
+}
+.cli-item .parte { display: inline-block; }
+.atalhos-servico { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.atalhos-servico > button { min-height: 44px; margin: 0; padding: 6px 14px; border: 1px solid var(--borda); border-radius: 999px; background: transparent; color: var(--texto-suave); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.atalhos-servico > button:hover { color: var(--texto); border-color: var(--violeta-claro); } .atalhos-servico > button[aria-pressed="true"] { color: var(--texto); border-color: var(--violeta); background: var(--violeta-suave); }
+.resumo-filtro { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); font-weight: 700; } .graf-compara { margin: 0 0 var(--sp-4); }
+.valores-ocultos :is(.resumo-filtro, .graf-compara, #totalAtendAReceber, #resumoOrcamentos) { filter: blur(9px); user-select: none; }
+.ag-ir { position: relative; display: inline-flex; flex-wrap: wrap; gap: var(--sp-3); margin-left: auto; } .agenda .ag-ir .btn-link { margin: 0; padding: 0; color: var(--violeta-claro); }
+#agIr:not(.a-vista) { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.ag-livres { margin-top: var(--sp-4); } .ag-livres .dica { margin: var(--sp-3) 0 0; } .ag-livres .botoes-backup { margin-top: var(--sp-4); } .ag-livres .botoes-backup > * { width: 100%; margin: 0; }
+.ag-faixa { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); } .ag-faixa > * { min-width: 0; } .ag-faixa :is(input, select) { padding-inline: 10px; }
+@media (max-width: 420px) { .ag-faixa { grid-template-columns: 1fr 1fr; } .ag-faixa > :last-child { grid-column: 1 / -1; } }
+#sec-recebimentos.so-atendimentos :is(.rec-saldos, .rec-pagamento, .rec-fontes, .serv-col:has(.rec-fontes)) { display: none; }
+@media (min-width: 900px) { #sec-recebimentos.so-atendimentos .serv-grade { grid-template-columns: minmax(0, 1fr); } #sec-recebimentos.so-atendimentos .serv-col { grid-column: 1 / -1; } .so-atendimentos #listaAtendAReceber:has(> .item + .item) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); } .so-atendimentos #listaAtendAReceber > .item { margin: 0; } }
+@media (max-width: 360px) { .card:not(.card-lucro) strong { font-size: 1rem; } .card:not(.card-lucro) strong.valor-longo { font-size: .94rem; } .card:not(.card-lucro) strong.valor-enorme { font-size: .78rem; } .cards > .card { padding-inline: 14px; } }

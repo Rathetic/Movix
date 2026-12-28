@@ -156,14 +156,14 @@ function renderizarContas() {
   if (!aLancar) return;
   const hoje = dataParaTexto(new Date()), atual = hoje.slice(0, 7), abertas = contasEmAberto(), lista = $("listaContas"), ids = new Set(movimentacoes.map((m) => m.id));
   aLancar.innerHTML = "";
-  abertas.forEach((x) => {
+  emPartes(aLancar, abertas, (x) => {
     const { conta, mes, vence } = x, chave = conta.id + "|" + mes, nome = conta.nome + parcelaDe(conta, mes);
     const li = criarItem((vence < hoje ? "vencido" : "neutro") + " com-acoes", nome, (vence < hoje ? "Venceu em " : vence === hoje ? "Vence hoje, " : "Vence em ") + formatarData(vence) + " • " + conta.categoria, formatarMoeda(conta.valor));
     li.append(botaoDaConta(mesAberto === chave ? "Fechar" : "Lançar", "btn-alternar conta-btn-lancar", (mesAberto === chave ? "Fechar " : "Lançar ") + nome + ", " + nomeDoMes(mes), () => { mesAberto = mesAberto === chave ? null : chave; renderizarContas(); const v = $("listaContasAbertas").querySelector(".conta-lancar input"); if (v) v.focus(); }),
       botaoDaConta("Pular " + MESES[Number(mes.slice(5)) - 1], "btn-alternar", "Pular " + nome + " em " + nomeDoMes(mes), () => { if (confirm("Pular " + nome + " em " + nomeDoMes(mes) + "? Nada é lançado neste mês.")) marcarPulado(conta.id, mes, true); }));
     if (mesAberto === chave) li.append(formularioDoMes(x));
-    aLancar.append(li);
-  });
+    return li;
+  }, 4);
   const total = arred(abertas.reduce((s, x) => s + x.conta.valor, 0));
   $("resumoContas").textContent = !extras.contas.length ? "Cadastre aluguel, internet ou parcelas uma vez só. Todo mês elas aparecem aqui para você lançar com um toque."
     : abertas.length ? (abertas.length === 1 ? "1 conta para lançar" : abertas.length + " contas para lançar") + " • " + formatarMoeda(total) : "Nenhuma conta em aberto. 👍";
