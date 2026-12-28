@@ -109,6 +109,58 @@ function marcarDeNovo(h) {
   toast("Escolha a data e toque em Marcar horário.");
 }
 
+/* ---------- 1b. Horários livres do dia, para mandar ao cliente ----------
+   Só conta com o que está marcado aqui. A faixa de trabalho e a duração ficam guardadas neste aparelho. */
+const CHAVE_LIVRES = "movix:agenda-livres";
+function lerLivres() {
+  let c = null; try { c = JSON.parse(localStorage.getItem(CHAVE_LIVRES)); } catch (erro) { /* usa o padrão */ }
+  const o = c && typeof c === "object" ? c : {}, hora = (v, padrao) => (typeof v === "string" && RE_HORA.test(v) ? v : padrao);
+  return { de: hora(o.de, "08:00"), ate: hora(o.ate, "18:00"), minutos: DURACOES.includes(o.minutos) ? o.minutos : 60 };
+}
+const horaDosMinutos = (t) => String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+// Horas de início em que cabe um atendimento de "minutos" entre "de" e "ate". Hoje, só daqui para a frente
+function horariosLivres(dia, de, ate, minutos) {
+  const { dia: hoje, hora } = agoraNaAgenda(), fim = paraMinutos(ate), livres = [];
+  if (dia < hoje) return livres;
+  let t = paraMinutos(de);
+  if (dia === hoje) while (t <= paraMinutos(hora)) t += 15;
+  while (t + minutos <= fim) {
+    const ocupado = horarioEmCima(dia, horaDosMinutos(t), minutos);
+    if (!ocupado) { livres.push(horaDosMinutos(t)); t += minutos; continue; }
+    const acaba = minutosAbsolutos(ocupado.data, ocupado.hora) + ocupado.minutos - minutosAbsolutos(dia, "00:00");      // pula para o fim de quem está marcado
+    t = Math.ceil(acaba / 5) * 5;
+  }
+  return livres;
+}
+function mensagemDosLivres(dia, livres) {
+  const hoje = dataParaTexto(new Date()), quando = dia === hoje ? "hoje" : dia === somarDias(hoje, 1) ? "amanhã" : (/^(dom|sáb)/.test(DIAS_LONGOS[dataDe(dia).getDay()]) ? "no " : "na ") + DIAS_LONGOS[dataDe(dia).getDay()];
+  return "Oi! " + (livres.length === 1 ? "Tenho este horário livre " : "Tenho estes horários livres ") + quando + " (" + formatarData(dia).slice(0, 5) + "):\n" + livres.map((h) => "• " + h).join("\n") + (livres.length === 1 ? "\nServe para você?" : "\nQual fica melhor para você?");
+}
+function renderizarLivres() {
+  const de = $("livresDe").value.slice(0, 5), ate = $("livresAte").value.slice(0, 5), minutos = Number($("livresMinutos").value), certo = RE_HORA.test(de) && RE_HORA.test(ate) && de < ate;
+  const livres = certo ? horariosLivres(diaDaAgenda, de, ate, minutos) : [], passou = diaDaAgenda < dataParaTexto(new Date());
+  $("textoLivres").textContent = passou ? "Este dia já passou. Escolha outro lá em cima." : !certo ? "Confira a hora de começar e a de terminar." : !livres.length ? "Nenhum horário livre neste dia, nessa faixa." : "Toque em uma hora para marcar, ou envie a lista ao cliente.";
+  $("listaLivres").replaceChildren(...livres.map((h) => {
+    const b = el("button", "btn-alternar", h);
+    b.type = "button";
+    b.setAttribute("aria-label", "Marcar às " + h);
+    b.addEventListener("click", () => { $("agData").value = diaDaAgenda; $("agHora").value = h; $("agMinutos").value = String(minutos); $("formAgenda").scrollIntoView({ block: "start" }); });
+    return b;
+  }));
+  $("acoesLivres").hidden = !livres.length;
+  return livres;
+}
+function aoMudarLivres() {
+  const c = { de: $("livresDe").value.slice(0, 5), ate: $("livresAte").value.slice(0, 5), minutos: Number($("livresMinutos").value) };
+  if (RE_HORA.test(c.de) && RE_HORA.test(c.ate) && c.de < c.ate) try { localStorage.setItem(CHAVE_LIVRES, JSON.stringify(c)); } catch (erro) { /* vale só até fechar */ }
+  renderizarLivres();
+}
+async function copiarLivres() {
+  let ok = false;
+  try { await navigator.clipboard.writeText(mensagemDosLivres(diaDaAgenda, renderizarLivres())); ok = true; } catch (erro) { ok = false; }
+  toast(ok ? "Horários copiados!" : "Não consegui copiar.", !ok);
+}
+
 /* ---------- 2. Atender, faltou, lembrar, editar ---------- */
 function registrarHorario(id) {                 // abre o formulário de Serviços já preenchido
   const h = extras.agenda.find((x) => x.id === id);
@@ -240,12 +292,15 @@ function renderizarAgenda() {
     ul.append(li);
   });
   mostrarHorarioEmRegistro();
+  renderizarLivres();
 }
 // Para a Central de alertas do Início (script.js): o próximo de hoje e o que passou nos últimos 7 dias sem registro
 function alertasDaAgenda() {
   if (!moduloAtivo("servicos") || !extras.agenda.length) return [];
   const { dia: hoje, hora } = agoraNaAgenda(), itens = [], doDia = horariosDoDia(hoje).filter(horarioAberto).filter((h) => h.hora >= hora);
   if (doDia.length) itens.push(["ok", "📅 Próximo horário: " + doDia[0].hora, [nomeDoHorario(doDia[0]), doDia[0].nome, doDia.length > 1 ? "mais " + (doDia.length - 1) + " hoje" : ""].filter(Boolean).join(" • ")]);
+  const amanha = somarDias(hoje, 1), doOutro = horariosDoDia(amanha).filter(horarioAberto);      // depois do almoço, ou sem mais ninguém hoje: hora de lembrar os de amanhã
+  if (doOutro.length && (hora >= "12:00" || !doDia.length)) itens.push(["neutro", "📅 Amanhã: " + doOutro.length + (doOutro.length === 1 ? " horário" : " horários"), "O primeiro é às " + doOutro[0].hora + " • abra para lembrar pelo WhatsApp", amanha]);
   const atras = extras.agenda.filter((h) => horarioAberto(h) && h.data >= somarDias(hoje, -7) && (h.data < hoje || (h.data === hoje && minutosAbsolutos(h.data, h.hora) + h.minutos < minutosAbsolutos(hoje, hora)))).length;
   if (atras) itens.push(["neutro", "📅 " + atras + (atras === 1 ? " horário passou" : " horários passaram") + " sem registro", "Na Agenda, registre o atendimento ou marque a falta."]);
   return itens;
@@ -264,6 +319,19 @@ if ($("formAgenda")) {
   $("btnAgHoje").addEventListener("click", () => mostrarDia(dataParaTexto(new Date())));
   $("btnAgNovo").addEventListener("click", () => { sugerirHora(); $("formAgenda").scrollIntoView({ block: "start" }); });
   $("btnSoltarHorario").addEventListener("click", soltarHorario);
+  // "Outra data": o calendário do próprio aparelho
+  $("btnAgIr").addEventListener("click", () => {
+    const c = $("agIr"); c.value = diaDaAgenda;
+    try { c.showPicker(); } catch (erro) { c.classList.add("a-vista"); c.focus(); }                  // navegador sem showPicker: o campo aparece
+  });
+  $("agIr").addEventListener("change", () => { if (RE_DATA.test($("agIr").value)) { mostrarDia($("agIr").value); $("agIr").classList.remove("a-vista"); } });
+  const livres = lerLivres();
+  DURACOES.forEach((m) => { const o = el("option", "", textoDuracao(m)); o.value = String(m); $("livresMinutos").append(o); });
+  $("livresDe").value = livres.de; $("livresAte").value = livres.ate; $("livresMinutos").value = String(livres.minutos);
+  ["livresDe", "livresAte", "livresMinutos"].forEach((id) => $(id).addEventListener("change", aoMudarLivres));
+  $("btnLivresCopiar").addEventListener("click", copiarLivres);
+  $("btnLivresEnviar").addEventListener("click", () => window.open("https://wa.me/?text=" + encodeURIComponent(mensagemDosLivres(diaDaAgenda, renderizarLivres())), "_blank", "noopener"));
+  document.addEventListener("click", (ev) => { const a = ev.target.closest && ev.target.closest("a[data-dia]"); if (a) setTimeout(() => mostrarDia(a.dataset.dia), 0); });      // aviso "Amanhã" do Início
   window.addEventListener("hashchange", () => {
     if (location.hash === "#/agenda") renderizarAgenda();                                              // a hora passou: "Sem registro" e o dia de hoje
     if (horarioEmRegistro && location.hash !== "#/servicos") soltarHorario();     // saiu do formulário: o próximo atendimento não é deste horário

@@ -108,6 +108,7 @@ function acoesDoCliente(c) {
     location.hash = "#/agenda";
     setTimeout(() => { escolherCliente("agCliente", c.id); $("formAgenda").scrollIntoView({ block: "start" }); }, 80);
   });
+  if (typeof orcamentoParaCliente === "function") botao("Fazer orçamento", () => orcamentoParaCliente(c));
   if (numero.replace(/\D/g, "").length >= 8) {
     if (typeof abrirNoWhats === "function") botao("WhatsApp", () => abrirNoWhats(c.telefone, ""));
     const ligar = el("a", "btn-alternar", "Ligar");

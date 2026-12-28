@@ -41,7 +41,8 @@ test("meses atrasados aparecem um a um; pular tira só aquele mês e dá para de
   const a = await abrir(); await a.guardar([conta("k1", a.mais(-2))]); assert.equal(a.linhas("listaContasAbertas").length, 3); PERGUNTAS.length = 0;
   await a.toque("listaContasAbertas", "Pular " + a.json("MESES")[Number(a.mais(-2).slice(5)) - 1]); assert.match(PERGUNTAS[0], /Nada é lançado/); assert.equal(a.linhas("listaContasAbertas").length, 2); assert.equal(a.json("movimentacoes.length"), 0);
   await a.ev("marcarPulado('k1', '" + a.mes + "', true)"); assert.equal(a.linhas("listaContasAbertas").length, 1); await a.toque("listaContas", "Não pular"); assert.equal(a.linhas("listaContasAbertas").length, 2);
-  await a.guardar([conta("k1", "2001-01")]); assert.equal(a.linhas("listaContasAbertas").length, 13, "só os últimos 12 meses e o atual");
+  await a.guardar([conta("k1", "2001-01")]); assert.equal(a.json("contasEmAberto().length"), 13, "só os últimos 12 meses e o atual"); assert.equal(a.linhas("listaContasAbertas").length, 4, "as mais antigas primeiro");
+  await a.toque("listaContasAbertas", "Mostrar mais"); assert.equal(a.linhas("listaContasAbertas").length, 13);
 });
 test("parcelas numeradas que acabam; conta que começa depois; dia 31 em mês curto", async () => {
   const a = await abrir(); await a.guardar([conta("k1", a.mais(-1), { vezes: 2, nome: "Moto" }), conta("k2", a.mais(1)), conta("k3", a.mais(-5), { vezes: 2, nome: "Velha", feitos: { [a.mais(-5)]: "pulado", [a.mais(-4)]: "pulado" } })]);

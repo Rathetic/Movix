@@ -41,7 +41,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=34">
+  <link rel="stylesheet" href="style.css?v=35">
   <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
   <script src="config.js"></script>
   <script src="capacitor.js"></script>
@@ -621,6 +621,7 @@
 
       <div class="jor-card graf-painel">
         <div id="resumoGrafico" class="gar-numeros graf-totais" hidden></div>
+        <p id="comparaGrafico" class="dica graf-compara" hidden></p>
         <div class="graf-moldura">
           <div class="grafico-wrap">
             <canvas id="canvasGrafico"></canvas>
@@ -747,6 +748,7 @@
             <div class="campo-servico">
               <label for="atendServico">Serviço</label>
               <select id="atendServico"></select>
+              <div id="atalhosServico" class="atalhos-servico" role="group" aria-label="Mais feitos" hidden></div>
             </div>
             <div id="blocoAtendNome" hidden>
               <label for="atendNome">Nome do serviço</label>
@@ -826,6 +828,13 @@
         </div>
         <div class="jor-card serv-lista">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-history"/></svg> Atendimentos</h3>
+          <div id="filtrosAtend" class="filtros-historico" role="search" aria-label="Procurar nos atendimentos" hidden>
+            <label for="buscaAtend">Procurar</label>
+            <input type="search" id="buscaAtend" maxlength="60" autocomplete="off" enterkeyhint="search" placeholder="Cliente, serviço, data ou valor">
+            <label for="filtroMesAtend">Mês</label>
+            <select id="filtroMesAtend"><option value="">Todos os meses</option></select>
+          </div>
+          <p id="resumoFiltroAtend" class="resumo-filtro" role="status" hidden></p>
           <ul id="listaAtendimentos" class="historico"></ul>
         </div>
         <div class="jor-card" id="cardComissoes" hidden>
@@ -1000,10 +1009,24 @@
             <div id="agSemana" class="ag-semana" role="group" aria-label="Dias da semana"></div>
             <button type="button" id="btnAgDepois" class="btn-secundario" aria-label="Próxima semana">›</button>
           </div>
-          <h3 class="jor-secao"><span id="tituloDiaAgenda" aria-live="polite"></span><button type="button" id="btnAgHoje" class="btn-link" hidden>Voltar para hoje</button></h3>
+          <h3 class="jor-secao"><span id="tituloDiaAgenda" aria-live="polite"></span><span class="ag-ir"><button type="button" id="btnAgHoje" class="btn-link" hidden>Voltar para hoje</button><button type="button" id="btnAgIr" class="btn-link">Outra data</button><input type="date" id="agIr" aria-label="Ir para a data" tabindex="-1"></span></h3>
           <p id="resumoDiaAgenda" class="dica"></p>
           <button type="button" id="btnAgNovo" class="btn-secundario ag-novo">+ Marcar horário</button>
           <ul id="listaAgenda" class="historico"></ul>
+          <details class="recolher recolher-form ag-livres" id="recLivres">
+            <summary>Horários livres para enviar</summary>
+            <div class="ag-faixa">
+              <div><label for="livresDe">Começo</label><input type="time" id="livresDe"></div>
+              <div><label for="livresAte">Fim</label><input type="time" id="livresAte"></div>
+              <div><label for="livresMinutos">Duração</label><select id="livresMinutos"></select></div>
+            </div>
+            <p id="textoLivres" class="dica" role="status"></p>
+            <div id="listaLivres" class="atalhos-servico" role="group" aria-label="Horários livres"></div>
+            <div id="acoesLivres" class="botoes-backup" hidden>
+              <button type="button" id="btnLivresCopiar" class="btn-secundario">Copiar</button>
+              <button type="button" id="btnLivresEnviar" class="btn-principal">Enviar no WhatsApp</button>
+            </div>
+          </details>
         </div>
 
         <div class="jor-card">
@@ -1470,7 +1493,9 @@
         </div>
         <div class="jor-card rec-atendimentos" data-modulo="servicos">
           <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg> Atendimentos a receber</h3>
+          <p id="totalAtendAReceber" class="rec-total"></p>
           <ul id="listaAtendAReceber" class="historico"></ul>
+          <p id="dicaSemFontes" class="dica" hidden>Também recebe de aplicativo ou empresa por turno? Ligue a Jornada em <a href="#/conta">Conta</a> e as fontes de recebimento aparecem aqui.</p>
         </div>
         </div>
         <div class="serv-col">
@@ -1970,7 +1995,7 @@
             <p id="ajudaSincroniza">Ao entrar na conta, a sincronização liga sozinha (você pode pausar em <a href="#/conta">Conta</a> e voltar tocando em "Ativar sincronização"). Vão para a nuvem: movimentações do Financeiro, contas que se repetem, veículos, abastecimentos, manutenções, turnos registrados, Cofrinho, metas, tarifa global e perfil profissional.</p>
             <p id="ajudaContas"><strong>Duas contas no mesmo aparelho:</strong> cada conta tem os seus próprios registros e a sua própria sincronização. Para trocar, toque em "Sair da conta" em <a href="#/conta">Conta</a> e entre com a outra: o Movix abre os dados dela, e os da primeira ficam guardados até você voltar. Os registros feitos antes de entrar em qualquer conta ficam com a primeira que entrar. Depois de sair, "Usar sem conta" continua com os registros da última conta usada.</p>
             <p id="ajudaNegocio"><strong>Só se você tocar em "Sincronizar clientes e serviços", em Conta:</strong> clientes, serviços, horários marcados na agenda, atendimentos, programa de fidelidade, fontes de recebimento, pagamentos das fontes, produtos e materiais, vendas e compras de produtos, profissionais e pagamentos de comissão. Ligue em cada aparelho em que quiser ver essas listas. Se o mesmo cliente foi cadastrado nos dois aparelhos, ele aparece duas vezes: exclua um.</p>
-            <p id="ajudaSoAparelho"><strong>Ficam só neste aparelho:</strong> orçamentos, estimativas de combustível, turno em andamento e ajustes do Frete.</p>
+            <p id="ajudaSoAparelho"><strong>Ficam só neste aparelho:</strong> orçamentos, estimativas de combustível, turno em andamento e ajustes do Frete e da Agenda.</p>
             <p>Se você perder ou trocar o aparelho, o que fica só nele não volta pela conta. Faça backup regularmente.</p>
           </details>
           <details class="ajuda-item">
@@ -2105,6 +2130,10 @@
             <p>Ao registrar o atendimento, escolha cartão de débito ou de crédito e informe a taxa. Ela sai do lucro no dia do atendimento, e o valor cobrado continua inteiro nos ganhos. O app lembra a última taxa que você usou em cada tipo de cartão.</p>
           </details>
           <details class="ajuda-item">
+            <summary>Como repito um atendimento ou acho um antigo?</summary>
+            <p>Na lista de atendimentos, toque em Repetir: o formulário volta preenchido com a data de hoje e o preço atual, e você confere antes de registrar. Para achar um antigo, use Procurar (cliente, serviço, data, valor ou "a receber") ou escolha o mês.</p>
+          </details>
+          <details class="ajuda-item">
             <summary>Como mando um recibo?</summary>
             <p>Na lista de atendimentos, toque em Recibo. O WhatsApp abre com o texto pronto, e você envia. O recibo não substitui a nota fiscal.</p>
           </details>
@@ -2120,6 +2149,10 @@
             <p>Não. Quando o cliente aprovar, toque em Aprovado e depois em Marcar horário ou Registrar atendimento. O ganho só entra quando você confirma o atendimento.</p>
           </details>
           <details class="ajuda-item">
+            <summary>E se o cliente não responder o orçamento?</summary>
+            <p>Depois de dois dias, o orçamento aparece nos alertas do Início. Em Ferramentas, toque em "Pedir resposta": o WhatsApp abre com a mensagem pronta, e você envia. Para outro cliente com o mesmo serviço, abra o orçamento e toque em "Usar como modelo".</p>
+          </details>
+          <details class="ajuda-item">
             <summary>Onde ficam os meus orçamentos?</summary>
             <p>Só neste aparelho e no arquivo de backup. Eles ainda não vão para a sua conta, então não aparecem em outro aparelho. O Movix não envia nada ao cliente: o WhatsApp abre com o texto e você envia.</p>
           </details>
@@ -2133,6 +2166,10 @@
           <details class="ajuda-item">
             <summary>O horário marcado entra no meu dinheiro?</summary>
             <p>Não. O ganho só entra quando você toca em "Registrar atendimento" no horário e confirma o valor em Serviços. Se você excluir esse atendimento depois, o horário volta a ficar em aberto.</p>
+          </details>
+          <details class="ajuda-item">
+            <summary>Como mando meus horários livres para o cliente?</summary>
+            <p>Na Agenda, escolha o dia e abra "Horários livres para enviar". Diga a que horas você começa e termina e quanto dura o serviço. O app tira o que já está marcado e monta a mensagem; você escolhe o contato e envia. Tocar em uma hora da lista já preenche a marcação.</p>
           </details>
           <details class="ajuda-item">
             <summary>O Movix avisa o cliente ou me avisa na hora?</summary>

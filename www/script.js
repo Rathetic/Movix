@@ -552,7 +552,8 @@ function atualizarCategorias() {
   } else {
     const visiveis = gruposDeReceitaDoPerfil();      // etapa 3: grupos de receita conforme a profissão
     GRUPOS_RECEITA.filter((g) => visiveis.includes(g.chave)).forEach(grupoNoSelect);
-    campoDescricao.placeholder = visiveis.includes("apps") ? "Ex.: Corridas da noite" : "Ex.: Corte e barba, unhas, atendimento";
+    const daProfissao = perfilProfissional && (PROFISSOES[perfilProfissional.profissao] || {}).exemplos;
+    campoDescricao.placeholder = visiveis.includes("apps") ? "Ex.: Corridas da noite" : "Ex.: " + (daProfissao ? daProfissao[0] : "Corte e barba, unhas, atendimento");
   }
   // mantém a categoria escolhida só se ela ainda estiver na lista (um grupo escondido deixaria o campo vazio)
   const naLista = (c) => [...campoCategoria.options].some((o) => o.value === c);
@@ -611,6 +612,7 @@ function renderizarDashboard() {
   $("notaRecebido").textContent = "Recebido e a receber são partes dos ganhos: o lucro produzido conta os dois, mesmo antes de o dinheiro entrar."
     + (r.desativadas > 0 ? " Há ainda " + formatarMoeda(r.desativadas) + " de saldo em fonte desativada, fora dos dois valores." : "")
     + (typeof textoDoLucro === "function" ? textoDoLucro() : "");
+  document.querySelectorAll(".card strong").forEach((e) => { const n = e.textContent.length; e.classList.toggle("valor-longo", n > 11); e.classList.toggle("valor-enorme", n > 14); });
   const pessoal = document.getElementById("resumoPessoal");          // só aparece quando há despesas pessoais
   if (pessoal) {
     pessoal.hidden = !(total.pessoais > 0);
@@ -667,7 +669,7 @@ function mostrarMaisHistorico() {
    O que a pessoa já abriu continua aberto quando a lista é redesenhada (editar, excluir, sincronizar). */
 const LISTA_INICIO = 10, LISTA_PARTE = 20;
 const listaVisivel = new WeakMap();
-function emPartes(ul, itens, criar) {
+function emPartes(ul, itens, criar, inicio = LISTA_INICIO) {
   let mostrados = 0;
   const mais = el("li", "mais-historico"), contagem = el("p", "dica"), botao = el("button", "btn-secundario", "Mostrar mais");
   botao.type = "button";
@@ -686,13 +688,14 @@ function emPartes(ul, itens, criar) {
     const primeiro = ul.children[antes] && ul.children[antes].querySelector("button");
     if (primeiro) primeiro.focus();
   });
-  mostrarAte(listaVisivel.get(ul) || LISTA_INICIO);
+  mostrarAte(listaVisivel.get(ul) || inicio);
 }
 
 /* Procurar no histórico: texto, ganho ou despesa e mês. Vale só enquanto o app está aberto e não muda nenhum registro nem total. */
 const FILTROS_A_PARTIR_DE = 6;                         // com poucas movimentações, a lista já se lê de uma vez
 const filtroHistorico = { texto: "", tipo: "", mes: "" };
 const semAcento = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const dataDoTexto = (t) => { const [a, m, d] = t.split("-").map(Number); return new Date(a, m - 1, d); };
 // "Hoje, 26/12/2026", "Ontem, 25/12/2026", "Quinta, 24/12/2026"
 function nomeDoDia(data) {
   const [a, m, d] = data.split("-").map(Number), hoje = new Date(), ontem = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 1);
@@ -1900,6 +1903,24 @@ function resumirGrafico() {
   const d = dadosGrafico(), soma = (k) => arred(d.reduce((s, x) => s + x[k], 0)), box = $("resumoGrafico");
   box.hidden = !d.length;
   box.replaceChildren(linhaInfo("Ganhos", formatarMoeda(soma("g")), "g"), linhaInfo("Despesas", formatarMoeda(soma("d")), "d"), linhaInfo("Lucro", formatarMoeda(arred(soma("g") - soma("d")))));
+  const texto = d.length ? compararPeriodo() : "";
+  $("comparaGrafico").textContent = texto;
+  $("comparaGrafico").hidden = !texto;
+}
+// O período escolhido contra os mesmos dias do anterior (dia 1 a 28 contra dia 1 a 28). Sem nada no anterior, não compara
+function compararPeriodo(hoje = new Date()) {
+  const periodo = $("filtroPeriodo").value, p = obterPeriodos(), dia = dataParaTexto(hoje);
+  let agora, antes, nome;
+  if (periodo === "semana") { agora = [p[1].inicio, dia]; antes = [deslocar(p[1].inicio, -7), deslocar(dia, -7)]; nome = "da semana passada"; }
+  else if (periodo === "mes") {
+    const ultimo = new Date(hoje.getFullYear(), hoje.getMonth(), 0);
+    agora = [p[2].inicio, dia]; nome = "do mês passado";
+    antes = [dataParaTexto(new Date(ultimo.getFullYear(), ultimo.getMonth(), 1)), dataParaTexto(new Date(ultimo.getFullYear(), ultimo.getMonth(), Math.min(hoje.getDate(), ultimo.getDate())))];
+  } else return "";
+  const a = calcularTotais(...agora), b = calcularTotais(...antes);
+  if (!(b.ganhos > 0 || b.despesas > 0)) return "";
+  const dif = (rotulo, x, y) => { const v = arred(x - y); return rotulo + (v === 0 ? (rotulo === "lucro" ? " igual" : " iguais") : " " + formatarMoeda(Math.abs(v)) + (v > 0 ? " a mais" : " a menos")); };
+  return "Comparando com os mesmos dias " + nome + ": " + dif("ganhos", a.ganhos, b.ganhos) + ", " + dif("despesas", a.despesas, b.despesas) + " e " + dif("lucro", a.lucro, b.lucro) + ".";
 }
 function renderizarCategorias() {
   const box = $("graficoCategorias"), intervalo = intervaloFiltro(), totais = {};
@@ -2971,14 +2992,24 @@ function renderizarServicos() {
     box.append(el("p", "dica", "Mais feitos no mês:"), ul);
   }
 
-  const ul = $("listaAtendimentos");
+  renderizarAtalhosDeServico();
+
+  const ul = $("listaAtendimentos"), filtrando = atualizarFiltrosAtendimento(), achados = maisRecentes(filtrarAtendimentos());
   ul.innerHTML = "";
   if (!extras.atendimentos.length) listaVazia(ul, "Nenhum atendimento registrado ainda.");
-  emPartes(ul, maisRecentes(extras.atendimentos), (a) => {
-    const detalhe = [formatarData(a.data), nomeDoCliente(a.clienteId), a.brinde ? "🎁 brinde" : "", a.recebido === false ? "a receber" : "", a.desconto > 0 ? "desconto de " + formatarMoeda(a.desconto) : "", a.servicoId ? "" : "avulso", typeof textoProDoAtendimento === "function" ? textoProDoAtendimento(a) : "", a.observacao || ""].filter(Boolean).join(" • ");
+  else if (!achados.length) listaVazia(ul, "Nenhum atendimento encontrado.");
+  $("resumoFiltroAtend").hidden = !filtrando;
+  $("resumoFiltroAtend").textContent = filtrando && achados.length ? achados.length + (achados.length === 1 ? " atendimento" : " atendimentos") + " • " + formatarMoeda(arred(achados.reduce((s, a) => s + a.valor, 0))) : "";
+  emPartes(ul, achados, (a) => {
+    const detalhe = [formatarData(a.data), nomeDoCliente(a.clienteId), a.brinde ? "🎁 brinde" : "", a.recebido === false ? "a\u00a0receber" : "", a.desconto > 0 ? "desconto de " + formatarMoeda(a.desconto) : "", a.servicoId ? "" : "avulso", typeof textoProDoAtendimento === "function" ? textoProDoAtendimento(a) : "", a.observacao || ""].filter(Boolean).join(" • ");
     const li = criarItem("ganho com-acoes", a.nome, detalhe, formatarMoeda(a.valor), () => excluirAtendimento(a.id),
       a.valor > 0 ? "Excluir este atendimento? O ganho de " + formatarMoeda(a.valor) + " lançado por ele no Financeiro também será excluído." : undefined, () => editarRegistro("atendimentos", a.id));
     if (typeof botaoRecibo === "function" && podeTerRecibo(a)) li.insertBefore(botaoRecibo(a), li.querySelector(".btn-editar"));
+    const repetir = el("button", "btn-alternar", "Repetir");
+    repetir.type = "button";
+    repetir.setAttribute("aria-label", "Repetir com a data de hoje: " + [a.nome, nomeDoCliente(a.clienteId)].filter(Boolean).join(", "));
+    repetir.addEventListener("click", () => repetirAtendimento(a.id));
+    li.insertBefore(repetir, li.querySelector(".btn-editar"));
     return li;
   });
 
@@ -2997,8 +3028,69 @@ function renderizarServicos() {
   });
 }
 
+/* Procurar nos atendimentos: serviço, cliente, data, valor, observação ou "a receber". Só mostra; não muda nada. */
+const filtroAtend = { texto: "", mes: "" };
+function filtrarAtendimentos() {
+  const palavras = semAcento(filtroAtend.texto).replace(/r\$/g, " ").split(/\s+/).filter(Boolean);
+  return extras.atendimentos.filter((a) => {
+    if (filtroAtend.mes && a.data.slice(0, 7) !== filtroAtend.mes) return false;
+    if (!palavras.length) return true;
+    const alvo = semAcento([a.nome, nomeDoCliente(a.clienteId), formatarData(a.data), formatarMoeda(a.valor), a.valor.toFixed(2), a.brinde ? "brinde" : "", a.recebido === false ? "a receber" : "", a.observacao || ""].join(" "));
+    return palavras.every((p) => alvo.includes(p));
+  });
+}
+function atualizarFiltrosAtendimento() {
+  const meses = [...new Set(extras.atendimentos.map((a) => a.data.slice(0, 7)))].sort().reverse(), seletor = $("filtroMesAtend");
+  if (filtroAtend.mes && !meses.includes(filtroAtend.mes)) filtroAtend.mes = "";
+  if ([...seletor.options].slice(1).map((o) => o.value).join() !== meses.join()) {
+    seletor.length = 1;
+    meses.forEach((m) => { const o = el("option", "", nomeDoMesHistorico(m)); o.value = m; seletor.append(o); });
+  }
+  seletor.value = filtroAtend.mes;
+  const ativo = Boolean(filtroAtend.texto.trim() || filtroAtend.mes);
+  $("filtrosAtend").hidden = extras.atendimentos.length < FILTROS_A_PARTIR_DE && !ativo;
+  return ativo;
+}
+// Os três serviços do catálogo mais feitos nos últimos 60 dias, a um toque. Com poucos serviços, a lista já basta
+function renderizarAtalhosDeServico() {
+  const box = $("atalhosServico"), ativos = servicosAtivos(), desde = deslocar(dataParaTexto(new Date()), -60), vezes = new Map();
+  extras.atendimentos.forEach((a) => { if (a.servicoId && a.data >= desde) vezes.set(a.servicoId, (vezes.get(a.servicoId) || 0) + 1); });
+  const top = ativos.length < 4 ? [] : ativos.filter((s) => vezes.has(s.id)).sort((a, b) => vezes.get(b.id) - vezes.get(a.id)).slice(0, 3);
+  box.hidden = top.length < 2;
+  box.replaceChildren(...top.map((s) => {
+    const b = el("button", "btn-alternar", s.nome);
+    b.type = "button"; b.dataset.servico = s.id;
+    b.setAttribute("aria-pressed", String($("atendServico").value === s.id));
+    b.addEventListener("click", () => { const sel = $("atendServico"); sel.value = s.id; sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    return b;
+  }));
+}
+// Preenche o formulário com o mesmo serviço, cliente e preço, na data de hoje. A pessoa confere e registra
+function repetirAtendimento(id) {
+  const a = extras.atendimentos.find((x) => x.id === id);
+  if (!a) return;
+  if (typeof soltarHorario === "function") soltarHorario();
+  if (typeof soltarOrcamento === "function") soltarOrcamento();
+  liberarAtendimento();
+  aviso("mensagemAtendimento", "", false);
+  const noCatalogo = servicosAtivos().some((s) => s.id === a.servicoId);
+  $("atendServico").value = noCatalogo ? a.servicoId : AVULSO;
+  aoEscolherServicoAtendimento();
+  if (!noCatalogo) { $("atendNome").value = a.nome; $("atendPreco").value = $("atendValor").value = a.precoTabela; }      // no catálogo vale o preço de agora
+  $("atendCliente").value = nomeDoCliente(a.clienteId) ? a.clienteId : "";
+  atualizarBrinde();
+  $("atendData").value = dataParaTexto(new Date());
+  $("atendServico").dispatchEvent(new Event("input", { bubbles: true }));
+  renderizarAtalhosDeServico();
+  $("formAtendimento").scrollIntoView({ block: "start" });
+  toast("Confira e toque em Registrar atendimento.");
+}
+
 function iniciarServicos() {
   if (!$("formAtendimento")) return;
+  $("buscaAtend").addEventListener("input", () => { filtroAtend.texto = $("buscaAtend").value; listaVisivel.delete($("listaAtendimentos")); renderizarServicos(); });
+  $("filtroMesAtend").addEventListener("change", () => { filtroAtend.mes = $("filtroMesAtend").value; listaVisivel.delete($("listaAtendimentos")); renderizarServicos(); });
+  $("atendServico").addEventListener("change", () => renderizarAtalhosDeServico());
   $("formServico").addEventListener("submit", aoAdicionarServico);
   $("formAtendimento").addEventListener("submit", aoRegistrarAtendimento);
   ["input", "change"].forEach((t) => $("formAtendimento").addEventListener(t, () => { if (atendimentoFeito !== null) liberarAtendimento(); }));
@@ -3121,12 +3213,13 @@ function renderizarClientes() {
   else if (!filtrados.length) listaVazia(ul, "Nenhum cliente encontrado.");
   emPartes(ul, filtrados, (c) => {
     const e = est.get(c.id);
-    const detalhe = [telefoneBonito(c.telefone), e.qtd ? e.qtd + (e.qtd === 1 ? " atendimento" : " atendimentos") : "sem atendimentos", e.ultima ? "última visita " + formatarData(e.ultima) : "", textoFidelidade(c.id)].filter(Boolean).join(" • ");
-    const li = criarItem("cli-item com-acoes", c.nome, detalhe, formatarMoeda(e.total), () => excluirCliente(c.id),
+    const partes = [telefoneBonito(c.telefone), e.qtd ? e.qtd + (e.qtd === 1 ? " atendimento" : " atendimentos") : "sem atendimentos", e.ultima ? "última visita " + formatarData(e.ultima) : "", textoFidelidade(c.id)].filter(Boolean);
+    const li = criarItem("cli-item com-acoes", c.nome, partes.join(" • "), formatarMoeda(e.total), () => excluirCliente(c.id),
       "Excluir este cliente? Os atendimentos, os ganhos e os horários marcados dele continuam, só sem o nome do cliente.", () => editarRegistro("clientes", c.id));
     const b = el("button", "btn-ver-cliente", clienteAberto === c.id ? "Fechar" : "Histórico");
     b.type = "button";
     b.addEventListener("click", () => abrirHistoricoCliente(c.id));
+    li.querySelector("small").replaceChildren(...partes.flatMap((t, n) => [n ? " • " : "", el("span", "parte", t)]));      // quebra a linha entre as partes, nunca no meio de uma
     li.insertBefore(b, li.querySelector(".btn-editar"));
     return li;
   });
@@ -4155,11 +4248,12 @@ function renderizarDesempenho() {
 }
 
 /* --- Central de alertas --- */
-const DESTINO_DO_ALERTA = Object.freeze({ "📅": ["#/agenda"], "📄": ["#/financeiro", "cardContas"], "🔧": ["#/garagem/manutencao"], "⏱️": ["#/jornada"], "🎯": ["#/financeiro", "blocoMetas"] });
+const DESTINO_DO_ALERTA = Object.freeze({ "📅": ["#/agenda"], "📄": ["#/financeiro", "cardContas"], "🔧": ["#/garagem/manutencao"], "⏱️": ["#/jornada"], "🎯": ["#/financeiro", "blocoMetas"], "📝": ["#/ferramentas"] });
 function renderizarAlertas() {
   const ul = $("listaAlertas"), itens = [], p = obterPeriodos();
   ul.innerHTML = "";
   if (typeof alertasDaAgenda === "function") itens.push(...alertasDaAgenda());
+  if (typeof alertasDosOrcamentos === "function") itens.push(...alertasDosOrcamentos());
   if (typeof alertasDasContas === "function") itens.push(...alertasDasContas());
   if (moduloAtivo("garagem")) calcularLembretes().filter((l) => l.estado !== "ok").forEach((l) => itens.push([l.estado, "🔧 " + l.m.descricao + " • " + nomeDoVeiculo(l.m.veiculoId), l.texto]));
   if (turnoAtual) {
@@ -4175,11 +4269,12 @@ function renderizarAlertas() {
   if (metaSemanal > 0) itens.push([semana.lucro >= metaSemanal ? "ok" : "neutro", "🎯 Meta semanal", Math.max(0, Math.round((semana.lucro / metaSemanal) * 100)) + "% • lucro " + moeda(semana.lucro) + " de " + moeda(metaSemanal)]);
   if (metaMensal > 0) itens.push([mes.lucro >= metaMensal ? "ok" : "neutro", "🎯 Meta mensal", Math.max(0, Math.round((mes.lucro / metaMensal) * 100)) + "% • lucro " + moeda(mes.lucro) + " de " + moeda(metaMensal)]);
   $("sec-alertas").hidden = !itens.length;   // os totais da semana e do mês estão nos botões do topo do Início
-  itens.forEach(([estado, titulo, detalhe]) => {
+  itens.forEach(([estado, titulo, detalhe, dia]) => {
     const li = criarItem(estado, titulo, detalhe, ""), destino = Object.entries(DESTINO_DO_ALERTA).find(([e]) => titulo.startsWith(e));
     if (destino) {                                   // tocar no aviso leva à tela dele
       const a = el("a", "alerta-link", titulo);
       a.href = destino[1][0]; if (destino[1][1]) a.dataset.irPara = destino[1][1];
+      if (dia) a.dataset.dia = dia;                  // agenda.js abre já neste dia
       li.querySelector("strong").replaceChildren(a); li.classList.add("com-link");
     }
     ul.append(li);
@@ -4704,6 +4799,8 @@ function renderizarRecebimentos() {
   if (!box) return;
   const p = obterPeriodos()[PERIODOS_RECEBIMENTO[$("recPeriodo").value] ?? 2], r = resumoRecebimentos(p.inicio, p.fim);
   const jornada = moduloAtivo("jornada"), servicos = moduloAtivo("servicos");
+  // sem Jornada não há turnos, e as fontes só existem para eles: os cartões saem da frente, a menos que já tenham dados
+  const semFontes = !moduloAtivo("jornada") && servicos && !extras.fontes.length && !extras.pagamentosFonte.length;
   box.innerHTML = "";
   box.append(
     ...(jornada ? [linhaInfo("Produzido nos turnos", formatarMoeda(r.produzidoTurnos), "g"),
@@ -4712,9 +4809,9 @@ function renderizarRecebimentos() {
     ...(servicos ? [linhaInfo("Produzido em atendimentos", formatarMoeda(r.produzidoAtendimentos), "g"),
       linhaInfo("Atendimentos com valor", String(r.atendimentos)),
       linhaInfo("Desses, ainda a receber", formatarMoeda(r.atendimentosAReceber))] : []),
-    linhaInfo("Recebido das fontes", formatarMoeda(r.recebidoFontes), "l")
+    ...(semFontes ? [] : [linhaInfo("Recebido das fontes", formatarMoeda(r.recebidoFontes), "l")])
   );
-  box.append(el("p", "dica", "Produzido é o que já está no Financeiro como ganho. Pagamentos das fontes não entram de novo: só baixam o valor a receber."));
+  if (!semFontes) box.append(el("p", "dica", "Produzido é o que já está no Financeiro como ganho. Pagamentos das fontes não entram de novo: só baixam o valor a receber."));
 
   const saldos = $("listaSaldosFontes");
   saldos.innerHTML = "";
@@ -4768,8 +4865,12 @@ function renderizarRecebimentos() {
   ulA.innerHTML = "";
   const pendentes = maisRecentes(atendimentosAReceber());
   if (!pendentes.length) listaVazia(ulA, "Nenhum atendimento a receber.");
+  $("totalAtendAReceber").textContent = pendentes.length ? pendentes.length + (pendentes.length === 1 ? " atendimento" : " atendimentos") + " • " + formatarMoeda(arred(pendentes.reduce((s, a) => s + a.valor, 0))) : "";
+  $("sec-recebimentos").classList.toggle("so-atendimentos", semFontes);
+  $("dicaSemFontes").hidden = !semFontes;
+  const esperando = (d) => { const n = Math.round((dataDoTexto(dataParaTexto(new Date())) - dataDoTexto(d)) / 86400000); return n > 0 ? "há " + n + (n === 1 ? " dia" : " dias") : "hoje"; };
   pendentes.forEach((a) => {
-    const li = criarItem("ganho com-acoes", a.nome, [formatarData(a.data), nomeDoCliente(a.clienteId)].filter(Boolean).join(" • "), formatarMoeda(a.valor));
+    const li = criarItem("ganho com-acoes", a.nome, [formatarData(a.data), nomeDoCliente(a.clienteId), esperando(a.data)].filter(Boolean).join(" • "), formatarMoeda(a.valor));
     const b = el("button", "btn-lancar", "Marcar como recebido");
     b.type = "button";
     let sel = null;

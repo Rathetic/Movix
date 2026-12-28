@@ -374,6 +374,40 @@ function orcamentoMarcado(horario) { ligarAoOrcamento(orcamentoNaAgenda, "horari
 function concluirOrcamento(atendimento) { ligarAoOrcamento(orcamentoNoAtendimento, "atendimentoId", atendimento); }
 function soltarOrcamento() { orcamentoNaAgenda = orcamentoNoAtendimento = null; }
 
+/* Quem ainda não respondeu: a mensagem curta de lembrete. Nada é enviado sozinho. */
+function mensagemPedindoResposta(o) {
+  const nome = o.nome.trim().split(/\s+/)[0], ate = validoAte(o), hoje = dataParaTexto(new Date());
+  return "Oi, " + nome + "! Conseguiu ver o orçamento de " + tituloDoOrcamento(o) + ", no valor de " + formatarMoeda(o.total) + "? "
+    + (ate < hoje ? "Ele valia até " + formatarData(ate).slice(0, 5) + ". Se ainda tiver interesse, me avise que eu confirmo o valor." : "Ele vale até " + formatarData(ate).slice(0, 5) + ". Qualquer dúvida, é só me chamar.");
+}
+// Novo orçamento com os mesmos itens; o cliente fica em branco
+function usarComoModelo(id) {
+  const o = extras.orcamentos.find((x) => x.id === id);
+  if (!o) return;
+  limparOrcamento();
+  $("orDeslocamento").value = o.deslocamento || ""; $("orObs").value = o.observacao || ""; $("orValidade").value = o.validade;
+  $("orItens").replaceChildren(); o.itens.forEach(novaLinhaDeItem);
+  mostrarFormularioDeOrcamento();
+  toast("Itens copiados. Coloque o nome do cliente e confira.");
+}
+function orcamentoParaCliente(c) {                       // atalho do histórico do cliente (conforto.js)
+  location.hash = "#/ferramentas";
+  setTimeout(() => { limparOrcamento(); $("orCliente").value = c.nome; mostrarFormularioDeOrcamento(); }, 80);
+}
+function mostrarFormularioDeOrcamento() {
+  aviso("mensagemOrcamento", "", false);
+  mostrarTotalDoOrcamento();
+  $("recOrcamento").open = true;
+  $("recOrcamento").scrollIntoView({ block: "start" });
+}
+// Para a Central de alertas do Início: sem resposta há 2 dias ou mais. O que venceu há mais de uma semana sai do aviso
+function alertasDosOrcamentos() {
+  const hoje = dataParaTexto(new Date()), esperando = extras.orcamentos.filter((o) => o.situacao === "aberto" && !orcamentoAtendido(o) && o.data <= deslocar(hoje, -2) && validoAte(o) >= deslocar(hoje, -7));
+  if (!esperando.length) return [];
+  const total = formatarMoeda(arred(esperando.reduce((s, o) => s + o.total, 0)));
+  return [["neutro", esperando.length === 1 ? "📝 " + esperando[0].nome + " ainda não respondeu" : "📝 " + esperando.length + " orçamentos sem resposta", (esperando.length === 1 ? "Orçamento de " : "") + total + " • abra para pedir uma resposta"]];
+}
+
 function previaDaMensagem(texto) {               // *assim* vira negrito, como no WhatsApp
   const box = el("div", "orc-previa");
   box.append(...texto.split(/(\*[^*\n]+\*)/).map((t) => (/^\*[^*\n]+\*$/.test(t) ? el("strong", "", t.slice(1, -1)) : document.createTextNode(t))));
@@ -389,7 +423,9 @@ function renderizarOrcamentos() {
   if (!ul) return;
   const hoje = dataParaTexto(new Date()), abertos = extras.orcamentos.filter((o) => o.situacao === "aberto"), comServicos = moduloAtivo("servicos");
   $("resumoOrcamentos").textContent = !extras.orcamentos.length ? "Monte o orçamento, envie pelo WhatsApp e acompanhe a resposta aqui."
-    : abertos.length ? (abertos.length === 1 ? "1 orçamento esperando resposta" : abertos.length + " orçamentos esperando resposta") + " • " + formatarMoeda(arred(abertos.reduce((s, o) => s + o.total, 0))) : "Nenhum orçamento esperando resposta.";
+    : abertos.length ? (abertos.length === 1 ? "1 orçamento esperando resposta" : abertos.length + " orçamentos esperando resposta") + " • " + formatarMoeda(arred(abertos.reduce((s, o) => s + o.total, 0))) + "." : "Nenhum orçamento esperando resposta.";
+  const fechou = extras.orcamentos.filter((o) => o.situacao === "aprovado" || orcamentoAtendido(o)).length, nao = extras.orcamentos.filter((o) => o.situacao === "recusado" && !orcamentoAtendido(o)).length;
+  if (fechou + nao >= 3) $("resumoOrcamentos").textContent += " Dos " + (fechou + nao) + " já respondidos, " + fechou + (fechou === 1 ? " fechou." : " fecharam.");
   ul.replaceChildren(...maisRecentes(extras.orcamentos).slice(0, limiteDeOrcamentos).map((o) => {
     const h = horarioDoOrcamento(o), feito = orcamentoAtendido(o), ate = validoAte(o), aberto = orcamentoAberto === o.id, de = o.nome;
     const estado = feito ? "atendimento registrado" : h ? "marcado para " + formatarData(h.data).slice(0, 5) + " às " + h.hora : o.situacao === "aberto" ? (ate < hoje ? "venceu em " + formatarData(ate).slice(0, 5) : SITUACOES.aberto + ", vale até " + formatarData(ate).slice(0, 5)) : SITUACOES[o.situacao];
@@ -397,6 +433,7 @@ function renderizarOrcamentos() {
     const botao = (texto, fn, classe = "btn-alternar") => botaoDaConta(texto, classe, texto + ", orçamento de " + de, fn), antes = li.querySelector(".btn-editar"), por = (...b) => b.forEach((x) => li.insertBefore(x, antes));
     por(botao(aberto ? "Fechar" : "Ver e enviar", () => { orcamentoAberto = aberto ? null : o.id; renderizarOrcamentos(); }, "btn-alternar conta-btn-lancar"));
     if (!feito && o.situacao === "aberto") por(botao("Aprovado", () => mudarSituacao(o.id, "aprovado")), botao("Não fechou", () => mudarSituacao(o.id, "recusado")));
+    if (!feito && o.situacao === "aberto" && o.data < hoje) por(botao("Pedir resposta", () => { const c = clienteDoOrcamento(o); abrirNoWhats(c ? c.telefone : "", mensagemPedindoResposta(o)); }));
     if (!feito && o.situacao === "aprovado") {
       if (comServicos && !h) por(botao("Marcar horário", () => marcarDoOrcamento(o.id)));
       por(comServicos ? botao("Registrar atendimento", () => registrarDoOrcamento(o.id)) : botao("Lançar como ganho", () => prepararGanho({ descricao: tituloDoOrcamento(o), categoria: (PROFISSOES[profissaoAtual()] || {}).grupo === "Transporte e entregas" ? "Corrida particular" : CATEGORIA_SERVICO, valor: o.total })));
@@ -407,13 +444,14 @@ function renderizarOrcamentos() {
       copiar.type = enviar.type = "button";
       copiar.addEventListener("click", () => copiarOrcamento(o));
       enviar.addEventListener("click", () => abrirNoWhats(cliente ? cliente.telefone : "", mensagemDoOrcamento(o)));
-      acoes.append(copiar, enviar);
+      acoes.append(copiar, enviar, botao("Usar como modelo", () => usarComoModelo(o.id), "btn-secundario"));
       caixa.append(el("p", "orc-titulo", "Como o cliente recebe"), previaDaMensagem(mensagemDoOrcamento(o)), acoes);
       li.append(caixa);
     }
     return li;
   }));
   $("btnMaisOrcamentos").hidden = extras.orcamentos.length <= limiteDeOrcamentos;
+  renderizarAlertas();                                   // "ainda não respondeu", no Início
 }
 let limiteDeOrcamentos = 20;
 

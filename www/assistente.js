@@ -166,6 +166,24 @@
     if (fontes > 0) linhas.push(linha("Locais e aplicativos", reais(fontes)));
     return { texto: "Você tem " + reais(atend + fontes) + " a receber.", linhas, links: [["Abrir Recebimentos", "#/recebimentos"]] };
   }
+  // Agenda: hoje, amanhã, depois de amanhã, a semana ou um dia da semana que vem pela frente
+  function responderAgenda(t, hoje) {
+    if (!moduloAtivo("servicos")) return { texto: "A Agenda aparece quando o módulo Serviços está ligado no seu perfil.", links: [["Abrir o perfil", "#/conta"]] };
+    const aberto = [["Abrir a Agenda", "#/agenda"]], semana = /\bsemana\b/.test(t), nomeDia = DIAS.findIndex((d) => new RegExp("\\b" + d + "\\b").test(t));
+    const passos = /\bdepois de amanha\b/.test(t) ? 2 : /\bamanha\b/.test(t) ? 1 : nomeDia >= 0 && !/\bhoje\b/.test(t) ? (nomeDia - hoje.getDay() + 7) % 7 : 0;
+    const ini = dataParaTexto(semana ? hoje : somaDias(hoje, passos)), fim = semana ? dataParaTexto(somaDias(hoje, 6)) : ini;
+    const lista = extras.agenda.filter((h) => h.data >= ini && h.data <= fim && horarioAberto(h)).sort((a, b) => (a.data + a.hora).localeCompare(b.data + b.hora));
+    const quando = semana ? "nos próximos 7 dias" : passos === 0 ? "hoje" : passos === 1 ? "amanhã" : NOME_DIA[somaDias(hoje, passos).getDay()] + ", " + formatarData(ini).slice(0, 5);
+    if (!lista.length) return { texto: "Não há horário em aberto " + quando + ".", links: aberto };
+    const linhas = lista.slice(0, 8).map((h) => linha((semana ? formatarData(h.data).slice(0, 5) + " " : "") + h.hora + ", " + (nomeDoHorario(h) || h.nome), reais(h.preco)));
+    if (lista.length > 8) linhas.push(linha("Outros", String(lista.length - 8)));
+    return { texto: "Você tem " + lista.length + (lista.length === 1 ? " horário marcado " : " horários marcados ") + quando + ", com " + reais(lista.reduce((s, h) => s + h.preco, 0)) + " previstos.", linhas, links: aberto };
+  }
+  function responderOrcamentos() {
+    const links = [["Abrir Ferramentas", "#/ferramentas"]], abertos = extras.orcamentos.filter((o) => o.situacao === "aberto" && !orcamentoAtendido(o));
+    if (!abertos.length) return { texto: extras.orcamentos.length ? "Nenhum orçamento está esperando resposta." : "Você ainda não fez nenhum orçamento. Eles ficam em Ferramentas.", links };
+    return { texto: abertos.length + (abertos.length === 1 ? " orçamento espera" : " orçamentos esperam") + " resposta, somando " + reais(abertos.reduce((s, o) => s + o.total, 0)) + ".", linhas: maisRecentes(abertos).slice(0, 8).map((o) => linha(o.nome + ", " + tituloDoOrcamento(o), reais(o.total))), links };
+  }
   function responderContas(hoje) {
     if (!extras.contas.length) return { texto: "Você ainda não cadastrou contas que se repetem. Elas ficam no Financeiro.", links: [["Abrir o Financeiro", "#/financeiro"]] };
     const abertas = contasEmAberto(), dia = dataParaTexto(hoje);
@@ -263,6 +281,8 @@
     if (/^(oi+|ola|opa|e ai|bom dia|boa tarde|boa noite|eai|fala)\b[\s!.,]*(movix)?[\s!.]*$/.test(t)) return { texto: "Oi! O que você quer saber sobre o seu dinheiro?", exemplos: EXEMPLOS.slice(0, 3) };
     if (/^(valeu|obrigad[oa]|brigad[oa]|show|beleza|tmj)\b/.test(t)) return { texto: "Tamo junto! Quando precisar, é só perguntar." };
     if (/\b(ajuda|o que voce (faz|sabe)|como (voce )?funciona|o que (posso|da pra) perguntar)\b/.test(t)) return AJUDA;
+    if (/\borcamentos?\b/.test(t)) return responderOrcamentos();
+    if (/\b(agenda|agendad[oa]s?|horarios?|compromissos?)\b/.test(t)) return responderAgenda(t, hoje);
     if (/\b(metas?)\b/.test(t)) return responderMetas();
     if (/\b((a|pra|para) receber|me dev(e|em|endo)|fiado|falta receber|devendo)\b/.test(t)) return responderAReceber();
     if (/\b((a|pra|para|falta) pagar|contas?|boletos?|venc(e|em|er|imento|imentos|eu|ida|idas)|atrasad[oa]s?)\b/.test(t) && !/\bconta (do|da|no) /.test(t)) return responderContas(hoje);
@@ -322,7 +342,7 @@
       return { texto: j.resposta.trim().slice(0, 1200), ia: true, ...(rascunho ? { rascunho } : {}) };
     } catch (erro) { return { texto: "Sem conexão com a internet. As perguntas sobre os seus totais funcionam mesmo assim.", exemplos: EXEMPLOS.slice(0, 3) }; }
   }
-  const naoEntendi = () => ({ texto: "Ainda não sei responder a isso. Eu entendo perguntas sobre ganhos, gastos, lucro, metas, contas e valores a receber.", exemplos: EXEMPLOS });
+  const naoEntendi = () => ({ texto: "Ainda não sei responder a isso. Eu entendo perguntas sobre ganhos, gastos, lucro, metas, contas, valores a receber, agenda e orçamentos.", exemplos: EXEMPLOS });
 
   /* ---------- 6. Tela ---------- */
 
