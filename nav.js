@@ -161,11 +161,54 @@
   const visivel = (el) => el.getClientRects().length > 0;
   const linksDoMais = () => Array.from(porId("menuMais").querySelectorAll("a")).filter(visivel);   // sem os módulos desligados nem os que já estão no menu
 
+  /* Busca do "Mais": as telas do próprio painel e atalhos para o que fica no meio delas. [nome, palavras, endereço, bloco] */
+  const FUNCOES = [
+    ["Registrar ganho ou despesa", "lancar entrada saida gasto receita", "#/financeiro", "formMovimentacao"],
+    ["Metas", "objetivo semanal mensal", "#/financeiro", "blocoMetas"],
+    ["Contas que se repetem", "aluguel internet parcela financiamento boleto fixa", "#/financeiro", "cardContas"],
+    ["Histórico de movimentações", "extrato procurar buscar excluir", "#/financeiro", "filtrosHistorico"],
+    ["Registrar atendimento", "servico cliente recibo", "#/servicos", "formAtendimento"],
+    ["Meus serviços e preços", "catalogo tabela reajuste valor", "#/servicos", "listaServicos"],
+    ["Marcar horário", "agenda agendar", "#/agenda", "formAgenda"],
+    ["Horários livres", "agenda vaga disponivel", "#/agenda", "textoLivres"],
+    ["Atendimentos a receber", "fiado pendente cobrar divida", "#/recebimentos", "totalAtendAReceber"],
+    ["Fidelidade", "selo brinde cartao", "#/clientes", "recFidelidade"],
+    ["Combustível", "abastecer abastecimento gasolina alcool etanol posto litro", "#/garagem/combustivel"],
+    ["Manutenção", "oleo revisao oficina pneu lembrete", "#/garagem/manutencao"],
+    ["Turno e jornada", "entrega corrida iniciar encerrar horas", "#/jornada"],
+    ["Calcular frete", "distancia km orcamento viagem", "#/frete"]
+  ];
+  const SINONIMOS = { assistente: "pergunta duvida ia", ferramentas: "orcamento calculadora conta oficio", clientes: "contato telefone", recebimentos: "fonte pagamento repasse", graficos: "relatorio evolucao", garagem: "carro moto veiculo km", cofrinho: "guardar poupar economia objetivo", recordes: "melhor dia", planos: "pro assinatura", conta: "login senha sair sincronizar perfil profissao entrar", backup: "exportar importar planilha copia restaurar", ajuda: "suporte duvida como", sobre: "versao politica privacidade termos" };
+  const simples = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  function procurarFuncao() {
+    const palavras = simples(porId("buscaMais").value).split(/\s+/).filter(Boolean), caixa = porId("achadosMais"), grade = porId("menuMais").querySelector(".mais-grade");
+    grade.hidden = palavras.length > 0; caixa.hidden = !palavras.length; caixa.replaceChildren();
+    if (!palavras.length) return;
+    const telas = Array.from(grade.querySelectorAll("a[data-rota]")).filter((a) => !a.hidden && !moduloDesligado(a.dataset.rota)).map((a) => [a.textContent.trim(), SINONIMOS[a.dataset.rota] || "", a.getAttribute("href")]);
+    const achadas = telas.concat(FUNCOES.filter((f) => !moduloDesligado(f[2].slice(2).split("/")[0]) && !(f[3] === "recFidelidade" && moduloDesligado("fidelidade"))))
+      .filter((f) => { const alvo = simples(f[0] + " " + f[1]).split(/\s+/); return palavras.every((p) => alvo.some((x) => x.startsWith(p))); });
+    const peloNome = (f) => (simples(f[0]).startsWith(palavras.join(" ")) ? 0 : 1);
+    achadas.sort((a, b) => peloNome(a) - peloNome(b)).slice(0, 8).forEach(([nome, , href, bloco]) => {
+      const a = document.createElement("a");
+      a.href = href; a.textContent = nome;
+      a.addEventListener("click", () => { fecharMais(false); if (bloco) setTimeout(() => irAoBloco(bloco), 80); });
+      caixa.append(a);
+    });
+    if (!achadas.length) { const p = document.createElement("p"); p.className = "dica"; p.textContent = "Nada com esse nome. Tente outra palavra."; caixa.append(p); }
+  }
+  function irAoBloco(id) {
+    const alvo = porId(id);
+    if (!alvo) return;
+    for (let d = alvo.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+    (alvo.getClientRects().length ? alvo : alvo.parentElement).scrollIntoView({ block: "start" });
+  }
+
   function maisAberto() { const p = porId("menuMais"); return Boolean(p) && !p.hidden; }
 
   function abrirMais() {
     const painel = porId("menuMais");
     if (!painel) return;
+    porId("buscaMais").value = ""; procurarFuncao();
     painel.hidden = false;
     porId("maisFundo").hidden = false;
     botoesMais().forEach((b) => b.setAttribute("aria-expanded", "true"));
@@ -185,8 +228,7 @@
 
   // Mantém o Tab dentro do painel enquanto ele está aberto
   function prenderFoco(ev) {
-    const itens = linksDoMais();
-    if (!itens.length) return;
+    const itens = [porId("buscaMais")].concat(linksDoMais());
     const primeiro = itens[0], ultimo = itens[itens.length - 1];
     if (ev.shiftKey && document.activeElement === primeiro) { ev.preventDefault(); ultimo.focus(); }
     else if (!ev.shiftKey && document.activeElement === ultimo) { ev.preventDefault(); primeiro.focus(); }
@@ -222,6 +264,9 @@
       if (ev.key === "Escape") { ev.preventDefault(); fecharMais(true); }
       else if (ev.key === "Tab") prenderFoco(ev);
     });
+
+    porId("buscaMais").addEventListener("input", procurarFuncao);
+    porId("buscaMais").addEventListener("keydown", (ev) => { const a = porId("achadosMais").querySelector("a"); if (ev.key === "Enter" && a) { ev.preventDefault(); a.click(); } });
 
     // Voltar / Avançar do navegador e links com #/rota
     window.addEventListener("hashchange", () => seguirEndereco(true));

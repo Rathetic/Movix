@@ -2330,3 +2330,37 @@ label { margin-top: 16px; }
   .financeiro .relatorio .periodo h3 ~ p.l:not(p.l ~ p.l) { grid-column: 3 / -1; }
 }
 @media (max-width: 340px) { .gar-numeros > p:not(.dica) > span:last-child, .graf-totais > p:not(.dica):not(:last-of-type) > span:last-child { font-size: var(--fs-sm); } .gar-numeros > p:not(.dica), .graf-totais > p:not(.dica) { padding-inline: 8px; } }
+
+/* === Rodada de 29/12: dias do Início, atalhos, prévias de texto e busca do menu Mais === */
+.ola-dupla { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+.ola-dupla .ola-registrar { justify-content: center; gap: var(--sp-2); padding: 0 var(--sp-3); font-weight: 700; color: var(--texto); }
+.ola-ganho .icone { color: var(--verde); } .ola-despesa .icone { color: var(--vermelho); }
+.ola-dias { padding: var(--sp-4); border: 1px solid var(--vidro-linha); border-radius: var(--raio); background: var(--vidro-1); }
+.ola-dias > p { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--texto-suave); }
+.ola-dias strong { color: var(--texto); font-size: var(--fs-base); font-variant-numeric: tabular-nums; }
+.ola-barras { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-1); margin-top: var(--sp-3); }
+.ola-dia { display: grid; gap: var(--sp-1); min-height: 48px; margin: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--texto-suave); font: inherit; cursor: pointer; }
+.ola-dia:disabled { cursor: default; opacity: .55; }
+.ola-trilho { position: relative; display: block; width: 100%; max-width: 40px; height: 72px; margin-inline: auto; border-radius: 8px; background: rgba(255, 255, 255, .06); overflow: hidden; }
+.ola-cheio { position: absolute; inset-inline: 0; border-radius: 8px; background: var(--verde); } .negativo > .ola-trilho > .ola-cheio { background: var(--vermelho); }
+.ola-dia small { font-size: var(--fs-xs); } .ola-hoje small { color: var(--texto); font-weight: 700; }
+#olaCompara { color: var(--texto-suave); }
+.alerta-barra { height: 8px; margin-top: var(--sp-2); }
+.toast-botao { min-height: 32px; margin: 0 0 0 var(--sp-3); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: #fff; color: #14101f; font: inherit; font-size: var(--fs-sm); font-weight: 700; cursor: pointer; }
+.toast.mostrar:has(.toast-botao) { display: flex; align-items: center; pointer-events: auto; }
+.atalhos-mov { margin-top: var(--sp-4); }
+.previa-texto { margin: var(--sp-3) 0 var(--sp-4); padding: var(--sp-4); border-radius: 20px 20px 20px 8px; background: #14392f; color: #eafff6; font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fin-enviar { margin-top: var(--sp-4); }
+.contas-mes { margin: var(--sp-3) 0 var(--sp-4); } .contas-mes .barra { margin-top: 0; } .contas-mes p { margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--texto-suave); }
+.cat-titulo { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-base); }
+.graficos #graficoCategorias .cat-ganho .cat-topo span:last-child { color: var(--verde); }
+#acoesCatalogo details { margin-top: var(--sp-4); } #previaReajuste { max-height: 240px; overflow-y: auto; } #previaReajuste span + span { flex: none; font-variant-numeric: tabular-nums; }
+.receber-tudo .subtitulo { margin: var(--sp-4) 0 var(--sp-2); } .receber-tudo .rec-forma { flex: 1 1 100%; }
+.flex-resultado { margin-top: var(--sp-3); font-weight: 700; } .flex-resultado:empty { display: none; }
+.menu-mais .mais-busca { width: 100%; box-sizing: border-box; margin: 0 0 var(--sp-3); }
+.mais-achados { display: grid; gap: var(--sp-2); }
+.mais-achados a { display: flex; align-items: center; min-height: 48px; padding: 0 var(--sp-4); border: 1px solid var(--vidro-linha); border-radius: var(--r-lg); background: var(--vidro-2); color: var(--texto); font-weight: 600; text-decoration: none; }
+.valores-ocultos :is(#olaCompara, #olaDiasTotal, #olaDiasBarras, #textoContasMes, #resumoPrevia) { filter: blur(9px); user-select: none; }
+@media (max-width: 340px) { .ola-dupla .ola-registrar { font-size: var(--fs-sm); } }
+.ag-proximos { margin-top: var(--sp-3); } #recReajuste .dica { margin: var(--sp-3) 0; } #recFlex .dica { margin-top: var(--sp-2); }
+.fin-metas .btn-link[id^="btnSugerir"] { display: block; min-height: 48px; margin: var(--sp-2) auto 0; color: var(--violeta-claro); }

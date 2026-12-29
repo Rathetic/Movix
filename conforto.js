@@ -123,10 +123,22 @@ function acoesDoCliente(c) {
   const litros = $("litrosCombDespesa"), pago = $("valorAbastecimento"), saida = $("precoPorLitro");
   const mostrar = () => {
     const l = parseFloat(litros.value), v = parseFloat(pago.value);
-    saida.textContent = l > 0 && v > 0 ? "Isso dá " + formatarMoeda(arred(v / l)) + " por litro." : "";
+    const preco = l > 0 && v > 0 ? arred(v / l) : 0, ultimo = maisRecentes(extras.combustivel.filter((c) => c.veiculoId === veiculoAtivo && c.preco > 0))[0];
+    const dif = preco && ultimo ? arred(preco - ultimo.preco) : 0;
+    saida.textContent = preco ? "Isso dá " + formatarMoeda(preco) + " por litro." + (!ultimo ? "" : dif === 0 ? " O mesmo preço do último abastecimento." : " " + formatarMoeda(Math.abs(dif)) + (dif > 0 ? " mais caro" : " mais barato") + " que no último abastecimento.") : "";
   };
   [litros, pago].forEach((c) => c.addEventListener("input", mostrar));
   $("formAbastecimento").addEventListener("submit", () => setTimeout(mostrar, 400));
+}
+
+/* ---------- 7b. Álcool ou gasolina: a regra dos 70% ---------- */
+{
+  const mostrar = () => {
+    const a = parseFloat($("flexAlcool").value), g = parseFloat($("flexGasolina").value), certo = a > 0 && g > 0, parte = Math.round(a * 100) / Math.round(g * 100);
+    $("flexResultado").textContent = !certo ? "" : (Math.abs(parte - .7) < 1e-9 ? "Dá no mesmo." : parte < .7 ? "Vá de álcool." : "Vá de gasolina.") + " O álcool custa " + formatarNumero(Math.round(parte * 1000) / 10) + "% do preço da gasolina."
+      + (parte - .7 > 1e-9 ? " Ele compensaria até " + formatarMoeda(Math.floor(Math.round(g * 100) * 7 / 10) / 100) + "." : "");
+  };
+  ["flexAlcool", "flexGasolina"].forEach((id) => $(id).addEventListener("input", mostrar));
 }
 
 /* ---------- 8. Índice da Ajuda ---------- */

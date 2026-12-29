@@ -167,6 +167,16 @@ function renderizarContas() {
   const total = arred(abertas.reduce((s, x) => s + x.conta.valor, 0));
   $("resumoContas").textContent = !extras.contas.length ? "Cadastre aluguel, internet ou parcelas uma vez só. Todo mês elas aparecem aqui para você lançar com um toque."
     : abertas.length ? (abertas.length === 1 ? "1 conta para lançar" : abertas.length + " contas para lançar") + " • " + formatarMoeda(total) : "Nenhuma conta em aberto. 👍";
+  // O mês atual inteiro: o que já foi lançado (pelo valor pago) e o que ainda falta (pelo valor da conta)
+  let pago = 0, falta = 0;
+  extras.contas.filter((c) => c.inicio <= atual && ultimoMes(c) >= atual).forEach((c) => {
+    const s = situacaoDoMes(c, atual, ids), m = s === "lancado" && movimentacoes.find((x) => x.id === c.feitos[atual] || x.id === idDoLancamento(c, atual));
+    if (s === "aberto") falta += c.valor; else if (m) pago += m.valor;
+  });
+  pago = arred(pago); falta = arred(falta);
+  $("contasDoMes").hidden = !(pago + falta > 0);
+  $("barraContas").style.width = (pago / (pago + falta || 1)) * 100 + "%";
+  $("textoContasMes").textContent = "Em " + nomeDoMes(atual) + ": " + formatarMoeda(pago) + " de " + formatarMoeda(arred(pago + falta)) + " já lançados.";
   $("recListaContas").hidden = !extras.contas.length;
   $("contagemContas").textContent = "Contas cadastradas (" + extras.contas.length + ")";
   lista.innerHTML = "";
