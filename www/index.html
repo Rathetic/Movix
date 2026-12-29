@@ -1788,7 +1788,7 @@
             <p id="textoExclusaoEmail" class="dica">Você pode pedir a exclusão da conta por e-mail.</p>
             <ul class="lista-exclusao">
               <li>Envie o pedido a partir do e-mail desta conta: é assim que o Movix confirma que a conta é sua.</li>
-              <li>A conta e os dados dela no servidor (receitas, despesas, veículos, jornadas e metas) são apagados em até 30 dias depois do pedido confirmado, sem volta. Você recebe a confirmação por e-mail.</li>
+              <li>A conta e os dados dela no servidor (receitas, despesas, veículos, jornadas, metas, clientes e serviços) são apagados em até 30 dias depois do pedido confirmado, sem volta. Você recebe a confirmação por e-mail.</li>
               <li>Excluir a conta não cancela uma assinatura da Google Play: cancele a renovação na Google Play, em Pagamentos e assinaturas.</li>
               <li>Os dados que estão neste aparelho continuam aqui.</li>
             </ul>
@@ -1801,7 +1801,7 @@
             <form id="formExcluirConta" class="espaco-topo" hidden novalidate>
               <ul class="lista-exclusao">
                 <li>A conta é bloqueada agora e você sai de todos os aparelhos.</li>
-                <li>Em 30 dias, receitas, despesas, veículos, jornadas e metas são apagados do servidor, sem volta. Até lá, para desistir, entre de novo e toque em "Cancelar a exclusão".</li>
+                <li>Em 30 dias, a conta e todos os dados dela (receitas, despesas, veículos, jornadas, metas, clientes e serviços) são apagados do servidor, sem volta. Até lá, para desistir, entre de novo e toque em "Cancelar a exclusão".</li>
                 <li>Se você tem assinatura, a renovação é cancelada agora, sem reembolso automático.</li>
                 <li>Os registros de pagamento ficam guardados sem o seu nome, por obrigação fiscal.</li>
                 <li>Os dados que estão neste aparelho continuam aqui.</li>
@@ -1822,6 +1822,9 @@
           <p class="dica dica-bloco">Os dados continuam salvos neste aparelho e funcionam sem internet.</p>
           <p class="dica" id="dicaContas">Usa mais de uma conta? Saia e entre com a outra: cada uma tem os seus registros e a sua sincronização.</p>
           <button type="button" id="btnSair" class="btn-secundario btn-largo"><svg class="icone" aria-hidden="true"><use href="#i-log-out"/></svg> Sair da conta</button>
+          <button type="button" id="btnSairTodos" class="btn-secundario btn-largo espaco-topo"><svg class="icone" aria-hidden="true"><use href="#i-log-out"/></svg> Sair de todos os aparelhos</button>
+          <p class="dica">Perdeu, vendeu ou emprestou um celular com a sua conta aberta? Encerre todos os acessos de uma vez. Um aparelho que estava em uso pode levar até 1 hora para sair.</p>
+          <p id="mensagemSairTodos" class="aviso erro-msg" role="alert"></p>
         </div>
       </div>
 
