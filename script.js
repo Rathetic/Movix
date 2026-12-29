@@ -1181,9 +1181,9 @@ function importarBackup(arquivo) {
     if (!(await protegerAntes("pre_importacao", "importação de backup"))) { mostrarAvisoBackup("Importação cancelada. Nada foi alterado.", true); return; }
     const preferencias = [CHAVE_META, CHAVE_META_MENSAL, CHAVE_REMUNERACAO, CHAVE_PERFIL, CHAVE_FIDELIDADE, CHAVE_VEICULO_ATIVO].map((c) => [c, lerChave(c)]);
     const antesDaImportacao = { metaSemanal, metaMensal, remuneracao, perfilProfissional, programaFidelidade, programaSalvo, veiculoAtivo };
-    let falhaRemuneracao = false, adicionados = 0, ignorados = 0;
+    let falhaRemuneracao = false, adicionados = 0, ignorados = 0, outros = 0;
     const erroGravacao = await gravarOuDesfazer(() => {
-    importarExtras(pacote);
+    outros = importarExtras(pacote);
     // perfil profissional (etapa 2): só preenche se este aparelho ainda não tem um (importação aditiva)
     if (!perfilProfissional && normalizarPerfil(pacote.perfil)) definirPerfil(normalizarPerfil(pacote.perfil), { manterData: true });
 
@@ -1238,6 +1238,7 @@ function importarBackup(arquivo) {
     mostrarAvisoBackup(
       adicionados + " movimentações importadas" +
       (ignorados > 0 ? " (" + ignorados + " ignoradas: repetidas ou inválidas)." : ".") +
+      (outros > 0 ? " Também " + (outros === 1 ? "entrou 1 registro" : "entraram " + outros + " registros") + " das outras telas (clientes, serviços, garagem, turnos e o que mais havia no arquivo)." : "") +
       (falhaRemuneracao ? " A remuneração não foi importada porque não foi possível gravar a configuração neste aparelho." : ""),
       falhaRemuneracao
     );
@@ -1653,6 +1654,7 @@ async function aoRegistrarAbastecimento(ev) {
   if (erro) return aviso("mensagemAbastecimento", erro, true);
   const id = gerarId(), kmFinal = Number($("kmCombDespesa").value), kmInicial = obterKmInicialAbastecimento(kmFinal);
   const litros = Number($("litrosCombDespesa").value), distancia = arred(kmFinal - kmInicial);
+  if (!kmConfirmado(kmFinal)) return aviso("mensagemAbastecimento", "Confira o KM atual. Nada foi registrado.", true);
   const seguinte = proximoAbastecimento(veiculoAtivo, kmFinal), noMeio = seguinte && seguinte.kmInicial < kmFinal;
   if (kmFinal < kmAtual() && !confirm(formatarNumero(kmFinal) + " km é menor que o último KM deste veículo (" + formatarNumero(kmAtual()) + " km). É um abastecimento que você esqueceu de registrar?"
     + (noMeio ? " O trecho do abastecimento seguinte, de " + formatarData(seguinte.data) + ", passa a começar em " + formatarNumero(kmFinal) + " km." : ""))) return;
@@ -1744,6 +1746,9 @@ function renderizarEstimativas() {
 // Maior quilometragem já registrada (abastecimentos e manutenções)
 // (kmAtual agora é calculado por veículo, na seção 6.3)
 
+// Um dígito a mais no km (450000 no lugar de 45000) venceria todos os lembretes: salto grande pede confirmação
+const kmConfirmado = (km) => !(kmAtual() > 0 && km - kmAtual() > KM_SALTO_CONFIRMAR) || confirm(formatarNumero(km) + " km fica " + formatarNumero(arred(km - kmAtual())) + " km acima do último KM deste veículo (" + formatarNumero(kmAtual()) + " km). O número está certo?");
+
 async function aoSalvarManutencao(ev) {
   ev.preventDefault();
   const tipo = $("tipoManut").value, desc = $("descManut").value.trim();
@@ -1754,6 +1759,7 @@ async function aoSalvarManutencao(ev) {
   if (!isFinite(valor) || valor < 0) return aviso("mensagemManut", "Informe o valor (pode ser 0).", true);
   if (!isFinite(km) || km < 0) return aviso("mensagemManut", "Informe a quilometragem do veículo.", true);
   if (!data) return aviso("mensagemManut", "Informe a data.", true);
+  if (!kmConfirmado(km)) return aviso("mensagemManut", "Confira a quilometragem. Nada foi registrado.", true);
 
   const item = { id: gerarId(), tipo, descricao: desc || tipo, valor: arred(valor), km, data, veiculoId: veiculoAtivo };
   if (isFinite(intervaloKm) && intervaloKm > 0) item.proxKm = km + intervaloKm;
@@ -1813,6 +1819,10 @@ function prepararManutencao(m) {
   $("descManut").value = m.descricao === m.tipo ? "" : m.descricao;
   if (kmAtual() > 0) $("kmManut").value = kmAtual();
   $("dataManut").value = dataParaTexto(new Date());
+  // o próximo aviso vem com o mesmo intervalo do anterior: sem isso, registrar "Já fiz" apagava o lembrete
+  const passoKm = arred(m.proxKm - m.km), passoDias = m.proxData && m.data ? Math.round((dataDoTexto(m.proxData) - dataDoTexto(m.data)) / 86400000) : 0;
+  $("lembreteKm").value = passoKm > 0 ? passoKm : "";
+  $("lembreteData").value = passoDias > 0 ? deslocar(dataParaTexto(new Date()), passoDias) : "";
   $("formManutencao").scrollIntoView({ block: "center" });
   $("valorManut").focus({ preventScroll: true });
 }
@@ -2311,11 +2321,12 @@ function importarExtras(pacote) {
       && !extras.combustivel.some((c) => c.veiculoId === padrao.id) && !extras.estimativas.some((c) => c.veiculoId === padrao.id) && !extras.manutencoes.some((m) => m.veiculoId === padrao.id)) {
     extras.veiculos = [];
   }
+  let entraram = 0;
   Object.keys(extras).forEach((nome) => {
     const lista = nome === "veiculos" ? veiculosDoBackup : Array.isArray(pacote[nome]) ? pacote[nome] : [];
     const ids = new Set(extras[nome].map((i) => i.id));
     lista.forEach((i) => {
-      if (itemExtraValido(nome, i) && !ids.has(i.id)) { extras[nome].push(i); ids.add(i.id); }
+      if (itemExtraValido(nome, i) && !ids.has(i.id)) { extras[nome].push(i); ids.add(i.id); if (nome !== "turnoFontes") entraram++; }
     });
     if (nome === "veiculos") {                       // veículo que já existia e veio no backup: o km só sobe, os demais campos não mudam
       const noBackup = new Set(veiculosDoBackup.map((v) => v.id));
@@ -2346,6 +2357,7 @@ function importarExtras(pacote) {
   extras.turnos.forEach((t) => { if (t.veiculoId && !idsVeiculos.has(t.veiculoId)) { t.veiculoId = null; soltos = true; } });
   if (soltos) salvarExtras("turnos");                // turno importado de um veículo que não veio no backup
   prepararVeiculos(); // liga registros importados sem veículo ao veículo padrão
+  return entraram;
 }
 
 /* ---------- 6.3 Passo 2: garagem, turno ao vivo, metas, resumo e alertas ---------- */
@@ -4448,11 +4460,12 @@ function renderizarDesempenho() {
   const box = $("blocoDesempenho"), p = obterPeriodos(), hoje = dataParaTexto(new Date());
   box.innerHTML = "";
   const lucro = (i, f) => calcularTotais(i, f).lucro;
-  const h = new Date(), mesAntes = [dataParaTexto(new Date(h.getFullYear(), h.getMonth() - 1, 1)), dataParaTexto(new Date(h.getFullYear(), h.getMonth(), 0))];
+  // semana e mês ainda estão correndo: comparam com os mesmos dias do anterior, como no Início e nos Gráficos
+  const parcial = (rotulo, qual, inicio) => { const c = mesmosDias(qual); return linhaComparacao(rotulo, c ? c.a.lucro : lucro(inicio, hoje), c ? c.b.lucro : 0); };
   box.append(
     linhaComparacao("Hoje x ontem", lucro(hoje, hoje), lucro(deslocar(hoje, -1), deslocar(hoje, -1))),
-    linhaComparacao("Semana x anterior", lucro(p[1].inicio, p[1].fim), lucro(deslocar(p[1].inicio, -7), deslocar(p[1].inicio, -1))),
-    linhaComparacao("Mês x anterior", lucro(p[2].inicio, p[2].fim), lucro(mesAntes[0], mesAntes[1]))
+    parcial("Semana x mesmos dias da anterior", "semana", p[1].inicio),
+    parcial("Mês x mesmos dias do anterior", "mes", p[2].inicio)
   );
   const dias = agruparMovimentacoes("dia"), chaves = Object.keys(dias);
   if (!chaves.length) return box.append(el("p", "dica", "Registre movimentações para ver médias e o melhor dia da semana."));
