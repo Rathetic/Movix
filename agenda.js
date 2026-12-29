@@ -275,7 +275,7 @@ function renderizarSemana() {
     b.type = "button";
     b.dataset.dia = dia;
     b.setAttribute("aria-pressed", String(dia === diaDaAgenda));
-    b.setAttribute("aria-label", DIAS_LONGOS[i] + ", " + formatarData(dia) + (n ? ", " + n + (n === 1 ? " horário" : " horários") : ", livre"));
+    b.setAttribute("aria-label", DIAS_CURTOS[i] + " " + dataDe(dia).getDate() + (n ? " " + n : "") + ", " + DIAS_LONGOS[i] + ", " + formatarData(dia) + (n ? ", " + n + (n === 1 ? " horário" : " horários") : ", livre"));
     b.append(el("small", "", DIAS_CURTOS[i]), el("strong", "", String(dataDe(dia).getDate())), el("span", "ag-qtd", n ? String(n) : ""));
     box.append(b);
   }

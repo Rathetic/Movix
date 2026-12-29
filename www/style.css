@@ -11,10 +11,10 @@
    ===================================================== */
 
 /* ===== 0. Fonte Inter (local, subconjunto latino; font-display: swap evita texto invisível) ===== */
-@font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/inter-400.woff") format("woff"); }
-@font-face { font-family: "Inter"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/inter-600.woff") format("woff"); }
-@font-face { font-family: "Inter"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/inter-700.woff") format("woff"); }
-@font-face { font-family: "Inter"; font-style: normal; font-weight: 800; font-display: swap; src: url("fonts/inter-800.woff") format("woff"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/inter-400.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/inter-600.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/inter-700.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 800; font-display: swap; src: url("fonts/inter-800.woff2") format("woff2"); }
 
 /* Atributo hidden sempre vence: sem isto, regras como .botoes-backup { display: grid } ou .tooltip { display: grid }
    deixavam elementos "escondidos" pelo JavaScript visíveis. */
@@ -2364,3 +2364,53 @@ label { margin-top: 16px; }
 @media (max-width: 340px) { .ola-dupla .ola-registrar { font-size: var(--fs-sm); } }
 .ag-proximos { margin-top: var(--sp-3); } #recReajuste .dica { margin: var(--sp-3) 0; } #recFlex .dica { margin-top: var(--sp-2); }
 .fin-metas .btn-link[id^="btnSugerir"] { display: block; min-height: 48px; margin: var(--sp-2) auto 0; color: var(--violeta-claro); }
+
+/* === Varredura de 29/12: listas mais curtas, atalhos da tela, avisos em partes e leitura === */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+input[type="checkbox"] { width: 1.25rem; height: 1.25rem; flex: none; accent-color: var(--violeta); }
+.btn-editar { color: #b894ff; }
+.so-primeiros > :nth-child(n + 5) { display: none; }
+#btnTodosAlertas { display: block; min-height: 48px; margin: var(--sp-2) auto 0; color: var(--violeta-claro); } #btnTodosAlertas[hidden] { display: none; }
+.ir-para { margin: 0; } .ir-para button { min-width: 0; color: var(--texto); font-weight: 600; } .ir-para button[hidden] { display: none; }
+.jor-card, #blocoMetas { scroll-margin-top: 88px; }
+.acoes-objetivo > .cof-atalhos button { margin: 0; border-radius: var(--r-pill); }
+/* entrar e criar conta: título do que a pessoa vai fazer e explicação curta */
+.auth-titulo { margin: 0 0 var(--sp-2); font-size: var(--fs-lg); line-height: 1.2; }
+.conta:has(#contaVisitante:not([hidden])) > .jor-cabecalho { display: none; }
+html:not(.tela-auth) .conta:has(#contaVisitante:not([hidden])) > .jor-cabecalho { display: flex; }
+.auth-saiba > summary { display: flex; align-items: center; min-height: 48px; color: var(--violeta-claro); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; list-style: none; text-decoration: underline; text-underline-offset: 3px; }
+.auth-saiba > summary::-webkit-details-marker { display: none; }
+.auth-saiba[open] { margin-bottom: var(--sp-3); }
+/* Sobre: respiro entre os assuntos e links fáceis de tocar */
+.sobre .jor-card > :not(:first-child).jor-secao { margin-top: var(--sp-5); }
+.sobre-dados dd a { display: inline-flex; align-items: center; min-height: 48px; }
+/* Recebimentos: o que falta receber dos clientes vem logo depois do resumo */
+#sec-recebimentos .rec-resumo { order: 0; } #sec-recebimentos .rec-atendimentos { order: 2; } #sec-recebimentos .rec-saldos { order: 1; } #sec-recebimentos .rec-pagamento { order: 3; } #sec-recebimentos .rec-fontes { order: 4; }
+@media (max-width: 899px) { #sec-recebimentos .rec-atendimentos { order: 1; } #sec-recebimentos .rec-saldos { order: 2; } }
+@media (min-width: 900px) {
+  #sec-recebimentos:not(.so-atendimentos) .serv-col { display: contents; }
+  #sec-recebimentos:not(.so-atendimentos) :is(.rec-pagamento, .rec-fontes) { grid-column: 1 / -1; }
+  #sec-recebimentos #listaAtendAReceber:has(> .item + .item) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); } #sec-recebimentos #listaAtendAReceber > .item { margin: 0; }
+  #sec-recebimentos #listaAtendAReceber > .item:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (max-width: 700px) {
+  .jor-card, #blocoMetas { scroll-margin-top: 16px; }
+  .rodape { padding-bottom: var(--sp-4); }
+  .card { min-height: 88px; } .card-lucro { min-height: 104px; }
+  /* nome e valor na mesma linha; os detalhes embaixo, na largura toda; os botões depois */
+  :is(.servicos, .clientes, .fin-contas, .recebimentos) .item.com-acoes:not(.ag-item):has(> .info + .valor:not(:empty)) { justify-content: flex-start; column-gap: 8px; }
+  :is(.servicos, .clientes, .fin-contas, .recebimentos) .item.com-acoes:not(.ag-item):has(> .info + .valor:not(:empty)) > .info { display: contents; }
+  :is(.servicos, .clientes, .fin-contas, .recebimentos) .item.com-acoes:not(.ag-item):has(> .info + .valor:not(:empty)) > .info > strong { flex: 1 1 calc(100% - 128px); min-width: min-content; overflow-wrap: break-word; }
+  :is(.servicos, .clientes, .fin-contas, .recebimentos) .item.com-acoes:not(.ag-item) > .info + .valor:not(:empty) { order: 1; flex: 0 1 auto; min-width: 0; max-width: 120px; margin-left: auto; align-self: flex-start; line-height: 24px; text-align: right; }
+  :is(.servicos, .clientes, .fin-contas, .recebimentos) .item.com-acoes:not(.ag-item):has(> .info + .valor:not(:empty)) > .info > :not(strong) { order: 2; flex: 1 1 100%; }
+  :is(.servicos, .clientes, .fin-contas, .recebimentos) .item.com-acoes:not(.ag-item):has(> .info + .valor:not(:empty)) > :not(.info, .valor) { order: 3; }
+  .servicos:not(.ferramentas) .item.com-acoes:not(.ag-item) { column-gap: 4px; } .servicos:not(.ferramentas) .item.com-acoes:not(.ag-item) > button { padding-inline: 4px; }
+  #listaOrcamentos .item.com-acoes > button { flex: 1 1 calc(33.3% - 8px); min-width: 0; padding-inline: 4px; font-size: var(--fs-xs); line-height: 16px; }
+  #listaOrcamentos .item.com-acoes:has(> button:nth-last-of-type(4):first-of-type) > button { flex-basis: calc(50% - 8px); }
+  #listaOrcamentos .item.com-acoes > .or-ver { flex: 1 1 100%; }
+  /* Assistente: as sugestões cabem acima do campo de escrever */
+  .as-movix:has(> .as-exemplos) { max-width: 100%; width: 100%; }
+  .as-exemplos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .as-exemplo { justify-content: center; padding-inline: 8px; text-align: center; }
+}
+/* barra de baixo: cada nome usa o espaço de que precisa, com letra maior (em telas mais estreitas fica como era) */
+@media (min-width: 356px) and (max-width: 700px) { .menu-inferior { display: flex; } .menu-inferior a { flex: 1 1 auto; min-width: 45px; padding-inline: 2px; font-size: var(--fs-xs); letter-spacing: -.04em; } }

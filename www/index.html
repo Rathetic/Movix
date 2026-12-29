@@ -41,8 +41,8 @@
   <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=37">
-  <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="style.css?v=38">
+  <link rel="preload" href="fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
   <script src="config.js"></script>
   <script src="capacitor.js"></script>
   <script>
@@ -119,7 +119,7 @@
   <!-- LOBBY: tela inicial para quem não está logado (conteúdo ilustrativo, sem dados reais) -->
   <div id="lobby" class="lobby">
     <header class="lobby-topo lobby-largo">
-      <img src="img/logo-movix-finance-540.png" width="540" height="317" alt="MOVIX Finance" fetchpriority="high">
+      <img src="img/logo-movix-finance-540.webp" width="540" height="317" alt="MOVIX Finance" fetchpriority="high">
       <nav aria-label="Página inicial">
         <button type="button" id="lobbyVerPlanos" class="lobby-pilula" data-so-venda hidden>Planos</button>
         <button type="button" id="lobbyEntrar" class="lobby-pilula">Entrar</button>
@@ -245,7 +245,7 @@
 
   <header class="topo">
     <a class="topo-avatar" href="#/conta" aria-label="Minha conta"></a>
-    <h1 class="topo-marca"><img src="img/logo-movix-finance-540.png" width="540" height="317" alt="MOVIX Finance" decoding="async"></h1>
+    <h1 class="topo-marca"><img src="img/logo-movix-finance-540.webp" width="540" height="317" alt="MOVIX Finance" decoding="async"></h1>
     <button type="button" id="btnOcultar" class="topo-olho" aria-pressed="false" aria-label="Esconder valores"><svg class="icone" aria-hidden="true"><use href="#i-eye"/></svg></button>
     <a class="topo-planos" id="topoPlanos" href="#/planos" hidden>Planos <svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg></a>
   </header>
@@ -253,7 +253,7 @@
   <!-- NAVEGAÇÃO (etapa 2). Computador/tablet: menu em cima. Celular: barra inferior. Os dois abrem o mesmo painel "Mais".
        Cada link usa o endereço #/rota; o nav.js mostra só a página escolhida (ver data-pagina nas seções). -->
   <nav class="menu" id="menuTopo" aria-label="Navegação principal">
-    <div class="brand"><img src="img/logo-movix-finance-540.png" width="540" height="317" alt="MOVIX Finance" decoding="async"></div>
+    <div class="brand" role="heading" aria-level="1"><img src="img/logo-movix-finance-540.webp" width="540" height="317" alt="MOVIX Finance" decoding="async"></div>
     <a href="#/inicio" data-rota="inicio">Início</a>
     <a href="#/jornada" data-rota="jornada">Jornada</a>
     <a href="#/servicos" data-rota="servicos">Serviços</a>
@@ -422,6 +422,7 @@
     <section data-pagina="inicio" class="painel" id="sec-alertas" data-com-registro>
       <h2><svg class="icone" aria-hidden="true"><use href="#i-bell"/></svg> Central de alertas</h2>
       <ul id="listaAlertas" class="historico"></ul>
+      <button type="button" id="btnTodosAlertas" class="btn-link" aria-controls="listaAlertas" aria-expanded="false" hidden></button>
     </section>
 
 
@@ -708,7 +709,7 @@
             <ul class="sugestoes" id="freteSugDestino" hidden></ul>
           </div>
           <div id="freteBlocoAuto">
-            <button type="button" class="btn-secundario" id="freteCalcular">Calcular distância</button>
+            <button type="button" class="btn-principal" id="freteCalcular">Calcular distância</button>
           </div>
           <div id="freteBlocoManual" hidden>
             <label for="freteDistManual">Distância de ida (km)</label>
@@ -1564,13 +1565,6 @@
           </details>
           <ul id="listaPagamentosFonte" class="historico"></ul>
         </div>
-        <div class="jor-card rec-atendimentos" data-modulo="servicos">
-          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg> Atendimentos a receber</h3>
-          <p id="totalAtendAReceber" class="rec-total"></p>
-          <div id="receberTudo" class="receber-tudo" hidden></div>
-          <ul id="listaAtendAReceber" class="historico"></ul>
-          <p id="dicaSemFontes" class="dica" hidden>Também recebe de aplicativo ou empresa por turno? Ligue a Jornada em <a href="#/conta">Conta</a> e as fontes de recebimento aparecem aqui.</p>
-        </div>
         </div>
         <div class="serv-col">
         <div class="jor-card rec-saldos">
@@ -1612,6 +1606,13 @@
           <ul id="listaFontes" class="historico"></ul>
         </div>
         </div>
+        <div class="jor-card rec-atendimentos" data-modulo="servicos">
+          <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-scissors"/></svg> Atendimentos a receber</h3>
+          <p id="totalAtendAReceber" class="rec-total"></p>
+          <div id="receberTudo" class="receber-tudo" hidden></div>
+          <ul id="listaAtendAReceber" class="historico"></ul>
+          <p id="dicaSemFontes" class="dica" hidden>Também recebe de aplicativo ou empresa por turno? Ligue a Jornada em <a href="#/conta">Conta</a> e as fontes de recebimento aparecem aqui.</p>
+        </div>
       </div>
     </section>
 
@@ -1631,7 +1632,7 @@
             <div><label for="nomeObjetivo">Objetivo</label><input type="text" id="nomeObjetivo" maxlength="40" placeholder="Ex.: Reserva de emergência"></div>
             <div><label for="metaObjetivo">Valor desejado (R$)</label><input type="number" id="metaObjetivo" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00"></div>
           </div>
-          <button type="submit" class="btn-secundario btn-largo-topo">Criar objetivo</button>
+          <button type="submit" class="btn-principal btn-largo-topo">Criar objetivo</button>
         </form>
         <p id="mensagemCofrinho" class="aviso" role="status"></p>
       </div>
@@ -1680,7 +1681,7 @@
     <!-- 6. BACKUP: exportar e importar dados em arquivo -->
     <!-- CONTA (Fase 3.2; etapa 11: redesign visual; ids preservados) -->
     <section data-pagina="conta" class="conta" id="sec-conta">
-      <div class="auth-logo"><img src="img/logo-movix-finance-540.png" width="540" height="317" alt="MOVIX Finance" decoding="async"></div>
+      <div class="auth-logo" role="heading" aria-level="1"><img src="img/logo-movix-finance-540.webp" width="540" height="317" alt="MOVIX Finance" decoding="async"></div>
       <button type="button" id="authVoltar" class="btn-link so-lobby"><svg class="icone" aria-hidden="true"><use href="#i-arrow-left"/></svg> Voltar</button>
 
       <header class="jor-cabecalho">
@@ -1692,7 +1693,12 @@
       <p id="contaAviso" class="alerta" hidden></p>
 
       <div id="contaVisitante" hidden>
-        <p class="dica">Ao entrar, os registros deste aparelho (movimentações, veículos, turnos, Cofrinho e metas) passam a ficar guardados na sua conta e aparecem nos seus outros aparelhos, automaticamente. Você pode pausar quando quiser. Clientes, serviços e atendimentos só vão se você ligar essa opção.</p>
+        <h2 id="tituloAuth" class="auth-titulo">Entrar na sua conta</h2>
+        <p class="dica">Ao entrar, os registros deste aparelho ficam guardados na sua conta e aparecem nos seus outros aparelhos.</p>
+        <details class="auth-saiba">
+          <summary>O que vai para a conta?</summary>
+          <p class="dica">Movimentações, veículos, turnos, Cofrinho e metas vão automaticamente. Você pode pausar quando quiser. Clientes, serviços e atendimentos só vão se você ligar essa opção.</p>
+        </details>
         <div class="abas" id="abasConta">
           <button type="button" class="aba ativa" data-modo="entrar">Entrar</button>
           <button type="button" class="aba" data-modo="criar">Criar conta</button>
@@ -2362,8 +2368,8 @@
     <section data-pagina="sobre" class="sobre" id="sec-sobre">
 
       <div class="jor-card sobre-marca">
-        <img src="img/logo-movix-finance-540.png" width="540" height="317" alt="MOVIX Finance" decoding="async" loading="lazy">
-        <h2>MOVIX</h2>
+        <img src="img/logo-movix-finance-540.webp" width="540" height="317" alt="MOVIX Finance" decoding="async" loading="lazy">
+        <h2 class="sr-only">Sobre o Movix</h2>
         <p class="sobre-slogan">Sua jornada. Seu dinheiro. Seu controle.</p>
         <p class="sobre-versao">Versão <span id="versaoApp">1.2.0</span></p>
       </div>
@@ -2387,8 +2393,13 @@
           <li>Cofrinho e metas</li>
           <li>Recordes e indicadores</li>
           <li>Perfis profissionais e módulos</li>
-          <li>Serviços e atendimentos</li>
+          <li>Serviços, atendimentos e recibos</li>
+          <li>Agenda de horários</li>
+          <li>Orçamentos e ferramentas da profissão</li>
           <li>Clientes e histórico</li>
+          <li>Contas que se repetem</li>
+          <li>Assistente para perguntar sobre os seus números</li>
+          <li>Gráficos e planilha</li>
           <li>Programa de fidelidade</li>
         </ul>
         <h3 class="jor-secao"><svg class="icone" aria-hidden="true"><use href="#i-user"/></svg> Para quem</h3>

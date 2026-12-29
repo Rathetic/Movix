@@ -50,7 +50,7 @@ function tabela(b) {
   const linhas = b.split("\n").map((l) => { if (!/^\|.*\|$/.test(l)) throw new Error("Linha de tabela inválida: " + l); return l.slice(1, -1).split("|").map((c) => c.trim()); });
   if (linhas.length < 3 || !linhas[1].every((c) => /^-+$/.test(c)) || linhas.some((l) => l.length !== linhas[0].length)) throw new Error("Tabela inválida: " + b.slice(0, 60));
   const linha = (celulas, marca) => "<tr>" + celulas.map((c) => "<" + marca + ">" + inline(c) + "</" + marca + ">").join("") + "</tr>";
-  return '<div class="tabela"><table><thead>' + linha(linhas[0], "th") + "</thead><tbody>" + linhas.slice(2).map((l) => linha(l, "td")).join("") + "</tbody></table></div>";
+  return '<div class="tabela" role="region" aria-label="Tabela" tabindex="0"><table><thead>' + linha(linhas[0], "th") + "</thead><tbody>" + linhas.slice(2).map((l) => linha(l, "td")).join("") + "</tbody></table></div>";
 }
 
 function gerar(md, molde) {

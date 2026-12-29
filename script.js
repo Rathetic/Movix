@@ -1503,6 +1503,7 @@ function criarItem(classe, titulo, detalhe, direita, aoExcluir, perguntaExcluir 
   if (aoExcluir) {
     const b = el("button", "btn-excluir", "Excluir");
     b.type = "button";
+    b.setAttribute("aria-label", "Excluir " + titulo);
     b.addEventListener("click", () => { if (confirm(perguntaExcluir)) aoExcluir(); });
     li.appendChild(b);
   }
@@ -2197,7 +2198,7 @@ function renderizarObjetivos() {
     const retirar = el("button", "btn-secundario", "− Retirar");
     const excluir = el("button", "btn-excluir", "Excluir"), editar = el("button", "btn-editar", "Editar"), ritmo = el("p", "dica cof-ritmo"), atalhos = el("div", "cof-atalhos");
     excluir.setAttribute("aria-label", "Excluir " + o.nome); editar.setAttribute("aria-label", "Editar " + o.nome); ritmo.setAttribute("role", "status");
-    [10, 50, 100].forEach((n) => { const b = el("button", "btn-alternar", "+ R$ " + n); b.type = "button"; b.setAttribute("aria-label", "Somar " + n + " reais ao valor de " + o.nome); b.onclick = () => { campo.value = arred((parseFloat(campo.value) || 0) + n); mostrarRitmo(); }; atalhos.append(b); });
+    [10, 50, 100].forEach((n) => { const b = el("button", "btn-alternar", "+ R$ " + n); b.type = "button"; b.setAttribute("aria-label", "+ R$ " + n + " no valor de " + o.nome); b.onclick = () => { campo.value = arred((parseFloat(campo.value) || 0) + n); mostrarRitmo(); }; atalhos.append(b); });
     const mostrarRitmo = () => { const v = parseFloat(campo.value), meses = v > 0 && falta > 0 ? Math.ceil(arred(falta / v)) : 0; ritmo.textContent = meses ? "Guardando " + formatarMoeda(arred(v)) + " por mês, " + (meses === 1 ? "falta 1 mês." : "faltam " + formatarNumero(meses) + " meses.") : ""; };
     campo.addEventListener("input", mostrarRitmo);
     editar.onclick = () => editarRegistro("objetivos", o.id);
@@ -4395,8 +4396,9 @@ function renderizarDias() {
     cheio.style.height = Math.max(grupos[d] ? 4 : 0, (Math.abs(lucros[i]) / faixa) * 100) + "%";
     cheio.style.bottom = ((lucros[i] < 0 ? lucros[i] - chao : -chao) / faixa) * 100 + "%";
     trilho.append(cheio);
-    b.append(trilho, el("small", "", ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][dataDoTexto(d).getDay()]));
-    b.setAttribute("aria-label", nomeDoDia(d) + ": " + (grupos[d] ? (lucros[i] < 0 ? "prejuízo de " : "lucro de ") + moeda(Math.abs(lucros[i])) + ". Ver os registros" : "sem registros"));
+    const curto = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][dataDoTexto(d).getDay()];
+    b.append(trilho, el("small", "", curto));
+    b.setAttribute("aria-label", curto + ", " + nomeDoDia(d) + ": " + (grupos[d] ? (lucros[i] < 0 ? "prejuízo de " : "lucro de ") + moeda(Math.abs(lucros[i])) + ". Ver os registros" : "sem registros"));
     b.addEventListener("click", () => verDiaNoHistorico(d));
     return b;
   }));
@@ -4462,6 +4464,8 @@ function renderizarDesempenho() {
 
 /* --- Central de alertas --- */
 const DESTINO_DO_ALERTA = Object.freeze({ "📅": ["#/agenda"], "📄": ["#/financeiro", "cardContas"], "🔧": ["#/garagem/manutencao"], "⏱️": ["#/jornada"], "🎯": ["#/financeiro", "blocoMetas"], "💰": ["#/recebimentos"], "💾": ["#/backup"], "📝": ["#/ferramentas"] });
+const ALERTAS_A_VISTA = 4;
+let todosAlertas = false;
 function renderizarAlertas() {
   const ul = $("listaAlertas"), itens = [], p = obterPeriodos();
   ul.innerHTML = "";
@@ -4483,6 +4487,12 @@ function renderizarAlertas() {
   if (metaSemanal > 0) itens.push([semana.lucro >= metaSemanal ? "ok" : "neutro", "🎯 Meta semanal", Math.max(0, Math.round((semana.lucro / metaSemanal) * 100)) + "% • lucro " + moeda(semana.lucro) + " de " + moeda(metaSemanal), "", semana.lucro / metaSemanal]);
   if (metaMensal > 0) itens.push([mes.lucro >= metaMensal ? "ok" : "neutro", "🎯 Meta mensal", Math.max(0, Math.round((mes.lucro / metaMensal) * 100)) + "% • lucro " + moeda(mes.lucro) + " de " + moeda(metaMensal), "", mes.lucro / metaMensal]);
   $("sec-alertas").hidden = !itens.length;   // os totais da semana e do mês estão nos botões do topo do Início
+  itens.sort((a, b) => (b[0] === "vencido") - (a[0] === "vencido"));   // o que já venceu vem primeiro; o resto fica na ordem de sempre
+  const sobra = itens.length - ALERTAS_A_VISTA, mais = $("btnTodosAlertas");
+  ul.classList.toggle("so-primeiros", sobra > 1 && !todosAlertas);
+  mais.hidden = sobra <= 1;
+  mais.textContent = todosAlertas ? "Mostrar menos" : "Ver mais " + sobra + " avisos";
+  mais.setAttribute("aria-expanded", String(todosAlertas));
   itens.forEach(([estado, titulo, detalhe, dia, parte]) => {
     const li = criarItem(estado, titulo, detalhe, ""), destino = Object.entries(DESTINO_DO_ALERTA).find(([e]) => titulo.startsWith(e));
     if (destino) {                                   // tocar no aviso leva à tela dele
@@ -4514,6 +4524,7 @@ function alertasDeCuidado(hoje = dataParaTexto(new Date())) {
 }
 
 function iniciarNovos() {
+  $("btnTodosAlertas").addEventListener("click", () => { todosAlertas = !todosAlertas; renderizarAlertas(); });
   $("formVeiculo").addEventListener("submit", aoSalvarVeiculo);
   iniciarListasVeiculo();
   $("veiculoAtivo").addEventListener("change", (ev) => { definirVeiculoAtivo(ev.target.value); atualizarExtras(); });

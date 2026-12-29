@@ -396,6 +396,7 @@ function definirModoAuth(modo) {
   $("btnEsqueci").hidden = modo === "criar";
   $("btnReenviar").hidden = true;
   apagarNascimento();
+  $("tituloAuth").textContent = modo === "criar" ? "Criar sua conta grátis" : "Entrar na sua conta";
   $("btnAuth").textContent = textoBotaoAuth();
   $("authSenha").autocomplete = modo === "criar" ? "new-password" : "current-password";
   mostrarMensagemAuth("", false);
