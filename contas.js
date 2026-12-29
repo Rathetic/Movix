@@ -48,6 +48,16 @@ function contasEmAberto() {
   return lista.sort((a, b) => a.vence.localeCompare(b.vence) || a.conta.nome.localeCompare(b.conta.nome));
 }
 
+// Virada do mês: as do mês que vem que já vencem até "limite" (a do dia 1º aparece no fim do mês anterior, no Início e na lista)
+const DIAS_DE_AVISO = 3;
+const limiteDoAviso = () => { const d = new Date(); d.setDate(d.getDate() + DIAS_DE_AVISO); return dataParaTexto(d); };
+function contasDaVirada(limite = limiteDoAviso()) {
+  const mes = limite.slice(0, 7);
+  if (mes <= dataParaTexto(new Date()).slice(0, 7)) return [];
+  return extras.contas.filter((c) => c.inicio <= mes && ultimoMes(c) >= mes && vencimentoEm(c, mes) <= limite && situacaoDoMes(c, mes) === "aberto")
+    .map((conta) => ({ conta, mes, vence: vencimentoEm(conta, mes) })).sort((a, b) => a.vence.localeCompare(b.vence) || a.conta.nome.localeCompare(b.conta.nome));
+}
+
 /* ---------- 1. Cadastrar e editar ---------- */
 function erroDaConta({ nome, categoria, valor, dia, vezes }, atual) {
   return !nome ? "Dê um nome à conta." : !CATEGORIAS_DE_CONTA.includes(categoria) && !(atual && atual.categoria === categoria) ? "Escolha a categoria."
@@ -154,7 +164,7 @@ function formularioDoMes({ conta, mes, vence }) {
 function renderizarContas() {
   const aLancar = $("listaContasAbertas");
   if (!aLancar) return;
-  const hoje = dataParaTexto(new Date()), atual = hoje.slice(0, 7), abertas = contasEmAberto(), lista = $("listaContas"), ids = new Set(movimentacoes.map((m) => m.id));
+  const hoje = dataParaTexto(new Date()), atual = hoje.slice(0, 7), abertas = [...contasEmAberto(), ...contasDaVirada()], lista = $("listaContas"), ids = new Set(movimentacoes.map((m) => m.id));
   aLancar.innerHTML = "";
   emPartes(aLancar, abertas, (x) => {
     const { conta, mes, vence } = x, chave = conta.id + "|" + mes, nome = conta.nome + parcelaDe(conta, mes);
@@ -199,13 +209,8 @@ function renderizarContas() {
 // Para a Central de alertas do Início (script.js): vencidas, e as que vencem até 3 dias
 function alertasDasContas() {
   if (!extras.contas.length) return [];
-  const hoje = dataParaTexto(new Date()), d = new Date(), itens = [], soma = (l) => formatarMoeda(arred(l.reduce((s, x) => s + x.conta.valor, 0)));
-  d.setDate(d.getDate() + 3);
-  const limite = dataParaTexto(d), abertas = contasEmAberto(), vencidas = abertas.filter((x) => x.vence < hoje), perto = abertas.filter((x) => x.vence >= hoje && x.vence <= limite);
-  extras.contas.forEach((conta) => {                                    // virada do mês: a do dia 1º aparece no fim do mês anterior
-    const mes = limite.slice(0, 7), vence = vencimentoEm(conta, mes);
-    if (mes > hoje.slice(0, 7) && conta.inicio <= mes && ultimoMes(conta) >= mes && vence <= limite && situacaoDoMes(conta, mes) === "aberto") perto.push({ conta, mes, vence });
-  });
+  const hoje = dataParaTexto(new Date()), itens = [], soma = (l) => formatarMoeda(arred(l.reduce((s, x) => s + x.conta.valor, 0)));
+  const limite = limiteDoAviso(), abertas = contasEmAberto(), vencidas = abertas.filter((x) => x.vence < hoje), perto = [...abertas.filter((x) => x.vence >= hoje && x.vence <= limite), ...contasDaVirada(limite)];
   const nome = (x) => x.conta.nome + parcelaDe(x.conta, x.mes);
   if (vencidas.length) itens.push(["vencido", vencidas.length === 1 ? "📄 " + nome(vencidas[0]) + " venceu em " + formatarData(vencidas[0].vence) : "📄 " + vencidas.length + " contas vencidas", soma(vencidas) + " • se já pagou, lance no Financeiro"]);
   if (perto.length) itens.push(["neutro", perto.length === 1 ? "📄 " + nome(perto[0]) + (perto[0].vence === hoje ? " vence hoje" : " vence em " + formatarData(perto[0].vence)) : "📄 " + perto.length + " contas vencem até " + formatarData(limite), soma(perto)]);

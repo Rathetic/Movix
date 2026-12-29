@@ -1024,7 +1024,7 @@ function renderizarMeta() {
     const diasRestantes = 7 - ((new Date().getDay() + 6) % 7);
     const porDia = falta / diasRestantes;
     textoDiario.textContent = "Para chegar lá: cerca de " + formatarMoeda(porDia) +
-      " de lucro por dia nos próximos " + diasRestantes + (diasRestantes === 1 ? " dia." : " dias.");
+      (diasRestantes === 1 ? " de lucro hoje, o último dia da semana." : " de lucro por dia nos próximos " + diasRestantes + " dias.");
   }
 }
 
@@ -2237,10 +2237,11 @@ function melhorDe(obj, valorFn) {
 
 function renderizarRecordes() {
   const dias = agruparMovimentacoes("dia"), semanas = agruparMovimentacoes("semana"), meses = agruparMovimentacoes("mes");
-  const entregas = {}, porHora = {}, atendimentosDia = {};
+  const quantos = { entrega: {}, corrida: {} }, porHora = {}, atendimentosDia = {};
   extras.atendimentos.forEach((a) => { atendimentosDia[a.data] = (atendimentosDia[a.data] || 0) + 1; });
   extras.turnos.forEach((t) => {
-    entregas[t.data] = (entregas[t.data] || 0) + t.entregas;
+    const q = quantos[atividadeDoTurno(t.id)];
+    q[t.data] = (q[t.data] || 0) + t.entregas;
     if (t.minutos > 0) porHora[t.id] = { v: t.ganhos / (t.minutos / 60), data: t.data };
   });
   const moeda = (v) => formatarMoeda(arred(v));
@@ -2248,12 +2249,13 @@ function renderizarRecordes() {
     ["🏆 Melhor dia de faturamento", melhorDe(dias, (x) => x.g), moeda, formatarData],
     ["📅 Melhor semana", melhorDe(semanas, (x) => x.g), moeda, (k) => formatarData(k).slice(0, 5) + " a " + formatarData(deslocar(k, 6))],
     ["🗓️ Melhor mês", melhorDe(meses, (x) => x.g), moeda, nomeDoMesHistorico],
-    ["📦 Mais entregas em um dia", melhorDe(entregas, (x) => x), (v) => v + (v === 1 ? " entrega" : " entregas"), formatarData],
+    ...["entrega", "corrida"].filter((a) => Object.keys(quantos[a]).length || (!extras.turnos.length && atividadeJornada() === a))
+      .map((a) => [(a === "entrega" ? "📦" : "🚗") + " Mais " + ATIVIDADES[a].varios + " em um dia", melhorDe(quantos[a], (x) => x), (v) => v + " " + rotuloQuantidade(v, a), formatarData]),
     ["💰 Maior lucro líquido diário", melhorDe(dias, (x) => x.g - x.d), moeda, formatarData],
     ["⚡ Recorde de ganhos por hora", melhorDe(porHora, (x) => x.v), (v) => moeda(v) + "/h", (k) => formatarData(porHora[k].data)],
     ["✂️ Mais atendimentos em um dia", melhorDe(atendimentosDia, (x) => x), (v) => v + (v === 1 ? " atendimento" : " atendimentos"), formatarData]
   ].filter(([titulo]) => {   // etapa 5: recordes de um módulo desligado saem da grade (os dados continuam guardados)
-    if (titulo.startsWith("📦") || titulo.startsWith("⚡")) return moduloAtivo("jornada");
+    if (/^(📦|🚗|⚡)/u.test(titulo)) return moduloAtivo("jornada");
     if (titulo.startsWith("✂️")) return moduloAtivo("servicos");
     return true;
   });
@@ -2540,7 +2542,7 @@ async function aoExcluirVeiculo() {
 // Custo por km: SEMPRE uma estimativa parcial (só combustível e manutenção do veículo)
 function custoPorKm(vid) {
   const comb = extras.combustivel.filter((c) => c.veiculoId === vid), man = extras.manutencoes.filter((m) => m.veiculoId === vid);
-  const kms = [...comb.flatMap((c) => [c.kmInicial, c.kmFinal]), ...man.map((m) => m.km)];
+  const kms = [...comb.flatMap((c) => [c.kmInicial, c.kmFinal]), ...man.map((m) => m.km).filter((k) => k > 0)];   // manutenção com km 0: quem não sabia o km
   const km = kms.length ? Math.max(...kms) - Math.min(...kms) : 0;
   const custo = comb.reduce((s, c) => s + c.custo, 0) + man.reduce((s, m) => s + m.valor, 0);
   return km > 0 && custo > 0 ? { valor: custo / km, km } : null;
@@ -4216,8 +4218,8 @@ function renderizarMetaMensal() {
   ];
   if (falta > 0) {
     linhas.push(linhaInfo("Falta para a meta", moeda(falta), "l"),
-      linhaInfo("Lucro por dia (" + restantes + " dias)", moeda(falta / restantes)),
-      linhaInfo("Lucro por semana", moeda(falta / (restantes / 7))));
+      linhaInfo("Lucro por dia (" + restantes + (restantes === 1 ? " dia)" : " dias)"), moeda(falta / restantes)),
+      ...(restantes > 7 ? [linhaInfo("Lucro por semana", moeda(falta / (restantes / 7)))] : []));      // na última semana, passaria do que falta
   } else linhas.push(linhaInfo("Meta batida! 🎉", "", "l g"));
   const temDados = t.ganhos > 0 || t.despesas > 0;
   linhas.push(linhaInfo("Projeção no ritmo atual", temDados ? moeda(t.lucro + (t.lucro / decorridos) * (diasMes - decorridos)) : "sem dados"));
@@ -4263,7 +4265,8 @@ function renderizarResumoDia() {
     ...(pessoais > 0 ? [linhaInfo("Despesas pessoais (fora do lucro)", moeda(pessoais), "d")] : []),
     ...(compras > 0 ? [linhaInfo(ROTULO_COMPRAS, moeda(compras), "d")] : []),
     ...(moduloAtivo("servicos") || atendimentos.length ? [linhaInfo("Atendimentos", String(atendimentos.length))] : []),
-    ...(jornada ? [linhaInfo("Entregas", String(soma("entregas")))] : []),
+    ...(jornada ? ["entrega", "corrida"].filter((a) => (turnos.length ? turnos.some((t) => atividadeDoTurno(t.id) === a) : atividadeJornada() === a))
+      .map((a) => linhaInfo(ATIVIDADES[a].nome, String(turnos.reduce((s, t) => s + (atividadeDoTurno(t.id) === a ? t.entregas || 0 : 0), 0)))) : []),
     ...(jornada || km > 0 ? [linhaInfo("Km rodados", km > 0 ? formatarNumero(km) + " km" : "—")] : []),
     ...(jornada ? [linhaInfo("Tempo trabalhado", soma("minutos") > 0 ? horasTexto(soma("minutos")) : "—")] : [])
   );
