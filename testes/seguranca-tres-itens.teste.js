@@ -50,6 +50,7 @@ test("captcha ligado: cada pedido leva uma resposta nova; se o teste falhar, nad
 test("captcha: ligar no config exige liberar a Cloudflare na CSP e citar na Política", () => {
   const ler = (f) => fs.readFileSync(path.join(RAIZ, f), "utf8"), c = new Function(ler("config.js") + "; return MOVIX_CONFIG;")();
   if (!c.captchaChaveSite) return;
-  for (const f of ["index.html", "www/index.html"]) assert.match(ler(f), /script-src[^;]*challenges\.cloudflare\.com[^>]*frame-src[^;"]*challenges\.cloudflare\.com/, f);
+  assert.match(ler("index.html"), /script-src[^;]*challenges\.cloudflare\.com[^>]*frame-src[^;"]*challenges\.cloudflare\.com/);
+  assert.doesNotMatch(ler("www/index.html"), /(script|frame|default)-src/, "a CSP do app não limita scripts; se passar a limitar, libere a Cloudflare nela também");
   assert.match(ler("privacidade.html"), /Turnstile/);
 });

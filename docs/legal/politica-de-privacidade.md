@@ -3,7 +3,7 @@
 
 # Política de Privacidade do MOVIX
 
-**Última atualização:** 28 de dezembro de 2026 (versão 3.3)
+**Última atualização:** 29 de dezembro de 2026 (versão 3.4)
 
 Esta Política explica, de forma direta, quais dados o MOVIX trata, para quê, onde eles ficam, com quem são compartilhados e como você exerce os seus direitos. Ela vale para o aplicativo MOVIX para Android e para a versão do MOVIX que funciona no navegador.
 
@@ -30,7 +30,8 @@ O MOVIX é desenvolvido e mantido por **Rennan Da Silva Moreira Afonso**, pessoa
 - **Para quê:** criar e proteger a sua conta, permitir o login, enviar os e-mails de confirmação de cadastro e de recuperação de senha e identificar os seus dados no servidor.
 - **Como:** o cadastro e o login são feitos pelo serviço de autenticação do Supabase (ver item 5). A senha é conferida por esse serviço. O MOVIX não guarda a sua senha no aparelho: guarda apenas a sessão de acesso, para você não precisar entrar a cada abertura. Ao criar a conta, o servidor também cria o **perfil da conta**, com o nome, e um registro de configurações ainda vazio. Os e-mails de confirmação de cadastro e de recuperação de senha são enviados pelo Resend (ver item 5).
 - **Entrar com o Google (opcional):** se você escolher essa opção, o Google informa ao serviço de autenticação o seu nome, o e-mail, o endereço da foto de perfil e um identificador da sua conta Google. O MOVIX usa o nome e o e-mail para criar e identificar a sua conta, não usa a foto e **não recebe a sua senha do Google** nem tem acesso ao seu Gmail, contatos ou arquivos. Seus registros não são enviados ao Google.
-- **Base legal:** execução do contrato (estes serviços são necessários para a conta funcionar).
+- **Proteção contra robôs:** quando você entra com e-mail e senha, cria uma conta, pede uma nova senha ou o reenvio da confirmação, o MOVIX usa o Cloudflare Turnstile para conferir se o pedido vem de uma pessoa. A Cloudflare recebe sinais técnicos do aparelho e da conexão, como o endereço IP, a identificação do navegador e o endereço do site. Segundo a Cloudflare, esses sinais servem para detectar e bloquear robôs e para melhorar essa detecção (política do Turnstile, no site da Cloudflare). Quem usa o MOVIX sem conta não passa por esse teste.
+- **Base legal:** execução do contrato (estes serviços são necessários para a conta funcionar) e, para a proteção contra robôs, o legítimo interesse em proteger as contas contra acessos indevidos.
 
 ### 3.2. Registros que você faz no aplicativo
 
@@ -77,7 +78,7 @@ Esses dados são **informados por você**. O MOVIX não os busca em bancos, cart
 
 - **Dados:** os endereços ou locais que você digita na calculadora de frete e as coordenadas desses locais.
 - **Para quê:** sugerir endereços e calcular a distância pela estrada.
-- **Como:** esses dados são enviados ao serviço OpenRouteService, mantido pela HeiGIT (ver item 5). Só são enviados quando você usa a busca pelo mapa; com a distância manual, nada é enviado. As configurações da calculadora (valor por km e opções) ficam só no seu aparelho.
+- **Como:** esses dados passam pelo servidor do MOVIX, que os envia ao serviço OpenRouteService, mantido pela HeiGIT (ver item 5). O servidor do MOVIX não guarda os endereços nem as coordenadas e não informa ao OpenRouteService quem fez a busca. Só são enviados quando você usa a busca pelo mapa; com a distância manual, nada é enviado. As configurações da calculadora (valor por km e opções) ficam só no seu aparelho.
 - **Base legal:** execução do contrato (você pede o cálculo).
 
 Se você usar o botão de enviar o orçamento pelo WhatsApp, o MOVIX apenas abre o WhatsApp com o texto do orçamento. O envio é feito por você, no WhatsApp, e segue as regras desse serviço.
@@ -136,6 +137,7 @@ Não são enviados ao servidor: os pontos de localização, as configurações d
 | Anthropic (Claude) | Execução e guarda das cópias de segurança do servidor | Dados das cópias descritas no item 4.2 |
 | Resend | Envio dos e-mails de confirmação de cadastro e de recuperação de senha | E-mail da conta, conteúdo da mensagem e registros de envio, guardados nos Estados Unidos |
 | Google (login) | Entrar na conta com o Google, se você escolher | Nome, e-mail, endereço da foto de perfil e identificador da conta Google |
+| Cloudflare | Teste contra robôs no login e no cadastro e, se for ativada, a entrega e a proteção do site | Endereço IP e dados técnicos do aparelho, do navegador e da conexão |
 | OpenRouteService (HeiGIT) | Busca de endereços e distância por estrada | Endereços digitados e coordenadas |
 | Google Play (Google) | Distribuição do app e pagamento da assinatura no Android | Dados da compra, conforme a política da Google |
 | Asaas | Pagamento da assinatura pelo site | Nome, CPF, e-mail e dados do pagamento |

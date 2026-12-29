@@ -59,8 +59,8 @@
 const MOVIX_CONFIG = {
   supabaseUrl: "https://ddszhuueuvgshicplfft.supabase.co",
   supabaseAnonKey: "sb_publishable_WG_h0cNt25Yqv3vqVmjhlg_jS-ngaFk",
-  orsApiKey: "eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjE1Y2E2NDc5MjQzMzQ1ZjdiYWY3MzFjYTM0ZWM1MTlmIiwiaCI6Im11cm11cjY0In0=",
-  rotasServidor: false,
+  orsApiKey: "",
+  rotasServidor: true,
   orsBaseUrl: "https://api.heigit.org/openrouteservice",
   orsGeocodeUrl: "https://api.heigit.org/pelias/v1",
   anuncios: {
@@ -75,7 +75,7 @@ const MOVIX_CONFIG = {
   },
   vendas: true,   // trava única das vendas do PRO: ligada em 24/12/2026 com autorização. Para fechar a venda, volte para false (e feche também no servidor)
   assistente: { ia: false },   // inteligência artificial da tela Assistente. Só ligue com a função "assistente" publicada no servidor e, na mesma publicação, a Política e a Ajuda
-  captchaChaveSite: "",
+  captchaChaveSite: "0x4AAAAAAHHHQpEAANi0OWmh",   // pública. O segredo dela fica só no Supabase
   links: {
     suporteEmail: "movix.privacidade@gmail.com",
     privacidade: "https://movixfinance.com.br/privacidade.html",

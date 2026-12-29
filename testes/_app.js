@@ -75,7 +75,7 @@ async function criarApp(opcoes = {}) {
   else if (backup && typeof backup === "object") app.backup = backup;
   if (app.backup) w.MovixBackup = app.backup;
 
-  if (config) rodar(ler("config.js"), "config.js");
+  if (config) { rodar(ler("config.js"), "config.js"); rodar("MOVIX_CONFIG.captchaChaveSite = ''"); }   // o teste contra robôs vem de fora: só seguranca-tres-itens.teste.js o liga, simulado
   if (fs.existsSync(path.join(RAIZ, "registro.js"))) { rodar(ler("registro.js"), "registro.js"); await rodar("MovixRegistro.abrir()"); }
   rodar(ler("script.js"), "script.js");
   rodar(ler("auth.js"), "auth.js");
