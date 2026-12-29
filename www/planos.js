@@ -514,11 +514,14 @@
     ev.preventDefault();
     const campo = $("senhaExclusao"), senha = campo.value;
     if (!senha) { aviso("mensagemExclusao", "Digite a senha da sua conta para confirmar.", true); return; }
+    if (avisoDeTentativas()) { aviso("mensagemExclusao", avisoDeTentativas(), true); return; }
     if (!$("confirmaExclusao").checked) { aviso("mensagemExclusao", "Marque a confirmação para continuar.", true); return; }
     if (!confirm("Excluir a conta? Os dados serão apagados do servidor em 30 dias, e você sai de todos os aparelhos agora.")) return;
     const r = await excluirConta(senha);
     campo.value = "";
+    if (r.resultado === "senha_incorreta") senhaErrada();
     if (!r.ok) { aviso("mensagemExclusao", r.mensagem, true); return; }
+    senhaCerta();
     $("confirmaExclusao").checked = false;
     $("formExcluirConta").hidden = true;
     $("btnExcluirConta").setAttribute("aria-expanded", "false");

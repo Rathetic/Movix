@@ -36,6 +36,27 @@ let reenvioLiberadoEm = 0, timerReenvio = null;
 const agoraSeg = () => Math.floor(Date.now() / 1000);
 const emailValido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
+/* Senha errada muitas vezes seguidas: este aparelho espera antes de tentar de novo (30 s, 1, 2, 4 e no máximo 5 min). Vale para entrar e para
+   excluir a conta, e continua depois de recarregar. É um freio a mais: o limite que protege a conta de outros aparelhos é o do servidor.
+   Guarda só a quantidade e o horário, nunca o e-mail ou a senha. */
+const TENTATIVAS_CHAVE = "movix:tentativas", TENTATIVAS_LIVRES = 5, TENTATIVAS_ESPERA_MS = 30000, TENTATIVAS_ESPERA_MAX_MS = 300000;
+function lerTentativas() {
+  try { const t = JSON.parse(localStorage.getItem(TENTATIVAS_CHAVE)); if (t && Number.isInteger(t.n) && t.n > 0 && Number.isFinite(t.em)) return t; } catch (erro) { /* ilegível: recomeça */ }
+  return { n: 0, em: 0 };
+}
+function esperaDeTentativas() {              // milissegundos que ainda faltam; 0 = pode tentar
+  const { n, em } = lerTentativas();
+  if (n < TENTATIVAS_LIVRES) return 0;
+  const espera = Math.min(TENTATIVAS_ESPERA_MS * 2 ** Math.min(n - TENTATIVAS_LIVRES, 10), TENTATIVAS_ESPERA_MAX_MS), passou = Date.now() - em;
+  return passou < 0 ? 0 : Math.max(0, espera - passou);       // relógio do aparelho voltou no tempo: não prende ninguém
+}
+function senhaErrada() { try { localStorage.setItem(TENTATIVAS_CHAVE, JSON.stringify({ n: lerTentativas().n + 1, em: Date.now() })); } catch (erro) { /* sem espaço */ } }
+function senhaCerta() { try { localStorage.removeItem(TENTATIVAS_CHAVE); } catch (erro) { /* ignora */ } }
+function avisoDeTentativas() {               // "" = pode tentar
+  const s = Math.ceil(esperaDeTentativas() / 1000);
+  return s ? "Muitas senhas erradas seguidas. Espere " + (s > 90 ? Math.ceil(s / 60) + " minutos" : s + " segundos") + " para tentar de novo." : "";
+}
+
 /* ---------- 1. Configuração ---------- */
 
 // Lê o papel ("role") dentro de uma chave JWT, só para barrar a service_role
@@ -143,13 +164,20 @@ async function authFetch(caminho, { metodo = "POST", corpo, token, sinal } = {})
   return dados;
 }
 
+// Nenhuma mensagem conta se um e-mail tem conta no Movix. O servidor recusa um cadastro repetido, ou um segundo e-mail em menos de 1 minuto,
+// só quando a conta existe: essas recusas mostram o mesmo texto de quando deu certo.
+const recusaQueRevela = (e) => ["user_already_exists", "email_exists"].includes(e.codigo) || /already (been )?registered/i.test(e.message || "")
+  || (e.status === 429 && /for security purposes/i.test(e.message || ""));
+const TEXTO_CADASTRO = "Pronto! Se o e-mail for novo, enviamos um link de confirmação. Confirme e depois entre. Se você já tem conta, é só entrar ou tocar em \"Esqueci minha senha\".";
+const TEXTO_RECUPERAR = "Se existir uma conta com esse e-mail, o link para criar uma nova senha chega em alguns minutos. Veja também o spam. Não chegou? Espere um pouco e peça de novo.";
+const TEXTO_REENVIO = "Se esse e-mail ainda precisar de confirmação, enviamos um novo link. Veja também o spam.";
+
 function traduzirErro(e) {
   if (e.semConfig) return "Contas ainda não configuradas (config.js).";
   if (e.rede) return "Sem conexão com a internet. Tente novamente.";
   const mapa = {
     invalid_credentials: "E-mail ou senha incorretos.",
     email_not_confirmed: "Confirme seu e-mail antes de entrar (veja a caixa de entrada e o spam).",
-    user_already_exists: "Este e-mail já está cadastrado. Tente entrar.",
     weak_password: "Senha fraca. Use ao menos " + SENHA_MIN + " caracteres, misturando letras e números.",
     over_request_rate_limit: "Muitas tentativas. Aguarde um pouco e tente de novo.",
     over_email_send_rate_limit: "Limite de e-mails atingido. Aguarde alguns minutos.",
@@ -383,6 +411,8 @@ async function aoEnviarAuth(ev) {
     if (!senhaForte(senha)) return mostrarMensagemAuth("A senha precisa ter ao menos " + SENHA_MIN + " caracteres, com pelo menos uma letra e um número.", true);
     if (senha !== $("authConfirmar").value) return mostrarMensagemAuth("As senhas não são iguais.", true);
   } else if (senha === "") return mostrarMensagemAuth("Informe a senha.", true);
+  const travado = modoAuth === "entrar" ? avisoDeTentativas() : "";
+  if (travado) return mostrarMensagemAuth(travado + " Se esqueceu a senha, toque em \"Esqueci minha senha\".", true);
 
   const botao = $("btnAuth");
   botao.disabled = true;
@@ -391,23 +421,29 @@ async function aoEnviarAuth(ev) {
   try {
     if (modoAuth === "entrar") {
       const d = await authFetch("/token?grant_type=password", { corpo: { email, password: senha } });
+      senhaCerta();
       guardarSessao(d, d.user, "Bem-vindo de volta!");
     } else {
       const nome = nomeDoCadastro();
-      const d = await authFetch("/signup" + parametroRedirecionamento(), { corpo: { email, password: senha, data: { nome } } });
+      let d = null;
+      try { d = await authFetch("/signup" + parametroRedirecionamento(), { corpo: { email, password: senha, data: { nome } } }); }
+      catch (e) { if (!recusaQueRevela(e)) throw e; }
       declararMaioridade();
       ["authNome", "authSobrenome"].forEach((id) => { $(id).value = ""; });
       if (d && d.access_token) {          // projeto sem confirmação de e-mail: já entra
         guardarSessao(d, d.user, "Conta criada! Você já está conectado.");
       } else {                            // mensagem neutra: não revela se o e-mail já existia
         definirModoAuth("entrar");
-        mostrarMensagemAuth("Pronto! Se o e-mail for novo, enviamos um link de confirmação. Confirme e depois entre.", false);
+        mostrarMensagemAuth(TEXTO_CADASTRO, false);
         oferecerReenvio(REENVIO_ESPERA_MS);
       }
     }
     $("authSenha").value = ""; $("authConfirmar").value = "";
   } catch (e) {
-    mostrarMensagemAuth(traduzirErro(e), true);
+    const errou = modoAuth === "entrar" && (e.codigo === "invalid_credentials" || /invalid login credentials/i.test(e.message || ""));
+    if (errou) senhaErrada();
+    if (emailNaoConfirmado(e)) senhaCerta();     // o servidor só responde isso depois de conferir a senha
+    mostrarMensagemAuth(traduzirErro(e) + (errou && avisoDeTentativas() ? " " + avisoDeTentativas() : ""), true);
     if (emailNaoConfirmado(e)) oferecerReenvio();
   } finally {
     apagarNascimento();                     // conta criada ou recusada: a data já cumpriu o papel dela
@@ -439,8 +475,9 @@ async function aoReenviar() {
   oferecerReenvio(REENVIO_ESPERA_MS);
   try {
     await authFetch("/resend" + parametroRedirecionamento(), { corpo: { type: "signup", email } });
-    mostrarMensagemAuth("Se esse e-mail ainda precisar de confirmação, enviamos um novo link. Veja também o spam.", false);
+    mostrarMensagemAuth(TEXTO_REENVIO, false);
   } catch (e) {
+    if (recusaQueRevela(e)) return mostrarMensagemAuth(TEXTO_REENVIO, false);
     mostrarMensagemAuth(traduzirErro(e), true);
     reenvioLiberadoEm = e.status === 429 ? Date.now() + Math.max(REENVIO_ESPERA_MS, e.retryAfterMs || 0) : 0;
     atualizarReenvio();
@@ -452,8 +489,11 @@ async function aoEsqueciSenha() {
   if (!emailValido(email)) return mostrarMensagemAuth("Digite seu e-mail no campo acima e toque de novo em \"Esqueci minha senha\".", true);
   try {
     await authFetch("/recover" + parametroRedirecionamento(), { corpo: { email } });
-    mostrarMensagemAuth("Se existir uma conta com esse e-mail, enviamos o link para criar uma nova senha.", false);
-  } catch (e) { mostrarMensagemAuth(traduzirErro(e), true); }
+    mostrarMensagemAuth(TEXTO_RECUPERAR, false);
+  } catch (e) {
+    const neutra = recusaQueRevela(e) || e.codigo === "over_email_send_rate_limit";   // o limite de e-mails só aparece quando há conta para avisar
+    mostrarMensagemAuth(neutra ? TEXTO_RECUPERAR : traduzirErro(e), !neutra);
+  }
 }
 
 async function aoSair() {
@@ -466,6 +506,25 @@ async function aoSair() {
   try { if (token) await authFetch("/logout?scope=local", { token }); } catch (e) { /* ignora */ }
 }
 
+// Celular perdido, vendido ou emprestado: encerra a conta em todos os aparelhos, inclusive neste. Diferente de "Sair", precisa do servidor:
+// sem a resposta dele nada muda aqui, para não parecer que os outros saíram.
+async function aoSairDeTodos() {
+  if (!confirm("Sair da conta em todos os aparelhos, inclusive neste? Para voltar, é preciso entrar de novo. Os registros guardados em cada aparelho continuam lá."
+    + (typeof turnoAtual !== "undefined" && turnoAtual ? "\n\nHá um turno em andamento neste aparelho. Ele continua guardado nesta conta." : ""))) return;
+  const botao = $("btnSairTodos"), aviso = $("mensagemSairTodos"), origem = sessao && sessao.user.id;
+  botao.disabled = true; aviso.textContent = "";
+  try {
+    const token = await obterTokenValido();
+    if (!token) { if (sessao) aviso.textContent = "Sem conexão com a internet. Nada mudou: tente novamente."; return; }
+    await authFetch("/logout?scope=global", { token });
+    if (!sessao || sessao.user.id !== origem) return;
+    encerrarSessaoLocal();
+    renderizarConta();
+    toast("Você saiu da conta em todos os aparelhos.");
+  } catch (e) { aviso.textContent = traduzirErro(e) + " Nada mudou nos outros aparelhos."; }
+  finally { botao.disabled = false; }
+}
+
 async function aoDefinirNovaSenha(ev) {
   ev.preventDefault();
   const senha = $("novaSenha").value, aviso = $("mensagemNovaSenha");
@@ -474,6 +533,7 @@ async function aoDefinirNovaSenha(ev) {
   if (senha !== $("novaSenhaConfirmar").value) { aviso.textContent = "As senhas não são iguais."; return; }
   try {
     const user = await authFetch("/user", { metodo: "PUT", token: tokenRecuperacao.tokens.access_token, corpo: { password: senha } });
+    senhaCerta();
     guardarSessao(tokenRecuperacao.tokens, user, "Senha alterada! Você já está conectado.");
     tokenRecuperacao = null;
     $("novaSenha").value = ""; $("novaSenhaConfirmar").value = ""; aviso.textContent = "";
@@ -679,6 +739,7 @@ async function iniciarAuth() {
   $("btnIdadeSim").addEventListener("click", declararMaioridade);
   $("btnIdadeNao").addEventListener("click", aoDeclararMenor);
   $("btnSair").addEventListener("click", aoSair);
+  $("btnSairTodos").addEventListener("click", aoSairDeTodos);
   $("formNovaSenha").addEventListener("submit", aoDefinirNovaSenha);
   document.addEventListener("visibilitychange", aoRetomar);
   window.addEventListener("online", aoReconectar);
