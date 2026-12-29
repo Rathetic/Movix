@@ -931,6 +931,28 @@ function atualizarTela() {
   mostrarResumoParaEnviar();
 }
 
+/* Virada do dia com o app aberto (comum no celular, que não fecha a página): os totais de "hoje" recomeçam e as datas que o próprio app tinha
+   posto passam para o dia novo. Não muda a data que a pessoa escolheu nem um formulário começado. A Agenda cuida da dela (agenda.js). */
+let diaNaTela = dataParaTexto(new Date());
+const DATAS_DE_HOJE = [["data", ["descricao", "valor"]], ["dataCombustivel", ["kmFinal"]], ["dataManut", ["descManut", "valorManut"]], ["dataTurno", ["ganhosTurno", "entregasTurno", "kmTurno"]],
+  ["dataAbastecimento", ["litrosCombDespesa", "valorAbastecimento"]], ["despVeicData", ["despVeicDescricao", "despVeicValor"]], ["pagData", ["pagValor", "pagObs"]], ["fonteInicio", ["fonteNome"]],
+  ["movProdData", ["movProdQtd"]], ["pagComData", []], ["atendData", ["atendNome", "atendObs", "atendDesconto"]]];
+function acompanharViradaDoDia() {
+  const hoje = dataParaTexto(new Date()), antes = diaNaTela;
+  if (hoje === antes || document.hidden) return;
+  diaNaTela = hoje;
+  const comecado = (id, campos) => {
+    if (id === "dataTurno" && prefillTurno) return true;
+    if (id === "pagComData") return $("pagComValor").value !== valorSugeridoComissao;
+    if (id !== "atendData") return campos.some((c) => $(c).value.trim() !== "");
+    if (atendimentoFeito !== null && atendimentoFeito === conteudoAtendimento()) return false;      // já registrado: o que ficou na tela é só o último
+    return Boolean($("atendCliente").value || horarioEmRegistro || orcamentoNoAtendimento) || campos.some((c) => $(c).value.trim() !== "");
+  };
+  DATAS_DE_HOJE.forEach(([id, campos]) => { if ($(id) && $(id).value === antes && !comecado(id, campos)) $(id).value = hoje; });
+  if (atendimentoFeito !== null) liberarAtendimento();
+  atualizarTela();
+}
+
 /* ---------- 6.0 Meta semanal ---------- */
 
 const CHAVE_META = "motograna:metaSemanal";
@@ -2091,12 +2113,16 @@ async function aoSalvarTurno(ev) {
   let minutos = paraMinutos(fim) - paraMinutos(ini);
   if (minutos === 0) return aviso("mensagemTurno", "Início e término não podem ser iguais.", true);
   if (minutos < 0) minutos += 1440; // turno que passa da meia-noite
+  // o turno encerrado pelo cronômetro, com ou sem correção; com outra data e outro horário já é outro turno, e o encerrado continua guardado
+  const doCronometro = prefillTurno && (prefillTurno.data === data || (prefillTurno.ini === ini && prefillTurno.fim === fim)) ? prefillTurno : null;
+  if (prefillTurno && !doCronometro) pausaPendente = 0;
+  if (doCronometro && extras.turnos.some((x) => x.id === doCronometro.id)) { soltarFormularioDoTurno(); return aviso("mensagemTurno", "Este turno já foi registrado.", true); }
   minutos = Math.max(1, minutos - pausaPendente); // desconta as pausas (duração efetiva)
   if (!isFinite(ganhos) || ganhos < 0) return aviso("mensagemTurno", "Informe os ganhos do turno.", true);
   if (!Number.isInteger(entregas) || entregas < 0) return aviso("mensagemTurno", "Informe a quantidade de " + rotuloQuantidade(2) + " (número inteiro).", true);
 
   const automatico = prefillTurno && prefillTurno.data === data && prefillTurno.ini === ini && prefillTurno.fim === fim;
-  const novoTurno = { id: gerarId(), data, inicio: ini, fim, minutos, ganhos: arred(ganhos), entregas, pausaMin: pausaPendente, registro: automatico ? "automático" : "manual", veiculoId: veiculoIdValido(prefillTurno && prefillTurno.veiculoId) || veiculoIdValido(veiculoAtivo), ...(isFinite(km) && km >= 0 ? { km } : {}) };
+  const novoTurno = { id: doCronometro ? doCronometro.id : gerarId(), data, inicio: ini, fim, minutos, ganhos: arred(ganhos), entregas, pausaMin: pausaPendente, registro: automatico ? "automático" : "manual", veiculoId: veiculoIdValido(doCronometro && doCronometro.veiculoId) || veiculoIdValido(veiculoAtivo), ...(isFinite(km) && km >= 0 ? { km } : {}) };
   const erro = await gravarOuDesfazer(() => {
     extras.turnos.push(novoTurno);
     salvarExtras("turnos");
@@ -2106,14 +2132,17 @@ async function aoSalvarTurno(ev) {
   atividadeFormTurno = undefined;
   if ($("calcTurno")) delete $("calcTurno").dataset.fonte;
   marcarPreenchidoPeloApp(CALCULADORAS.fonteTurno, false);
-  pausaPendente = 0;
-  prefillTurno = null;
-  $("ganhosTurno").value = "";
-  $("entregasTurno").value = "";
-  $("kmTurno").value = "";
+  soltarFormularioDoTurno();
+  if (turnoEncerrado && turnoEncerrado.id === novoTurno.id) { turnoEncerrado = null; salvarTurnoEncerrado(); }   // só agora ele deixa de estar guardado
   aviso("mensagemTurno", "Turno registrado!", false);
   atualizarTela();
   renderizarCalculadora("fonteTurno");
+}
+
+function soltarFormularioDoTurno() {
+  pausaPendente = 0;
+  prefillTurno = null;
+  ["ganhosTurno", "entregasTurno", "kmTurno"].forEach((id) => { $(id).value = ""; });
 }
 
 function renderizarTurnos() {
@@ -2992,13 +3021,27 @@ async function excluirServico(id) {              // sai do catálogo; os atendim
   toast("Serviço excluído. Os atendimentos já registrados continuam.");
 }
 
+let precoNoFormulario = null;                     // o preço do catálogo que o formulário recebeu
 function aoEscolherServicoAtendimento() {
   const id = $("atendServico").value, x = extras.servicos.find((s) => s.id === id);
+  precoNoFormulario = x ? { id, preco: x.preco } : null;
   $("blocoAtendNome").hidden = id !== AVULSO;
   $("atendPreco").value = x ? x.preco : "";
   $("atendDesconto").value = "";
   $("atendValor").value = x ? x.preco : "";
   if ($("atendBrinde")) $("atendBrinde").checked = false;
+}
+// O preço do serviço escolhido mudou no catálogo: o formulário acompanha, a não ser que a pessoa tenha digitado outro ou ele venha da agenda ou de um orçamento
+function acompanharPrecoDoCatalogo() {
+  const x = precoNoFormulario && $("atendServico").value === precoNoFormulario.id ? extras.servicos.find((s) => s.id === precoNoFormulario.id) : null, antes = precoNoFormulario && precoNoFormulario.preco;
+  if (!x || x.preco === antes) return;
+  precoNoFormulario = { id: x.id, preco: x.preco };
+  const combinado = (typeof horarioEmRegistro !== "undefined" && horarioEmRegistro) || (typeof orcamentoNoAtendimento !== "undefined" && orcamentoNoAtendimento);
+  if (combinado || valorCampo("atendPreco") !== antes) return;
+  const seguia = valorCampo("atendValor") === arred(Math.max(0, antes - valorCampo("atendDesconto")));
+  $("atendPreco").value = x.preco;
+  if (seguia && !$("atendBrinde").checked) recalcularValorAtendimento();
+  if (atendimentoFeito !== null) liberarAtendimento();
 }
 function recalcularValorAtendimento() {    // preço - desconto (o usuário ainda pode digitar outro valor cobrado)
   const preco = valorCampo("atendPreco"), desconto = valorCampo("atendDesconto");
@@ -3099,6 +3142,7 @@ function renderizarServicos() {
   const avulso = el("option", "", "Serviço avulso (fora da lista)"); avulso.value = AVULSO; sel.append(avulso);
   if ([...sel.options].some((o) => o.value === escolhido)) sel.value = escolhido;
   else aoEscolherServicoAtendimento();
+  acompanharPrecoDoCatalogo();
   $("blocoAtendNome").hidden = sel.value !== AVULSO;
   if (!$("atendData").value) $("atendData").value = dataParaTexto(new Date());
   const selCli = $("atendCliente"), clienteEscolhido = selCli.value;   // etapa 6: cliente do atendimento (opcional)
@@ -3318,6 +3362,7 @@ async function excluirCliente(id) {
   if (clienteAberto === id) clienteAberto = null;
   renderizarClientes();
   renderizarServicos();
+  renderizarRecebimentos();
   toast("Cliente excluído. Os atendimentos continuam.");
 }
 // Números por cliente: atendimentos, total gasto e última visita
@@ -3780,7 +3825,7 @@ function preencherFormularioDoTurno(t) {
   $("dataTurno").value = dataParaTexto(new Date(t.inicio));
   $("inicioTurno").value = horaLocal(t.inicio);
   $("fimTurno").value = horaLocal(t.fim);
-  prefillTurno = { data: $("dataTurno").value, ini: $("inicioTurno").value, fim: $("fimTurno").value, veiculoId: veiculoIdValido(t.veiculoId) };
+  prefillTurno = { id: t.id, data: $("dataTurno").value, ini: $("inicioTurno").value, fim: $("fimTurno").value, veiculoId: veiculoIdValido(t.veiculoId) };
   if (typeof t.kmAuto === "number") $("kmTurno").value = t.kmAuto;   // km medido pelo GPS
   atividadeFormTurno = atividadeValida(t.atividade) ? t.atividade : undefined;   // a atividade do turno encerrado
   escolherFonteNoSelect("fonteTurno", t.fonteId);                     // a fonte escolhida no início do turno
@@ -4182,6 +4227,7 @@ async function registrarTurnoEncerrado(lancar) {
   if (erro) return aviso("msgResumo", erro, true);     // o turno encerrado continua guardado para tentar de novo
   turnoEncerrado = null;
   salvarTurnoEncerrado();
+  if (prefillTurno && prefillTurno.id === t.id) { soltarFormularioDoTurno(); $("inicioTurno").value = $("fimTurno").value = ""; }      // estava também no formulário: não entra duas vezes
   $("dlgTurno").close();
   toast(resultado === "criado" ? "Turno registrado e " + moeda(turno.ganhos) + " lançados em " + formatarData(turno.data) + "!" : "Turno registrado!");
   atualizarTela();
@@ -4197,9 +4243,7 @@ function aoUsarGanhosNoResumo() {
 function aoPreencherFormularioDoResumo() {
   if (!turnoEncerrado) return;
   $("dlgTurno").close();
-  preencherFormularioDoTurno(turnoEncerrado);
-  turnoEncerrado = null;
-  salvarTurnoEncerrado();
+  preencherFormularioDoTurno(turnoEncerrado);        // o turno continua guardado até ser registrado: fechar o app agora não perde nada
   toast("Informe ganhos e entregas e registre.");
   atualizarExtras();
 }
@@ -4595,7 +4639,8 @@ function iniciarNovos() {
   ["ganhosResumo", "ganhosTurno", "entregasResumo", "entregasTurno"].forEach((id) => $(id).addEventListener("input", () => { delete $(id).dataset.auto; }));   // digitou: é do usuário
   if (remuneracao.fixo > 0) $("ganhoFixoTurno").value = remuneracao.fixo;
   if (remuneracao.porEntrega > 0) $("valorEntregaTurno").value = remuneracao.porEntrega;
-  setInterval(renderizarTurnoAtual, 1000);
+  setInterval(() => { renderizarTurnoAtual(); acompanharViradaDoDia(); }, 1000);
+  document.addEventListener("visibilitychange", acompanharViradaDoDia);
 }
 
 /* --- Atualização e eventos das novas funções --- */
