@@ -164,6 +164,45 @@ async function authFetch(caminho, { metodo = "POST", corpo, token, sinal } = {})
   return dados;
 }
 
+/* Teste contra robôs (Turnstile), só com captchaChaveSite preenchida. O script da Cloudflare só é baixado quando a pessoa envia um
+   formulário de conta. Cada resposta vale para um pedido só. Se o teste não carregar, o pedido não sai e a mensagem explica. */
+const CAPTCHA_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit", CAPTCHA_ESPERA_MS = 60000;
+let captchaCarregando = null;
+const chaveCaptcha = () => String((typeof MOVIX_CONFIG !== "undefined" && MOVIX_CONFIG.captchaChaveSite) || "").trim();
+const falhaCaptcha = () => { const e = new Error("captcha"); e.codigo = "captcha_failed"; return e; };
+function carregarCaptcha() {
+  if (window.turnstile) return Promise.resolve();
+  if (!captchaCarregando) captchaCarregando = new Promise((ok, falhou) => {
+    const s = document.createElement("script");
+    s.src = CAPTCHA_SCRIPT; s.async = true;
+    s.onload = () => (window.turnstile ? ok() : falhou(falhaCaptcha()));
+    s.onerror = () => { s.remove(); falhou(falhaCaptcha()); };
+    document.head.appendChild(s);
+  }).catch((e) => { captchaCarregando = null; throw e; });
+  return captchaCarregando;
+}
+async function comCaptcha(corpo, depoisDe) {
+  const chave = chaveCaptcha();
+  if (!chave) return corpo;
+  await carregarCaptcha();
+  const area = document.createElement("div");
+  area.className = "captcha";
+  $(depoisDe).after(area);
+  let id, prazo;
+  try {
+    const token = await new Promise((ok, falhou) => {
+      const erro = () => falhou(falhaCaptcha());
+      prazo = setTimeout(erro, CAPTCHA_ESPERA_MS);
+      id = window.turnstile.render(area, { sitekey: chave, language: "pt-br", size: "flexible", appearance: "interaction-only", callback: ok, "error-callback": () => { erro(); return true; }, "timeout-callback": erro, "unsupported-callback": erro });
+    });
+    return { ...corpo, gotrue_meta_security: { captcha_token: token } };
+  } finally {
+    clearTimeout(prazo);
+    try { if (id !== undefined) window.turnstile.remove(id); } catch (e) { /* já saiu */ }
+    area.remove();
+  }
+}
+
 // Nenhuma mensagem conta se um e-mail tem conta no Movix. O servidor recusa um cadastro repetido, ou um segundo e-mail em menos de 1 minuto,
 // só quando a conta existe: essas recusas mostram o mesmo texto de quando deu certo.
 const recusaQueRevela = (e) => ["user_already_exists", "email_exists"].includes(e.codigo) || /already (been )?registered/i.test(e.message || "")
@@ -182,6 +221,7 @@ function traduzirErro(e) {
     over_request_rate_limit: "Muitas tentativas. Aguarde um pouco e tente de novo.",
     over_email_send_rate_limit: "Limite de e-mails atingido. Aguarde alguns minutos.",
     signup_disabled: "Novos cadastros estão desativados.",
+    captcha_failed: "Não foi possível confirmar que você não é um robô. Confira a internet e tente de novo.",
     same_password: "A nova senha deve ser diferente da atual.",
     sem_espaco: "Sem espaço livre neste navegador para abrir outra conta.",
     email_address_invalid: "E-mail inválido.",
@@ -421,13 +461,13 @@ async function aoEnviarAuth(ev) {
   mostrarMensagemAuth("", false);
   try {
     if (modoAuth === "entrar") {
-      const d = await authFetch("/token?grant_type=password", { corpo: { email, password: senha } });
+      const d = await authFetch("/token?grant_type=password", { corpo: await comCaptcha({ email, password: senha }, "mensagemAuth") });
       senhaCerta();
       guardarSessao(d, d.user, "Bem-vindo de volta!");
     } else {
       const nome = nomeDoCadastro();
       let d = null;
-      try { d = await authFetch("/signup" + parametroRedirecionamento(), { corpo: { email, password: senha, data: { nome } } }); }
+      try { d = await authFetch("/signup" + parametroRedirecionamento(), { corpo: await comCaptcha({ email, password: senha, data: { nome } }, "mensagemAuth") }); }
       catch (e) { if (!recusaQueRevela(e)) throw e; }
       declararMaioridade();
       ["authNome", "authSobrenome"].forEach((id) => { $(id).value = ""; });
@@ -475,7 +515,7 @@ async function aoReenviar() {
   if (!emailValido(email)) return mostrarMensagemAuth("Digite seu e-mail no campo acima e toque de novo em \"Reenviar\".", true);
   oferecerReenvio(REENVIO_ESPERA_MS);
   try {
-    await authFetch("/resend" + parametroRedirecionamento(), { corpo: { type: "signup", email } });
+    await authFetch("/resend" + parametroRedirecionamento(), { corpo: await comCaptcha({ type: "signup", email }, "mensagemAuth") });
     mostrarMensagemAuth(TEXTO_REENVIO, false);
   } catch (e) {
     if (recusaQueRevela(e)) return mostrarMensagemAuth(TEXTO_REENVIO, false);
@@ -489,7 +529,7 @@ async function aoEsqueciSenha() {
   const email = $("authEmail").value.trim().toLowerCase();
   if (!emailValido(email)) return mostrarMensagemAuth("Digite seu e-mail no campo acima e toque de novo em \"Esqueci minha senha\".", true);
   try {
-    await authFetch("/recover" + parametroRedirecionamento(), { corpo: { email } });
+    await authFetch("/recover" + parametroRedirecionamento(), { corpo: await comCaptcha({ email }, "mensagemAuth") });
     mostrarMensagemAuth(TEXTO_RECUPERAR, false);
   } catch (e) {
     const neutra = recusaQueRevela(e) || e.codigo === "over_email_send_rate_limit";   // o limite de e-mails só aparece quando há conta para avisar
@@ -648,7 +688,7 @@ async function aoCriarSenha() {
   if (!sessao) return;
   botao.disabled = true;
   try {
-    await authFetch("/recover" + parametroRedirecionamento(), { corpo: { email: sessao.user.email } });
+    await authFetch("/recover" + parametroRedirecionamento(), { corpo: await comCaptcha({ email: sessao.user.email }, "mensagemExclusao") });
     aviso.textContent = "Enviamos um link para o seu e-mail. Crie a senha por ele e volte aqui para excluir a conta.";
     aviso.classList.remove("erro-msg");
   } catch (e) { aviso.textContent = traduzirErro(e); aviso.classList.add("erro-msg"); botao.disabled = false; }

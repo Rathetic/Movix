@@ -41,6 +41,34 @@
     return { status: r.status, ok: r.ok, json };
   }
 
+  // Teste contra robôs (o mesmo de auth.js): só com captchaChaveSite no config.js. Devolve o corpo com a resposta do teste, ou null se falhou
+  async function comCaptcha(corpo) {
+    const chave = typeof MOVIX_CONFIG === "object" && MOVIX_CONFIG ? String(MOVIX_CONFIG.captchaChaveSite || "").trim() : "";
+    if (!chave) return corpo;
+    const area = document.createElement("div");
+    let id, prazo;
+    try {
+      if (!window.turnstile) await new Promise((ok, falhou) => {
+        const s = document.createElement("script");
+        s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        s.onload = ok; s.onerror = () => { s.remove(); falhou(new Error("captcha")); };
+        document.head.appendChild(s);
+      });
+      $("mensagemEntrar").after(area);
+      const token = await new Promise((ok, falhou) => {
+        const erro = () => { falhou(new Error("captcha")); return true; };
+        prazo = setTimeout(erro, 60000);
+        id = window.turnstile.render(area, { sitekey: chave, language: "pt-br", size: "flexible", appearance: "interaction-only", callback: ok, "error-callback": erro, "timeout-callback": erro, "unsupported-callback": erro });
+      });
+      return { ...corpo, gotrue_meta_security: { captcha_token: token } };
+    } catch (e) { return null; }
+    finally {
+      clearTimeout(prazo);
+      try { if (id !== undefined) window.turnstile.remove(id); } catch (e) { /* já saiu */ }
+      area.remove();
+    }
+  }
+
   // Encerra a sessão aberta por esta página (quando a pessoa desiste ou não há o que fazer aqui). Não espera resposta.
   function encerrarSessao() {
     const cfg = config(), token = sessao && sessao.token;
@@ -69,7 +97,9 @@
     if (!email || !senha) { mensagem("mensagemEntrar", "Digite o e-mail e a senha da conta.", true); return; }
     $("btnEntrar").disabled = true;
     try {
-      const r = await pedir(cfg, "/auth/v1/token?grant_type=password", { corpo: { email, password: senha } });
+      const corpo = await comCaptcha({ email, password: senha });
+      if (!corpo) { mensagem("mensagemEntrar", "Não foi possível confirmar que você não é um robô. Confira a internet e tente de novo.", true); return; }
+      const r = await pedir(cfg, "/auth/v1/token?grant_type=password", { corpo });
       if (r.status === 0) { mensagem("mensagemEntrar", "Sem conexão. Tente de novo.", true); return; }
       if (!r.ok || !r.json || typeof r.json.access_token !== "string") { mensagem("mensagemEntrar", "E-mail ou senha incorretos.", true); return; }
       sessao = { token: r.json.access_token, email };
