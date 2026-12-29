@@ -18,9 +18,9 @@
       try { window.top.location.replace(location.href); } catch (e) {}
     })();
   </script>
-  <title>Movix – Sua jornada. Seu dinheiro. Seu controle.</title>
+  <title>Movix: controle financeiro para motoboy e motorista de app</title>
   <meta name="theme-color" content="#07050d">
-  <meta name="description" content="Movix: controle financeiro para motoboys, motoristas de aplicativo e entregadores.">
+  <meta name="description" content="Registre ganhos e gastos do corre e veja quanto sobra no dia, na semana e no mês. Para motoboys, motoristas de app e entregadores. Grátis.">
   <!-- Prévia ao compartilhar o link (WhatsApp, Instagram, Facebook...). O endereço da imagem precisa ser completo; ao trocar a imagem, mude também o nome do arquivo, porque as redes guardam a antiga -->
   <link rel="canonical" href="https://movixfinance.com.br/">
   <meta property="og:type" content="website">
@@ -59,6 +59,20 @@
         if (link) document.documentElement.classList.add("tela-auth");
       }
     })();
+  </script>
+  <!-- Dados estruturados para o Google: diz que o Movix é um app de finanças com plano grátis. Não roda como script; o hash na CSP só mantém o teste csp-hashes em dia. -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Movix",
+    "url": "https://movixfinance.com.br/",
+    "applicationCategory": "FinanceApplication",
+    "operatingSystem": "Web",
+    "inLanguage": "pt-BR",
+    "description": "Controle financeiro para motoboys, motoristas de aplicativo, entregadores e quem presta serviços.",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "BRL" }
+  }
   </script>
 </head>
 <body>
@@ -245,7 +259,7 @@
 
   <header class="topo">
     <a class="topo-avatar" href="#/conta" aria-label="Minha conta"></a>
-    <h1 class="topo-marca"><img src="img/logo-movix-finance-540.webp" width="540" height="317" alt="MOVIX Finance" decoding="async"></h1>
+    <div class="topo-marca" role="heading" aria-level="1"><img src="img/logo-movix-finance-540.webp" width="540" height="317" alt="MOVIX Finance" decoding="async"></div>
     <button type="button" id="btnOcultar" class="topo-olho" aria-pressed="false" aria-label="Esconder valores"><svg class="icone" aria-hidden="true"><use href="#i-eye"/></svg></button>
     <a class="topo-planos" id="topoPlanos" href="#/planos" hidden>Planos <svg class="icone" aria-hidden="true"><use href="#i-crown"/></svg></a>
   </header>

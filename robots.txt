@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://movixfinance.com.br/sitemap.xml
