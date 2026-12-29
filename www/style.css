@@ -2414,3 +2414,5 @@ html:not(.tela-auth) .conta:has(#contaVisitante:not([hidden])) > .jor-cabecalho 
 }
 /* barra de baixo: cada nome usa o espaço de que precisa, com letra maior (em telas mais estreitas fica como era) */
 @media (min-width: 356px) and (max-width: 700px) { .menu-inferior { display: flex; } .menu-inferior a { flex: 1 1 auto; min-width: 45px; padding-inline: 2px; font-size: var(--fs-xs); letter-spacing: -.04em; } }
+/* No computador o topo fixo já é descontado em scroll-padding: sem somar outra margem, o bloco para logo abaixo do menu */
+@media (min-width: 701px) { .jor-card, #blocoMetas, #cardContas, .ag-aviso, #formAgenda, #blocoHistoricoCliente, .ajuda-topico { scroll-margin-top: 0; } }

@@ -38,6 +38,7 @@ async function criarApp(opcoes = {}) {
   w.HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   w.Element.prototype.scrollIntoView = () => {};
   w.scrollTo = () => {};
+  w.matchMedia = undefined; // o jsdom responde como tela de 1024px; os testes valem para o celular (a largura do computador é conferida no Chromium)
   Object.defineProperty(w, "crypto", { value: require("crypto").webcrypto, configurable: true });
   const timers = new Set(), si = w.setInterval.bind(w), st = w.setTimeout.bind(w);
   w.setInterval = (f, ms, ...a) => { const id = si(f, ms, ...a); timers.add(id); return id; };

@@ -46,7 +46,7 @@ test("horário em cima de outro pergunta antes; encostado, em falta ou atendido 
   resposta = true; await a.enviar("formAgenda"); assert.equal(a.json("extras.agenda.length"), 7);
 });
 test("registrar o atendimento lança o ganho uma vez; excluir o atendimento reabre o horário", async () => {
-  const a = await abrir(); a.ev("extras.agenda = " + JSON.stringify([h("h1", a.hoje, "00:00", { observacao: "degradê" })]) + "; salvarExtras('agenda'); atualizarTela()"); await a.quieto();
+  const a = await abrir(); a.ev("extras.agenda = " + JSON.stringify([h("h1", a.hoje, "00:00", { observacao: "degradê", minutos: 1 })]) + "; salvarExtras('agenda'); atualizarTela()"); await a.quieto();
   assert.match(a.lista()[0], /Sem registro/); await a.toque("Registrar atendimento");
   assert.equal(a.w.location.hash, "#/servicos"); assert.equal(a.$("avisoHorario").hidden, false);
   assert.deepEqual(["atendServico", "atendCliente", "atendValor", "atendData", "atendObs"].map((i) => a.$(i).value), ["s1", "c1", "50", a.hoje, "degradê"]);
