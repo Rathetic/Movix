@@ -79,9 +79,9 @@ function gerar(md, molde) {
 
 // a página inteira de um documento. ler(arquivo) devolve o texto de um arquivo do projeto
 function montar(doc, ler) {
-  const partes = { ORIGEM: doc.origem, TITULO: escapar(doc.titulo), DESCRICAO: escapar(doc.descricao), SCRIPTS: doc.scripts || "",
+  const partes = { ORIGEM: doc.origem, PAGINA: doc.pagina, TITULO: escapar(doc.titulo), DESCRICAO: escapar(doc.descricao), SCRIPTS: doc.scripts || "",
     ESTILO: doc.estilo ? ler(PASTA + doc.estilo) : "", ANEXO: doc.anexo ? ler(PASTA + doc.anexo) : "" };
-  return gerar(ler(PASTA + doc.origem), ler(MOLDE).replace(/\{\{(ORIGEM|TITULO|DESCRICAO|SCRIPTS|ESTILO|ANEXO)\}\}/g, (_, nome) => partes[nome]));
+  return gerar(ler(PASTA + doc.origem), ler(MOLDE).replace(/\{\{(ORIGEM|PAGINA|TITULO|DESCRICAO|SCRIPTS|ESTILO|ANEXO)\}\}/g, (_, nome) => partes[nome]));
 }
 
 module.exports = { gerar, montar, DOCUMENTOS };
