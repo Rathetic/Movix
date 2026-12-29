@@ -1059,6 +1059,7 @@ html.tela-auth .so-lobby { display: inline-block; margin: 0 0 var(--sp-2); }
 .gar .novo-veiculo form { margin-bottom: var(--sp-4); }
 .gar .novo-veiculo .aviso { margin-top: 0; margin-bottom: var(--sp-3); }
 .gar #btnExcluirVeiculo { display: block; margin-top: var(--sp-4); padding: 0; min-height: var(--alvo-toque); color: var(--vermelho); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
+.gar #btnEditarVeiculo { display: block; align-self: flex-start; margin-top: var(--sp-3); padding: 0; min-height: var(--alvo-toque); color: var(--violeta-claro); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
 
 /* Lembretes e histórico: cards com marcador e status */
 .gar .historico { gap: var(--sp-3); }
