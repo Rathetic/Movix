@@ -19,6 +19,8 @@
   const NOME_MES = (m) => (m === 2 ? "março" : MESES[m]), DIAS = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
   const NOME_DIA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
   const limpar = (t) => String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+  const DIA_SEMANA = "(domingo|segunda|terca|quarta|quinta|sexta|sabado)", MES = "(" + MESES.join("|") + ")";
+  const QUANTOS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, doze: 12, quinze: 15, trinta: 30 };
   const somaDias = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 
   /* ---------- 1. Datas ---------- */
@@ -26,7 +28,13 @@
   // Um dia citado na frase: { data, trecho } ou null
   function lerDia(t, hoje) {
     const pronto = (d, m) => ({ data: dataParaTexto(d), trecho: m[0] });
+    const anoPassado = /\bano passado\b/.test(t);
     let m;
+    if ((m = new RegExp("\\b(?:n[ao] )?" + DIA_SEMANA + "(?:[- ]feira)? da semana passada\\b").exec(t))) return pronto(somaDias(hoje, -((hoje.getDay() + 6) % 7) - 7 + (DIAS.indexOf(m[1]) + 6) % 7), m);
+    if ((m = /\bdia (\d{1,2})[o°]? (?:do |no )?mes (passado|retrasado|anterior)\b/.exec(t))) {
+      const d = new Date(hoje.getFullYear(), hoje.getMonth() - (m[2] === "retrasado" ? 2 : 1), Number(m[1]));
+      return d.getDate() === Number(m[1]) ? pronto(d, m) : null;
+    }
     if ((m = /\banteontem\b/.exec(t))) return pronto(somaDias(hoje, -2), m);
     if ((m = /\bontem\b/.exec(t))) return pronto(somaDias(hoje, -1), m);
     if ((m = /\bhoje\b/.exec(t))) return pronto(hoje, m);
@@ -34,8 +42,8 @@
     if ((m = /\b(?:ha|faz) (\d{1,3}) dias?\b/.exec(t)) || (m = /\b(\d{1,3}) dias? atras\b/.exec(t))) return pronto(somaDias(hoje, -Number(m[1])), m);
     if ((m = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?\b/.exec(t)) || (m = new RegExp("\\b(?:dia )?(\\d{1,2})[o°]? de (" + MESES.join("|") + ")(?: de (\\d{4}))?\\b").exec(t))) {
       const mes = /^\d/.test(m[2]) ? Number(m[2]) - 1 : MESES.indexOf(m[2]), dia = Number(m[1]);
-      let ano = m[3] ? Number(m[3].length === 2 ? "20" + m[3] : m[3]) : hoje.getFullYear();
-      if (!m[3] && new Date(ano, mes, dia) > hoje) ano -= 1;                       // sem ano: a última vez que esse dia passou
+      let ano = m[3] ? Number(m[3].length === 2 ? "20" + m[3] : m[3]) : hoje.getFullYear() - (anoPassado ? 1 : 0);
+      if (!m[3] && !anoPassado && new Date(ano, mes, dia) > hoje) ano -= 1;                       // sem ano: a última vez que esse dia passou
       const d = new Date(ano, mes, dia);
       return d.getMonth() === mes && d.getDate() === dia ? pronto(d, m) : null;
     }
@@ -46,7 +54,33 @@
     }
     if ((m = /\b(?:n[ao]|dess[ae]|nest[ae]|ness[ae]|ultim[ao]) (domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:[- ]feira)?(?: passad[ao])?\b/.exec(t)))
       return pronto(somaDias(hoje, -(((hoje.getDay() - DIAS.indexOf(m[1]) + 7) % 7) || 7)), m);
+    // sem "na": só quando não dá para confundir com "a segunda parcela" ou "toda sexta"
+    if ((m = new RegExp("\\b" + DIA_SEMANA + "(?:[- ]feira(?: passada)?\\b| passad[ao]\\b|(?=[?.! ]*$))").exec(t)) && /\b(tod[ao]|cada|para|pra|pro) $/.test(t.slice(0, m.index))) return null;
+    if (m || (m = new RegExp("^" + DIA_SEMANA + "(?= (?:eu )?(?:ganhei|recebi|faturei|fiz|vendi|gastei|paguei|comprei)\\b)").exec(t)))
+      return pronto(somaDias(hoje, -(((hoje.getDay() - DIAS.indexOf(m[1]) + 7) % 7) || 7)), m);
     return null;
+  }
+
+  // "de 01/12 a 10/12", "do dia 1 ao dia 10", "entre 5 e 20 de novembro", "de outubro a dezembro": { inicio, fim, nome } ou null
+  function lerIntervalo(t, hoje) {
+    const a = hoje.getFullYear(), x = dataParaTexto, pronto = (i, f) => ({ inicio: x(i), fim: x(f), nome: "de " + formatarData(x(i)) + " a " + formatarData(x(f)) });
+    const deAno = Number((/\bde (\d{4})\b/.exec(t) || [])[1]) || (/\bano passado\b/.test(t) ? a - 1 : 0);
+    let m = new RegExp("\\b(?:de|entre) " + MES + " (?:a|ate|e) " + MES + "\\b").exec(t);
+    if (m) {
+      const i = MESES.indexOf(m[1]), f = MESES.indexOf(m[2]), ano = deAno || (f > hoje.getMonth() ? a - 1 : a);
+      return pronto(new Date(i > f ? ano - 1 : ano, i, 1), new Date(ano, f + 1, 0));
+    }
+    const D = "(\\d{1,2})[o°]?(?:\\/(\\d{1,2})(?:\\/(\\d{4}))?)?";
+    m = new RegExp("\\b(?:de|do|entre|dias?)( (?:os? )?dias?)? " + D + " (?:a|ao|ate|e)(?: o)?( dia)? " + D + "(?: de " + MES + ")?(?![\\d/])").exec(t);
+    if (!m || !(/^dia/.test(m[0]) || m[1] || m[5] || m[3] || m[7] || m[9])) return null;      // "de 10 a 20 reais" não é data
+    const mesF = m[9] ? MESES.indexOf(m[9]) : m[7] ? Number(m[7]) - 1 : m[3] ? Number(m[3]) - 1 : hoje.getMonth(), mesI = m[3] ? Number(m[3]) - 1 : mesF, diaI = Number(m[2]), diaF = Number(m[6]);
+    if (mesI > 11 || mesF > 11) return null;
+    const certo = (ano, mes, dia) => { const d = new Date(ano, mes, dia); return d.getDate() === dia ? d : null; };
+    let anoF = Number(m[8]) || deAno || a;
+    if (!m[8] && !deAno && new Date(anoF, mesI > mesF ? mesF : mesI, mesI > mesF ? diaF : diaI) > hoje) anoF -= 1;
+    const vira = mesI > mesF || (mesI === mesF && diaI > diaF), f = certo(anoF, mesF, diaF);
+    const i = m[4] ? certo(Number(m[4]), mesI, diaI) : !vira ? certo(anoF, mesI, diaI) : m[3] ? certo(anoF - 1, mesI, diaI) : certo(anoF, mesI - 1, diaI);
+    return i && f && i <= f ? pronto(i, f) : null;
   }
 
   // Período de uma pergunta. Sem período na frase: este mês
@@ -54,18 +88,35 @@
     const [, semana, mes] = obterPeriodos(), a = hoje.getFullYear(), x = dataParaTexto;
     let m;
     const doMes = (ano, n, nome) => ({ inicio: x(new Date(ano, n, 1)), fim: x(new Date(ano, n + 1, 0)), nome });
+    if ((m = /\bdesde (?:o |a )?(.+)$/.exec(t))) {
+      const resto = m[1].replace(/ ate (hoje|agora)\b/, ""), comeco = /^(comeco|inicio)\b/.test(resto);
+      const q = comeco && !/\b(ano|mes|semana)\b/.test(resto) ? null : lerPeriodo(comeco ? resto.replace(/^(comeco|inicio) d(o|a|est[ea]|ess[ea]) /, "este ") : resto, hoje);
+      return !q || q.padrao || !q.inicio ? { inicio: "", fim: "", nome: "desde o começo" } : { inicio: q.inicio, fim: x(hoje), nome: "desde " + formatarData(q.inicio) };
+    }
+    const intervalo = lerIntervalo(t, hoje);
+    if (intervalo) return intervalo;
+    const doDia = (d) => ({ inicio: d.data, fim: d.data, nome: d.trecho === "hoje" || d.trecho === "ontem" || d.trecho === "anteontem" ? d.trecho : "em " + formatarData(d.data) });
+    if (/\b(passad[ao]|retrasad[ao]|anterior)\b/.test(t)) { const d = lerDia(t, hoje); if (d) return doDia(d); }      // "dia 5 do mês passado": o dia vale mais que o mês
+    if (/\bsemana retrasada\b/.test(t)) { const [p, q, r] = semana.inicio.split("-").map(Number), s = new Date(p, q - 1, r); return { inicio: x(somaDias(s, -14)), fim: x(somaDias(s, -8)), nome: "na semana retrasada" }; }
+    if (/\bmes retrasado\b/.test(t)) return doMes(a, hoje.getMonth() - 2, "no mês retrasado");
     if (/\b(semana passada|ultima semana|semana anterior)\b/.test(t)) { const [p, q, r] = semana.inicio.split("-").map(Number), s = new Date(p, q - 1, r); return { inicio: x(somaDias(s, -7)), fim: x(somaDias(s, -1)), nome: "na semana passada" }; }
     if (/\b(mes passado|ultimo mes|mes anterior)\b/.test(t)) return doMes(a, hoje.getMonth() - 1, "no mês passado");
-    if (/\bano passado\b/.test(t)) return { inicio: (a - 1) + "-01-01", fim: (a - 1) + "-12-31", nome: "no ano passado" };
-    if ((m = /\bultimos (\d{1,3}) dias\b/.exec(t)) && Number(m[1]) > 0) return { inicio: x(somaDias(hoje, 1 - Number(m[1]))), fim: x(hoje), nome: "nos últimos " + Number(m[1]) + " dias" };
+    const citado = new RegExp("\\b" + MES + "\\b(?:(?: de |\\/| )(\\d{4})\\b)?").exec(t);
+    if (/\bano passado\b/.test(t)) return citado ? doMes(a - 1, MESES.indexOf(citado[1]), "em " + NOME_MES(MESES.indexOf(citado[1])) + " de " + (a - 1)) : { inicio: (a - 1) + "-01-01", fim: (a - 1) + "-12-31", nome: "no ano passado" };
+    if ((m = /\bultim[ao]s (\d{1,3}|[a-z]+) (dias?|semanas?|mes|meses|anos?)\b/.exec(t))) {
+      const n = Number(m[1]) || QUANTOS[m[1]] || 0, u = m[2][0];      // meses: contando com este, como nos relatórios
+      if (n > 1 || (n === 1 && u === "d")) return { inicio: x(u === "d" ? somaDias(hoje, 1 - n) : u === "s" ? somaDias(hoje, 1 - 7 * n) : u === "m" ? new Date(a, hoje.getMonth() - n + 1, 1) : new Date(a - n, hoje.getMonth(), hoje.getDate() + 1)), fim: x(hoje), nome: (u === "s" ? "nas últimas " : "nos últimos ") + n + " " + (u === "m" ? "meses" : m[2]) };
+    }
     if (/\bsemana\b/.test(t)) return { inicio: semana.inicio, fim: semana.fim, nome: "nesta semana" };
     const dia = lerDia(t, hoje);
-    if (dia) return { inicio: dia.data, fim: dia.data, nome: dia.trecho === "hoje" || dia.trecho === "ontem" || dia.trecho === "anteontem" ? dia.trecho : "em " + formatarData(dia.data) };
-    if ((m = new RegExp("\\b(" + MESES.join("|") + ")\\b(?: de (\\d{4}))?").exec(t))) {
-      const n = MESES.indexOf(m[1]), ano = m[2] ? Number(m[2]) : n > hoje.getMonth() ? a - 1 : a;
+    if (dia) return doDia(dia);
+    if ((m = /(?:^|[^\d/])(\d{1,2})\/(20\d{2})\b/.exec(t)) && Number(m[1]) >= 1 && Number(m[1]) <= 12) return doMes(Number(m[2]), Number(m[1]) - 1, "em " + NOME_MES(Number(m[1]) - 1) + " de " + m[2]);
+    if (citado) {
+      const n = MESES.indexOf(citado[1]), ano = citado[2] ? Number(citado[2]) : n > hoje.getMonth() ? a - 1 : a;
       return doMes(ano, n, "em " + NOME_MES(n) + (ano === a ? "" : " de " + ano));
     }
-    if (/\b(este|esse|neste|nesse|no) ano\b/.test(t)) return { inicio: a + "-01-01", fim: a + "-12-31", nome: "neste ano" };
+    if ((m = /\b(?:em|de|ano) (20\d{2})\b/.exec(t)) && Number(m[1]) <= a) return { inicio: m[1] + "-01-01", fim: m[1] + "-12-31", nome: Number(m[1]) === a ? "neste ano" : "em " + m[1] };
+    if (/\b(este|esse|deste|desse|neste|nesse|no|do) ano\b/.test(t)) return { inicio: a + "-01-01", fim: a + "-12-31", nome: "neste ano" };
     if (/\b(ao todo|no total|desde o (comeco|inicio)|ate hoje|sempre)\b/.test(t)) return { inicio: "", fim: "", nome: "desde o começo" };
     return { inicio: mes.inicio, fim: mes.fim, nome: "neste mês", padrao: !/\bmes\b/.test(t) };
   }
@@ -122,7 +173,7 @@
     if (/\b(nao|nunca) (ganhei|recebi|gastei|paguei|comprei|fiz)\b/.test(t)) return null;
     if (tipo === "despesa") { const v = achar(DO_VEICULO, t); if (v && !/\bfinanciamento\b/.test(t)) return { garagem: v, valor: valores[0] || 0 }; }
     if (ganho && despesa && valores.length > 1) return { muitos: true };
-    if (!dia && /\bdia \d|\b\d{1,2}\/\d/.test(t)) return { semData: true };
+    if (!dia && /\bdia \d|\b\d{1,2}\/\d|\b(semana|mes|ano) (passad[ao]|retrasad[ao]|anterior)\b/.test(t.replace(/\bd[oa] (semana|mes|ano) \w+/g, ""))) return { semData: true };      // "a luz do mês passado" pode ter sido paga hoje
     if (!valores.length) return { semValor: true, tipo };
     if (new Set(valores).size > 1) return { muitos: true };
     if (data > dataParaTexto(hoje)) return { futuro: true };
@@ -216,11 +267,11 @@
     return { texto: "Você teve ganhos em " + n + (n === 1 ? " dia " : " dias ") + p.nome + ". A média por dia com ganho é " + reais(t.ganhos / n) + " de ganho e " + reais(t.lucro / n) + " de lucro." };
   }
   function responderComparacao(t, hoje) {
-    const semana = /\bsemana\b/.test(t);
+    const semana = /\bsemana\b/.test(t), ano = !semana && /\bano\b/.test(t);
     let i;
     if (semana) { const s = obterPeriodos()[1].inicio, [a, m, d] = s.split("-").map(Number), seg = new Date(a, m - 1, d); i = { ini: s, fim: dataParaTexto(hoje), antesIni: dataParaTexto(somaDias(seg, -7)), antesFim: dataParaTexto(somaDias(hoje, -7)) }; }
-    else i = intervaloPro("1", hoje);
-    const agora = calcularTotais(i.ini, i.fim), antes = calcularTotais(i.antesIni, i.antesFim), dif = arred(agora.lucro - antes.lucro), nome = semana ? "da semana passada" : "do mês passado";
+    else i = intervaloPro(ano ? "ano" : "1", hoje);
+    const agora = calcularTotais(i.ini, i.fim), antes = calcularTotais(i.antesIni, i.antesFim), dif = arred(agora.lucro - antes.lucro), nome = semana ? "da semana passada" : ano ? "do ano passado" : "do mês passado";
     return { texto: (dif === 0 ? "Seu lucro está igual ao " + nome : "Seu lucro está " + reais(Math.abs(dif)) + (dif > 0 ? " acima " : " abaixo ") + nome) + ", comparando os mesmos dias.",
       linhas: [linha("Lucro até hoje", reais(agora.lucro), agora.lucro < 0 ? "d" : "g"), linha("Lucro nos mesmos dias " + nome, reais(antes.lucro), antes.lucro < 0 ? "d" : "g"), linha("Ganhos até hoje", reais(agora.ganhos)), linha("Ganhos antes", reais(antes.ganhos))] };
   }
@@ -228,6 +279,11 @@
     const lista = porCategoria(p, (m) => m.tipo !== "ganho");
     if (!lista.length) return { texto: "Não encontrei gastos " + p.nome + "." };
     return { texto: "Seu maior gasto " + p.nome + " é " + lista[0][0] + ", com " + reais(lista[0][1]) + ".", linhas: lista.slice(0, 5).map(([n, v]) => linha(n, reais(v))) };
+  }
+  function responderMaioresGanhos(p) {
+    const lista = porCategoria(p, (m) => m.tipo === "ganho");
+    if (!lista.length) return { texto: "Não encontrei ganhos " + p.nome + "." };
+    return { texto: "Sua maior fonte de ganho " + p.nome + " é " + lista[0][0] + ", com " + reais(lista[0][1]) + ".", linhas: lista.slice(0, 5).map(([n, v]) => linha(n, reais(v))) };
   }
   function responderResumo(p, foco) {
     const t = calcularTotais(p.inicio, p.fim);
@@ -285,12 +341,13 @@
     if (/\b(agenda|agendad[oa]s?|horarios?|compromissos?)\b/.test(t)) return responderAgenda(t, hoje);
     if (/\b(metas?)\b/.test(t)) return responderMetas();
     if (/\b((a|pra|para) receber|me dev(e|em|endo)|fiado|falta receber|devendo)\b/.test(t)) return responderAReceber();
-    if (/\b((a|pra|para|falta) pagar|contas?|boletos?|venc(e|em|er|imento|imentos|eu|ida|idas)|atrasad[oa]s?)\b/.test(t) && !/\bconta (do|da|no) /.test(t)) return responderContas(hoje);
+    if (/\b((a|pra|para|falta) pagar|contas?|boletos?|venc(e|em|er|imento|imentos|eu|ida|idas)|atrasad[oa]s?)\b/.test(t) && !/\bconta (do|da|no) /.test(t) && !(/\b(paguei|gastei)\b/.test(t) && (achar(DO_VEICULO, t) || achar(PISTAS.despesa, t)))) return responderContas(hoje);      // "quanto paguei na conta de luz?" é sobre o que já foi pago
     if (/\b(cofrinho|guardei|guardado|objetivos?|economizei|juntei)\b/.test(t)) return responderCofrinho();
     const p = periodo || lerPeriodo(t, hoje);
     if (/\b(compar\w+|(mais|menos|melhor|pior) (do )?que|em relacao)\b/.test(t)) return responderComparacao(t, hoje);
     if (/\bmelhor(es)? dias?\b|\bdia (que|em que) (eu )?mais\b/.test(t)) return responderMelhorDia(p);
     if (/\bmedia\b|\bpor dia\b/.test(t)) return responderMedia(p, /\bgast/.test(t));
+    if (/\bonde (eu )?(mais )?(ganh|fatur|receb)\w+|\b(qual|que) (aplicativo|app|servico|lugar) .*\bmais\b|\bmaior(es)? (ganhos?|fontes?)\b/.test(t) && !/\bgast/.test(t)) return responderMaioresGanhos(p);
     if (/\b(maior(es)? (gastos?|despesas?)|(gast(o|ei|ando)|vai) mais|onde (eu )?(gast\w+|vai)|com o que|no que)\b/.test(t)) return responderMaiores(p);
     const ganho = /\b(ganh(ei|o|os|ando|amos)|recebi|fatur(ei|amento)|fiz|entrou|entradas?|receitas?|vend(i|as?))\b/.test(t), gasto = /\b(gast(ei|o|os|ando|amos)|paguei|saiu|saidas?|despesas?)\b/.test(t);
     const pergunta = PERGUNTA.test(t) || t.split(" ").length <= 5;

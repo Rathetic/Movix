@@ -364,6 +364,10 @@
 
     /* --- sugestões de endereço (digitar 3+ letras) --- */
     const cacheBusca = new Map();
+    let calculos = 0;                                    // tocou em Calcular: a sugestão que ainda estava a caminho não abre por cima do resultado
+    const pararSugestoes = () => { calculos++; document.querySelectorAll(".sugestoes").forEach((l) => { l.hidden = true; }); };
+    $("freteCalcular").addEventListener("click", pararSugestoes);
+    $("formFrete").addEventListener("submit", pararSugestoes);
     function ligarSugestoes(campo, lista, chaveEstado) {
       let timer = null, pedido = 0;
       const fechar = () => { lista.hidden = true; lista.innerHTML = ""; };
@@ -374,15 +378,16 @@
         if (estado.modo === "auto") status("");   // some o aviso do cálculo anterior
         renderizar();
         clearTimeout(timer);
-        const texto = campo.value.trim();
+        const texto = campo.value.trim(), antes = calculos;
         if (estado.modo !== "auto" || texto.length < 3 || !configuracaoOrs().ativo) { fechar(); return; }
         timer = setTimeout(async () => {
+          if (antes !== calculos) return;
           const meu = ++pedido;
           try {
             const perto = chaveEstado === "destino" ? estado.origem : null, chaveBusca = texto.toLowerCase() + (perto ? "|" + perto.lon + "," + perto.lat : "");
             let lugares = cacheBusca.get(chaveBusca);
             if (!lugares) { lugares = await sugerirLugares(texto, perto); cacheBusca.set(chaveBusca, lugares); }
-            if (meu !== pedido || campo.value.trim() !== texto) return;   // chegou atrasada
+            if (meu !== pedido || antes !== calculos || campo.value.trim() !== texto) return;   // chegou atrasada
             lista.innerHTML = "";
             lugares.forEach((lugar) => {
               const li = el("li");
