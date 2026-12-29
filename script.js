@@ -693,7 +693,7 @@ function emPartes(ul, itens, criar, inicio = LISTA_INICIO) {
 
 /* Procurar no histórico: texto, ganho ou despesa e mês. Vale só enquanto o app está aberto e não muda nenhum registro nem total. */
 const FILTROS_A_PARTIR_DE = 6;                         // com poucas movimentações, a lista já se lê de uma vez
-const filtroHistorico = { texto: "", tipo: "", mes: "" };
+const filtroHistorico = { texto: "", tipo: "", mes: "", categoria: "" };
 const semAcento = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const dataDoTexto = (t) => { const [a, m, d] = t.split("-").map(Number); return new Date(a, m - 1, d); };
 // "Hoje, 26/12/2026", "Ontem, 25/12/2026", "Quinta, 24/12/2026"
@@ -706,7 +706,7 @@ const nomeDoMesHistorico = (m) => { const [ano, mes] = m.split("-").map(Number),
 function filtrarHistorico(lista, filtro) {
   const palavras = semAcento(filtro.texto).replace(/r\$/g, " ").split(/\s+/).filter(Boolean);
   return lista.filter((m) => {
-    if ((filtro.tipo && m.tipo !== filtro.tipo) || (filtro.mes && m.data.slice(0, 7) !== filtro.mes)) return false;
+    if ((filtro.tipo && m.tipo !== filtro.tipo) || (filtro.mes && m.data.slice(0, 7) !== filtro.mes) || (filtro.categoria && m.categoria !== filtro.categoria)) return false;
     if (!palavras.length) return true;
     const valor = Number(m.valor).toFixed(2), alvo = semAcento([m.descricao, m.categoria, formatarData(m.data), formatarMoeda(m.valor), valor, valor.replace(".", ",")].join(" "));
     return palavras.every((p) => alvo.includes(p));
@@ -720,8 +720,15 @@ function atualizarFiltrosHistorico() {
     meses.forEach((m) => { const o = el("option", "", nomeDoMesHistorico(m)); o.value = m; seletor.append(o); });
   }
   seletor.value = filtroHistorico.mes;
+  const categorias = [...new Set(movimentacoes.filter((m) => !filtroHistorico.tipo || m.tipo === filtroHistorico.tipo).map((m) => m.categoria))].sort((a, b) => a.localeCompare(b, "pt-BR")), porCategoria = $("filtroCategoriaHistorico");
+  if (filtroHistorico.categoria && !categorias.includes(filtroHistorico.categoria)) filtroHistorico.categoria = "";
+  if ([...porCategoria.options].slice(1).map((o) => o.value).join("|") !== categorias.join("|")) {
+    porCategoria.length = 1;
+    categorias.forEach((c) => { const o = el("option", "", c); o.value = c; porCategoria.append(o); });
+  }
+  porCategoria.value = filtroHistorico.categoria;
   $("filtroTipoHistorico").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tipo === filtroHistorico.tipo)));
-  const ativo = Boolean(filtroHistorico.texto.trim() || filtroHistorico.tipo || filtroHistorico.mes);
+  const ativo = Boolean(filtroHistorico.texto.trim() || filtroHistorico.tipo || filtroHistorico.mes || filtroHistorico.categoria);
   $("filtrosHistorico").hidden = movimentacoes.length < FILTROS_A_PARTIR_DE && !ativo;
   return ativo;
 }
@@ -732,12 +739,13 @@ function mudarFiltroHistorico(parte) {
 }
 function limparFiltroHistorico() {
   $("buscaHistorico").value = "";
-  mudarFiltroHistorico({ texto: "", tipo: "", mes: "" });
+  mudarFiltroHistorico({ texto: "", tipo: "", mes: "", categoria: "" });
   $("buscaHistorico").focus({ preventScroll: true });
 }
 function iniciarFiltrosHistorico() {
   $("buscaHistorico").addEventListener("input", (ev) => mudarFiltroHistorico({ texto: ev.target.value }));
   $("filtroMesHistorico").addEventListener("change", (ev) => mudarFiltroHistorico({ mes: ev.target.value }));
+  $("filtroCategoriaHistorico").addEventListener("change", (ev) => mudarFiltroHistorico({ categoria: ev.target.value }));
   $("filtroTipoHistorico").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (b) mudarFiltroHistorico({ tipo: b.dataset.tipo }); });
   $("btnLimparFiltroHistorico").addEventListener("click", limparFiltroHistorico);
 }
@@ -850,6 +858,53 @@ function repetirMovimentacao(id) {
   toast(temCategoria ? "Confira o valor e toque em Registrar." : "Confira a categoria e o valor e toque em Registrar.");
 }
 
+// Os registros à mão que mais se repetem nos últimos 90 dias, a um toque, já com o último valor. Só preenche: quem registra é a pessoa
+function maisRegistrados(tipo, hoje = dataParaTexto(new Date())) {
+  const desde = deslocar(hoje, -90), grupos = new Map(), naLista = new Set([...campoCategoria.options].map((o) => o.value));
+  maisRecentes(movimentacoes.filter((m) => m.tipo === tipo && !m.origem && m.data >= desde && naLista.has(m.categoria))).forEach((m) => {
+    const chave = semAcento(m.descricao).trim() + "|" + m.categoria, g = grupos.get(chave) || { m, vezes: 0 };
+    g.vezes++; grupos.set(chave, g);
+  });
+  return [...grupos.values()].filter((g) => g.vezes >= 3).sort((a, b) => b.vezes - a.vezes).slice(0, 3).map((g) => g.m);
+}
+function renderizarAtalhosMov() {
+  const box = $("atalhosMov"), lista = maisRegistrados(tipoSelecionado());
+  box.hidden = !lista.length;
+  box.replaceChildren(...lista.map((m) => {
+    const b = el("button", "", m.descricao);
+    b.type = "button";
+    b.setAttribute("aria-label", "Preencher com " + m.descricao + ", " + formatarMoeda(m.valor));
+    b.addEventListener("click", () => {
+      campoCategoria.value = m.categoria; ajustarRotuloDescricao();
+      campoDescricao.value = m.descricao === m.categoria ? "" : m.descricao;
+      campoValor.value = m.valor;
+      mostrarErro("");
+      campoValor.focus(); campoValor.select();
+    });
+    return b;
+  }));
+}
+
+/* Resumo do período em texto, para mandar ou guardar. Só os números do trabalho: despesa pessoal nunca entra na mensagem. */
+function periodoDoResumo(qual, hoje = new Date()) {
+  if (qual === "mespassado") return { nome: "Mês passado", inicio: dataParaTexto(new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1)), fim: dataParaTexto(new Date(hoje.getFullYear(), hoje.getMonth(), 0)) };
+  const p = obterPeriodos()[Number(qual)], dia = dataParaTexto(hoje);
+  return { ...p, fim: p.fim > dia ? dia : p.fim };
+}
+function mensagemDoResumo(qual) {
+  const p = periodoDoResumo(qual), t = calcularTotais(p.inicio, p.fim), curta = (d) => formatarData(d).slice(0, 5), mes = nomeDoMesHistorico(p.inicio.slice(0, 7)).toLowerCase();
+  const titulo = qual === "0" ? "Resumo de hoje, " + formatarData(p.inicio) : qual === "1" ? "Resumo da semana, " + curta(p.inicio) + " a " + curta(p.fim) : "Resumo de " + mes + (qual === "2" ? ", até " + curta(p.fim) : "");
+  const atendimentos = extras.atendimentos.filter((a) => a.data >= p.inicio && a.data <= p.fim).length, turnos = extras.turnos.filter((x) => x.data >= p.inicio && x.data <= p.fim).length;
+  return ["*" + titulo + "*", "Ganhos: " + formatarMoeda(t.ganhos), "Despesas do trabalho: " + formatarMoeda(t.despesas), "Lucro: " + formatarMoeda(t.lucro),
+    atendimentos ? "Atendimentos: " + atendimentos : "", turnos ? "Turnos: " + turnos : ""].filter(Boolean).join("\n");
+}
+function mostrarResumoParaEnviar() { $("resumoPrevia").textContent = mensagemDoResumo($("resumoPeriodo").value).replace(/\*/g, ""); }
+function iniciarResumoParaEnviar() {
+  $("resumoPeriodo").addEventListener("change", mostrarResumoParaEnviar);
+  $("btnResumoCopiar").addEventListener("click", () => copiarParaColar(mensagemDoResumo($("resumoPeriodo").value), "Resumo copiado!"));
+  $("btnResumoEnviar").addEventListener("click", () => window.open("https://wa.me/?text=" + encodeURIComponent(mensagemDoResumo($("resumoPeriodo").value)), "_blank", "noopener"));
+}
+
 // Abre "Nova movimentação" com um ganho preenchido (Frete). Só registra quando a pessoa confirmar.
 function prepararGanho({ descricao, categoria, valor }) {
   form.querySelector('input[name="tipo"][value="ganho"]').checked = true;
@@ -871,6 +926,8 @@ function atualizarTela() {
   renderizarHistorico();
   renderizarMeta();
   atualizarExtras();
+  renderizarAtalhosMov();
+  mostrarResumoParaEnviar();
 }
 
 /* ---------- 6.0 Meta semanal ---------- */
@@ -913,6 +970,28 @@ async function aoSalvarMeta() {
   aviso.textContent = metaSemanal > 0 ? "Meta salva!" : "Meta removida.";
   toast(aviso.textContent);
   renderizarMeta();
+}
+
+/* Meta sugerida: a média do lucro das últimas 8 semanas (ou 6 meses) completas, com 10% a mais, em dezenas cheias.
+   Conta desde o primeiro registro. Só preenche o campo: a meta vale quando a pessoa salva. */
+function sugestaoDeMeta(mensal, hoje = new Date()) {
+  const primeira = movimentacoes.reduce((d, m) => (m.data < d ? m.data : d), "9999"), lucros = [];
+  for (let n = 1; n <= (mensal ? 6 : 8); n++) {
+    const segunda = deslocar(dataParaTexto(hoje), -((hoje.getDay() + 6) % 7) - 7 * n);
+    const [ini, fim] = mensal ? [new Date(hoje.getFullYear(), hoje.getMonth() - n, 1), new Date(hoje.getFullYear(), hoje.getMonth() - n + 1, 0)].map(dataParaTexto) : [segunda, deslocar(segunda, 6)];
+    if (primeira > ini) break;                         // a primeira semana incompleta puxaria a média para baixo
+    lucros.push(calcularTotais(ini, fim).lucro);
+  }
+  if (lucros.length < 2) return null;
+  const media = arred(lucros.reduce((s, x) => s + x, 0) / lucros.length);
+  return { media, quantos: lucros.length, meta: media > 0 ? Math.ceil(media * 1.1 / 10) * 10 : 0 };
+}
+function aoSugerirMeta(mensal) {
+  const s = sugestaoDeMeta(mensal), campo = $(mensal ? "campoMetaMensal" : "campoMeta"), msg = mensal ? "mensagemMetaMensal" : "mensagemMeta", nome = mensal ? "meses" : "semanas";
+  if (!s) return aviso(msg, "Ainda não dá para calcular: preciso de " + (mensal ? "dois meses completos" : "duas semanas completas") + " de registros.", true);
+  if (!s.meta) return aviso(msg, (mensal ? "Nos últimos " : "Nas últimas ") + s.quantos + " " + nome + " saiu mais do que entrou, então não tenho uma média para sugerir.", true);
+  campo.value = s.meta;
+  aviso(msg, "Sua média é de " + formatarMoeda(s.media) + (mensal ? " por mês" : " por semana") + ". Sugeri cerca de 10% a mais: confira e toque em Salvar meta.", false);
 }
 
 // Mostra o progresso do lucro da semana em relação à meta
@@ -1242,6 +1321,22 @@ function toast(texto, erro) {
   t.className = "toast mostrar" + (erro ? " erro" : "");
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => t.classList.remove("mostrar"), Math.min(7000, Math.max(2800, String(texto).length * 60)));   // texto comprido fica mais tempo
+}
+
+// Aviso com um botão (ex.: Desfazer). Fica mais tempo na tela, para dar tempo de tocar
+function toastComBotao(texto, rotulo, aoTocar) {
+  toast(texto);
+  const b = el("button", "toast-botao", rotulo);
+  b.type = "button";
+  b.addEventListener("click", aoTocar, { once: true });      // o toque também fecha o aviso (conforto.js)
+  $("toast").append(b);
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => $("toast").classList.remove("mostrar"), 8000);
+}
+async function copiarParaColar(texto, certo) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(texto); ok = true; } catch (erro) { ok = false; }
+  toast(ok ? certo : "Não consegui copiar.", !ok);
 }
 
 function aviso(id, texto, erro) {
@@ -1769,6 +1864,10 @@ function intervaloFiltro() {
   const periodo = $("filtroPeriodo").value, p = obterPeriodos();
   if (periodo === "semana") return p[1];
   if (periodo === "mes") return p[2];
+  const hoje = new Date(), dia = dataParaTexto(hoje);
+  if (periodo === "mespassado") return periodoDoResumo("mespassado");
+  if (periodo === "30dias") return { inicio: deslocar(dia, -29), fim: dia };
+  if (periodo === "ano") return { inicio: hoje.getFullYear() + "-01-01", fim: hoje.getFullYear() + "-12-31" };
   return { inicio: "", fim: "" };
 }
 const foraDoIntervalo = (data, i) => (i.inicio && data < i.inicio) || (i.fim && data > i.fim);
@@ -1908,46 +2007,60 @@ function resumirGrafico() {
   $("comparaGrafico").hidden = !texto;
 }
 // O período escolhido contra os mesmos dias do anterior (dia 1 a 28 contra dia 1 a 28). Sem nada no anterior, não compara
-function compararPeriodo(hoje = new Date()) {
-  const periodo = $("filtroPeriodo").value, p = obterPeriodos(), dia = dataParaTexto(hoje);
+function mesmosDias(periodo, hoje = new Date()) {
+  const p = obterPeriodos(), dia = dataParaTexto(hoje);
   let agora, antes, nome;
   if (periodo === "semana") { agora = [p[1].inicio, dia]; antes = [deslocar(p[1].inicio, -7), deslocar(dia, -7)]; nome = "da semana passada"; }
   else if (periodo === "mes") {
     const ultimo = new Date(hoje.getFullYear(), hoje.getMonth(), 0);
     agora = [p[2].inicio, dia]; nome = "do mês passado";
     antes = [dataParaTexto(new Date(ultimo.getFullYear(), ultimo.getMonth(), 1)), dataParaTexto(new Date(ultimo.getFullYear(), ultimo.getMonth(), Math.min(hoje.getDate(), ultimo.getDate())))];
-  } else return "";
+  } else return null;
   const a = calcularTotais(...agora), b = calcularTotais(...antes);
-  if (!(b.ganhos > 0 || b.despesas > 0)) return "";
+  return b.ganhos > 0 || b.despesas > 0 ? { a, b, nome } : null;
+}
+function compararPeriodo(hoje = new Date()) {
+  const c = mesmosDias($("filtroPeriodo").value, hoje);
+  if (!c) return "";
+  const { a, b, nome } = c;
   const dif = (rotulo, x, y) => { const v = arred(x - y); return rotulo + (v === 0 ? (rotulo === "lucro" ? " igual" : " iguais") : " " + formatarMoeda(Math.abs(v)) + (v > 0 ? " a mais" : " a menos")); };
   return "Comparando com os mesmos dias " + nome + ": " + dif("ganhos", a.ganhos, b.ganhos) + ", " + dif("despesas", a.despesas, b.despesas) + " e " + dif("lucro", a.lucro, b.lucro) + ".";
 }
 function renderizarCategorias() {
-  const box = $("graficoCategorias"), intervalo = intervaloFiltro(), totais = {};
-  let soma = 0;
+  const box = $("graficoCategorias"), intervalo = intervaloFiltro();
   box.innerHTML = "";
+  const temGanhos = categoriasDoGrafico(box, "ganho", intervalo);
+  if (temGanhos) box.append(el("h4", "cat-titulo", "Para onde foi"));
+  categoriasDoGrafico(box, "despesa", intervalo);
+  if (temGanhos) box.prepend(el("h4", "cat-titulo", "De onde veio"));
+}
+function categoriasDoGrafico(box, tipo, intervalo) {
+  const totais = {}, ganho = tipo === "ganho";
+  let soma = 0;
   doLucro().forEach((m) => {
-    if (m.tipo !== "despesa" || foraDoIntervalo(m.data, intervalo)) return;
-    const nome = ehDespesaPessoal(m) ? m.categoria + " (pessoal)" : m.categoria;
+    if (m.tipo !== tipo || foraDoIntervalo(m.data, intervalo)) return;
+    const nome = !ganho && ehDespesaPessoal(m) ? m.categoria + " (pessoal)" : m.categoria;
     totais[nome] = (totais[nome] || 0) + m.valor;
     soma += m.valor;
   });
   const ordem = Object.keys(totais).sort((a, b) => totais[b] - totais[a]);
-  const compras = typeof comprasLancadas === "function" ? arred(comprasLancadas().filter((m) => !foraDoIntervalo(m.data, intervalo)).reduce((s, m) => s + m.valor, 0)) : 0;
+  if (ganho && !ordem.length) return false;
+  const compras = !ganho && typeof comprasLancadas === "function" ? arred(comprasLancadas().filter((m) => !foraDoIntervalo(m.data, intervalo)).reduce((s, m) => s + m.valor, 0)) : 0;
   if (compras > 0) box.append(el("p", "dica", ROTULO_COMPRAS + ": " + formatarMoeda(compras) + "."));
-  if (!ordem.length) { box.append(el("p", "dica", "Sem despesas neste período.")); return; }
+  if (!ordem.length) { box.append(el("p", "dica", "Sem despesas neste período.")); return false; }
   ordem.forEach((cat) => {
     const pct = (totais[cat] / soma) * 100;
     const topo = el("div", "cat-topo");
     topo.append(el("span", "", cat), el("span", "", formatarMoeda(arred(totais[cat])) + " • " + Math.round(pct) + "%"));
     const barra = el("div", "barra"), cheio = el("div", "barra-preenchimento");
     cheio.style.width = pct + "%";
-    cheio.style.background = "var(--vermelho)";
+    cheio.style.background = ganho ? "var(--verde)" : "var(--vermelho)";
     barra.append(cheio);
-    const linha = el("div", "cat-linha");
+    const linha = el("div", "cat-linha" + (ganho ? " cat-ganho" : ""));
     linha.append(topo, barra);
     box.append(linha);
   });
+  return true;
 }
 
 /* --- 4. Jornada de trabalho --- */
@@ -3013,12 +3126,14 @@ function renderizarServicos() {
     return li;
   });
 
-  const cat = $("listaServicos");
+  const cat = $("listaServicos"), feitos = new Map();
+  extras.atendimentos.forEach((a) => { if (!a.servicoId) return; const f = feitos.get(a.servicoId) || { vezes: 0, total: 0 }; f.vezes++; f.total = arred(f.total + a.valor); feitos.set(a.servicoId, f); });
   cat.innerHTML = "";
+  renderizarAcoesDoCatalogo();
   if (!extras.servicos.length) listaVazia(cat, "Cadastre os serviços que você faz para registrar atendimentos mais rápido.");
   [...extras.servicos].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).forEach((x) => {
-    const inativo = x.ativo === false;
-    const li = criarItem(inativo ? "serv-item com-acoes serv-inativo" : "serv-item com-acoes", x.nome, (inativo ? "Desativado (não aparece na escolha)" : "Preço sugerido") + (x.descricao ? " • " + x.descricao : ""), formatarMoeda(x.preco), () => excluirServico(x.id),
+    const inativo = x.ativo === false, f = feitos.get(x.id);
+    const li = criarItem(inativo ? "serv-item com-acoes serv-inativo" : "serv-item com-acoes", x.nome, (inativo ? "Desativado (não aparece na escolha)" : "Preço sugerido") + (x.descricao ? " • " + x.descricao : "") + (f ? " • feito " + f.vezes + (f.vezes === 1 ? " vez" : " vezes") + ", " + formatarMoeda(f.total) : ""), formatarMoeda(x.preco), () => excluirServico(x.id),
       "Excluir este serviço do catálogo? Os atendimentos já registrados continuam.", () => editarRegistro("servicos", x.id));
     const b = el("button", "btn-alternar", inativo ? "Ativar" : "Desativar");
     b.type = "button";
@@ -3026,6 +3141,39 @@ function renderizarServicos() {
     li.insertBefore(b, li.querySelector(".btn-editar"));
     cat.append(li);
   });
+}
+
+/* Tabela de preços para mandar ao cliente e reajuste de uma vez. O reajuste só muda o preço sugerido do catálogo. */
+function mensagemDaTabela() {
+  return "*Tabela de preços*\n" + servicosAtivos().map((s) => "• " + s.nome + ": " + (s.preco > 0 ? formatarMoeda(s.preco) : "a combinar")).join("\n");
+}
+function precosReajustados(pct, passo) {
+  if (!Number.isFinite(pct) || pct === 0 || pct < -90 || pct > 500) return [];
+  return servicosAtivos().filter((s) => s.preco > 0).map((s) => {
+    const cheio = arred(s.preco * (1 + pct / 100)), redondo = arred(Math.round(cheio / passo) * passo);
+    return { s, novo: redondo > 0 ? redondo : cheio };
+  }).filter((x) => x.novo !== x.s.preco && x.novo <= 1000000);
+}
+const reajusteDaTela = () => precosReajustados(parseFloat($("reajustePct").value), Number($("reajusteArredondar").value));
+function mostrarReajuste() {
+  const lista = reajusteDaTela();
+  $("previaReajuste").replaceChildren(...lista.map(({ s, novo }) => { const li = el("li"); li.append(el("span", "", s.nome), el("span", "", formatarMoeda(s.preco) + " → " + formatarMoeda(novo))); return li; }));
+  $("btnReajustar").disabled = !lista.length;
+}
+async function aplicarReajuste() {
+  const lista = reajusteDaTela();
+  if (!lista.length || !confirm("Mudar o preço de " + (lista.length === 1 ? "1 serviço" : lista.length + " serviços") + "? O que já foi registrado e marcado não muda.")) return;
+  const erro = await gravarOuDesfazer(() => { lista.forEach(({ s, novo }) => { extras.servicos.find((x) => x.id === s.id).preco = novo; }); salvarExtras("servicos"); });
+  if (erro) return toast(erro, true);
+  $("reajustePct").value = "";
+  renderizarServicos();
+  if (typeof renderizarAgenda === "function") renderizarAgenda();
+  toast(lista.length === 1 ? "Preço atualizado." : lista.length + " preços atualizados.");
+}
+function renderizarAcoesDoCatalogo() {
+  $("acoesCatalogo").hidden = !servicosAtivos().length;
+  $("previaTabela").textContent = mensagemDaTabela().replace(/\*/g, "");
+  mostrarReajuste();
 }
 
 /* Procurar nos atendimentos: serviço, cliente, data, valor, observação ou "a receber". Só mostra; não muda nada. */
@@ -3098,6 +3246,10 @@ function iniciarServicos() {
   $("atendServico").addEventListener("change", aoEscolherServicoAtendimento);
   $("atendCliente").addEventListener("change", atualizarBrinde);
   $("atendBrinde").addEventListener("change", aoMarcarBrinde);
+  $("btnTabelaCopiar").addEventListener("click", () => copiarParaColar(mensagemDaTabela(), "Tabela copiada!"));
+  $("btnTabelaEnviar").addEventListener("click", () => window.open("https://wa.me/?text=" + encodeURIComponent(mensagemDaTabela()), "_blank", "noopener"));
+  ["reajustePct", "reajusteArredondar"].forEach((id) => $(id).addEventListener("input", mostrarReajuste));
+  $("btnReajustar").addEventListener("click", aplicarReajuste);
   $("atendPreco").addEventListener("input", recalcularValorAtendimento);
   $("atendDesconto").addEventListener("input", recalcularValorAtendimento);
   renderizarServicos();
@@ -3151,14 +3303,24 @@ async function excluirCliente(id) {
 }
 // Números por cliente: atendimentos, total gasto e última visita
 function estatisticasDosClientes() {
-  const mapa = new Map(extras.clientes.map((c) => [c.id, { qtd: 0, total: 0, ultima: "", brindes: 0 }]));
+  const mapa = new Map(extras.clientes.map((c) => [c.id, { qtd: 0, total: 0, ultima: "", brindes: 0, devendo: 0, datas: new Set(), servicos: new Map() }]));
   extras.atendimentos.forEach((a) => {
     const e = a.clienteId && mapa.get(a.clienteId);
     if (!e) return;
     e.qtd++; e.total = arred(e.total + a.valor); if (a.brinde) e.brindes++; if (a.data > e.ultima) e.ultima = a.data;
+    if (a.recebido === false) e.devendo = arred(e.devendo + a.valor);
+    e.datas.add(a.data); e.servicos.set(a.nome, (e.servicos.get(a.nome) || 0) + 1);
   });
+  mapa.forEach((e) => { e.costume = costumeDeVoltar([...e.datas]); e.volta = e.costume ? deslocar(e.ultima, e.costume) : ""; });
   return mapa;
 }
+// De quantos em quantos dias o cliente costuma voltar: o intervalo do meio entre as visitas. Precisa de 3 dias diferentes
+function costumeDeVoltar(datas) {
+  if (datas.length < 3) return 0;
+  const d = datas.sort(), saltos = d.slice(1).map((x, i) => Math.round((dataDoTexto(x) - dataDoTexto(d[i])) / 86400000)).sort((a, b) => a - b), meio = saltos.length >> 1;
+  return saltos.length % 2 ? saltos[meio] : Math.round((saltos[meio - 1] + saltos[meio]) / 2);
+}
+const proximoHorarioDe = (id) => { const { dia, hora } = agoraNaAgenda(); return extras.agenda.filter((h) => h.clienteId === id && horarioAberto(h) && (h.data > dia || (h.data === dia && h.hora >= hora))).sort((a, b) => (a.data + a.hora).localeCompare(b.data + b.hora))[0] || null; };
 function abrirHistoricoCliente(id) {
   clienteAberto = clienteAberto === id ? null : id;
   renderizarClientes();
@@ -3207,13 +3369,18 @@ function renderizarClientes() {
   const ordem = $("ordemClientes").value;            // o nome já desempata: a lista vem em ordem alfabética
   if (ordem === "gasto") filtrados.sort((a, b) => est.get(b.id).total - est.get(a.id).total);
   if (ordem === "visita") filtrados.sort((a, b) => est.get(b.id).ultima.localeCompare(est.get(a.id).ultima));
+  const jaMarcou = (c) => typeof temHorarioMarcado === "function" && temHorarioMarcado(c), dia = dataParaTexto(hoje), naHora = (c) => est.get(c.id).volta && est.get(c.id).volta <= dia && !jaMarcou(c);
+  if (ordem === "volta") {                           // quem já passou do costume vem primeiro; quem tem horário marcado ou ainda não tem costume, no fim
+    const chave = new Map(filtrados.map((c) => [c.id, !est.get(c.id).volta ? "3" : (jaMarcou(c) ? "2" : "1") + est.get(c.id).volta]));
+    filtrados.sort((a, b) => chave.get(a.id).localeCompare(chave.get(b.id)));
+  }
   $("blocoOrdemClientes").hidden = extras.clientes.length < 2;
   ul.innerHTML = "";
   if (!extras.clientes.length) listaVazia(ul, "Nenhum cliente cadastrado ainda.");
   else if (!filtrados.length) listaVazia(ul, "Nenhum cliente encontrado.");
   emPartes(ul, filtrados, (c) => {
     const e = est.get(c.id);
-    const partes = [telefoneBonito(c.telefone), e.qtd ? e.qtd + (e.qtd === 1 ? " atendimento" : " atendimentos") : "sem atendimentos", e.ultima ? "última visita " + formatarData(e.ultima) : "", textoFidelidade(c.id)].filter(Boolean);
+    const partes = [telefoneBonito(c.telefone), e.qtd ? e.qtd + (e.qtd === 1 ? " atendimento" : " atendimentos") : "sem atendimentos", e.ultima ? "última visita " + formatarData(e.ultima) : "", naHora(c) ? "na hora de voltar" : "", e.devendo > 0 ? formatarMoeda(e.devendo) + " a receber" : "", textoFidelidade(c.id)].filter(Boolean);
     const li = criarItem("cli-item com-acoes", c.nome, partes.join(" • "), formatarMoeda(e.total), () => excluirCliente(c.id),
       "Excluir este cliente? Os atendimentos, os ganhos e os horários marcados dele continuam, só sem o nome do cliente.", () => editarRegistro("clientes", c.id));
     const b = el("button", "btn-ver-cliente", clienteAberto === c.id ? "Fechar" : "Histórico");
@@ -3228,6 +3395,7 @@ function renderizarClientes() {
   $("blocoHistoricoCliente").hidden = !cliente;
   if (!cliente) return;
   const e = est.get(cliente.id), atend = maisRecentes(extras.atendimentos.filter((a) => a.clienteId === cliente.id));
+  const proximo = typeof agoraNaAgenda === "function" ? proximoHorarioDe(cliente.id) : null, maisFeito = (m) => { const [nome, n] = [...m].sort((a, b) => b[1] - a[1])[0]; return nome + " (" + n + "x)"; };
   $("tituloHistoricoCliente").textContent = "Histórico de " + cliente.nome;
   const info = $("infoCliente");
   info.innerHTML = "";
@@ -3237,9 +3405,15 @@ function renderizarClientes() {
     linhaInfo("Atendimentos", String(e.qtd)),
     linhaInfo("Total gasto", formatarMoeda(e.total), "g"),
     linhaInfo("Ticket médio", e.qtd - e.brindes ? formatarMoeda(arred(e.total / (e.qtd - e.brindes))) : "—", "l"),
-    ...(fidelidadeAtiva() ? [linhaInfo("Fidelidade", textoFidelidade(cliente.id))] : [])
+    ...(fidelidadeAtiva() ? [linhaInfo("Fidelidade", textoFidelidade(cliente.id))] : []),
+    ...(e.qtd > 1 ? [linhaInfo("Mais feito", maisFeito(e.servicos))] : []),
+    ...(e.costume ? [linhaInfo("Costuma voltar", e.costume === 1 ? "todo dia" : "a cada " + e.costume + " dias")] : []),
+    ...(proximo ? [linhaInfo("Próximo horário", formatarData(proximo.data).slice(0, 5) + " às " + proximo.hora)] : []),
+    ...(e.devendo > 0 ? [linhaInfo("A receber", formatarMoeda(e.devendo), "d")] : [])
   );
   if (typeof acoesDoCliente === "function") info.append(acoesDoCliente(cliente));
+  const deve = e.devendo > 0 && atend.find((a) => a.recebido === false && a.valor > 0);
+  if (deve && typeof botaoCobrar === "function") info.querySelector(".acoes-cliente").prepend(botaoCobrar(deve));      // a mensagem junta tudo o que está pendente
   const hist = $("listaHistoricoCliente");
   hist.innerHTML = "";
   if (!atend.length) listaVazia(hist, "Nenhum atendimento ligado a este cliente.");
@@ -4193,6 +4367,45 @@ function renderizarOla() {
     : t.lucro < 0 ? "Por enquanto, " + quando + " saiu mais do que entrou."
     : t.ganhos > 0 ? "De cada R$ 10 que entraram " + quando + ", sobraram " + moeda((t.lucro / t.ganhos) * 10) + "." : "";
   document.querySelectorAll("#olaAbas button").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.periodo) === periodoOla)));
+  const compara = compararOla();
+  $("olaCompara").textContent = compara; $("olaCompara").hidden = !compara;
+  renderizarDias();
+}
+// Hoje contra ontem; semana e mês contra os mesmos dias do período anterior. Sem nada antes, não aparece
+function compararOla() {
+  if (periodoOla === 0) {
+    const ontem = deslocar(dataParaTexto(new Date()), -1), t = calcularTotais(ontem, ontem);
+    return t.ganhos > 0 || t.despesas > 0 ? "Ontem o lucro foi de " + moeda(t.lucro) + "." : "";
+  }
+  const c = mesmosDias(["", "semana", "mes"][periodoOla]);
+  if (!c) return "";
+  const dif = arred(c.a.lucro - c.b.lucro);
+  return dif === 0 ? "O mesmo lucro dos mesmos dias " + c.nome + "." : moeda(Math.abs(dif)) + (dif > 0 ? " a mais" : " a menos") + " que nos mesmos dias " + c.nome + ".";
+}
+// Uma barra por dia: para cima, lucro; para baixo, prejuízo. Com registro em um dia só, não há o que comparar
+function renderizarDias() {
+  const hoje = dataParaTexto(new Date()), dias = Array.from({ length: 7 }, (_, i) => deslocar(hoje, i - 6)), grupos = agruparMovimentacoes("dia", { inicio: dias[0], fim: hoje });
+  $("olaDias").hidden = Object.keys(grupos).length < 2;
+  if ($("olaDias").hidden) return;
+  const lucros = dias.map((d) => (grupos[d] ? arred(grupos[d].g - grupos[d].d) : 0)), teto = Math.max(0, ...lucros), chao = Math.min(0, ...lucros), faixa = teto - chao || 1;
+  $("olaDiasTotal").textContent = moeda(arred(lucros.reduce((s, x) => s + x, 0)));
+  $("olaDiasBarras").replaceChildren(...dias.map((d, i) => {
+    const b = el("button", "ola-dia" + (lucros[i] < 0 ? " negativo" : "") + (d === hoje ? " ola-hoje" : "")), trilho = el("span", "ola-trilho"), cheio = el("span", "ola-cheio");
+    b.type = "button"; b.disabled = !grupos[d];
+    cheio.style.height = Math.max(grupos[d] ? 4 : 0, (Math.abs(lucros[i]) / faixa) * 100) + "%";
+    cheio.style.bottom = ((lucros[i] < 0 ? lucros[i] - chao : -chao) / faixa) * 100 + "%";
+    trilho.append(cheio);
+    b.append(trilho, el("small", "", ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][dataDoTexto(d).getDay()]));
+    b.setAttribute("aria-label", nomeDoDia(d) + ": " + (grupos[d] ? (lucros[i] < 0 ? "prejuízo de " : "lucro de ") + moeda(Math.abs(lucros[i])) + ". Ver os registros" : "sem registros"));
+    b.addEventListener("click", () => verDiaNoHistorico(d));
+    return b;
+  }));
+}
+function verDiaNoHistorico(dia) {
+  $("buscaHistorico").value = formatarData(dia);
+  mudarFiltroHistorico({ texto: formatarData(dia), tipo: "", mes: "", categoria: "" });
+  location.hash = "#/financeiro";
+  setTimeout(() => $("filtrosHistorico").scrollIntoView({ block: "start" }), 80);
 }
 
 function aplicarOcultar(oculto) {
@@ -4248,7 +4461,7 @@ function renderizarDesempenho() {
 }
 
 /* --- Central de alertas --- */
-const DESTINO_DO_ALERTA = Object.freeze({ "📅": ["#/agenda"], "📄": ["#/financeiro", "cardContas"], "🔧": ["#/garagem/manutencao"], "⏱️": ["#/jornada"], "🎯": ["#/financeiro", "blocoMetas"], "📝": ["#/ferramentas"] });
+const DESTINO_DO_ALERTA = Object.freeze({ "📅": ["#/agenda"], "📄": ["#/financeiro", "cardContas"], "🔧": ["#/garagem/manutencao"], "⏱️": ["#/jornada"], "🎯": ["#/financeiro", "blocoMetas"], "💰": ["#/recebimentos"], "💾": ["#/backup"], "📝": ["#/ferramentas"] });
 function renderizarAlertas() {
   const ul = $("listaAlertas"), itens = [], p = obterPeriodos();
   ul.innerHTML = "";
@@ -4256,6 +4469,7 @@ function renderizarAlertas() {
   if (typeof alertasDosOrcamentos === "function") itens.push(...alertasDosOrcamentos());
   if (typeof alertasDasContas === "function") itens.push(...alertasDasContas());
   if (moduloAtivo("garagem")) calcularLembretes().filter((l) => l.estado !== "ok").forEach((l) => itens.push([l.estado, "🔧 " + l.m.descricao + " • " + nomeDoVeiculo(l.m.veiculoId), l.texto]));
+  itens.push(...alertasDeCuidado());
   if (turnoAtual) {
     // Tempo EFETIVO (sem pausas): só passa de 12 h quem realmente trabalhou mais que isso. Turno aberto há mais de 24 h
     // (mesmo com pausas) provavelmente foi esquecido; 24 h também é o teto usado ao registrar o turno.
@@ -4266,10 +4480,10 @@ function renderizarAlertas() {
         : esquecido ? "Aberto há " + Math.floor(aberto) + " h (com pausas). Encerre se já terminou." : "Iniciado às " + horaLocal(turnoAtual.inicio)]);
   }
   const semana = calcularTotais(p[1].inicio, p[1].fim), mes = calcularTotais(p[2].inicio, p[2].fim);
-  if (metaSemanal > 0) itens.push([semana.lucro >= metaSemanal ? "ok" : "neutro", "🎯 Meta semanal", Math.max(0, Math.round((semana.lucro / metaSemanal) * 100)) + "% • lucro " + moeda(semana.lucro) + " de " + moeda(metaSemanal)]);
-  if (metaMensal > 0) itens.push([mes.lucro >= metaMensal ? "ok" : "neutro", "🎯 Meta mensal", Math.max(0, Math.round((mes.lucro / metaMensal) * 100)) + "% • lucro " + moeda(mes.lucro) + " de " + moeda(metaMensal)]);
+  if (metaSemanal > 0) itens.push([semana.lucro >= metaSemanal ? "ok" : "neutro", "🎯 Meta semanal", Math.max(0, Math.round((semana.lucro / metaSemanal) * 100)) + "% • lucro " + moeda(semana.lucro) + " de " + moeda(metaSemanal), "", semana.lucro / metaSemanal]);
+  if (metaMensal > 0) itens.push([mes.lucro >= metaMensal ? "ok" : "neutro", "🎯 Meta mensal", Math.max(0, Math.round((mes.lucro / metaMensal) * 100)) + "% • lucro " + moeda(mes.lucro) + " de " + moeda(metaMensal), "", mes.lucro / metaMensal]);
   $("sec-alertas").hidden = !itens.length;   // os totais da semana e do mês estão nos botões do topo do Início
-  itens.forEach(([estado, titulo, detalhe, dia]) => {
+  itens.forEach(([estado, titulo, detalhe, dia, parte]) => {
     const li = criarItem(estado, titulo, detalhe, ""), destino = Object.entries(DESTINO_DO_ALERTA).find(([e]) => titulo.startsWith(e));
     if (destino) {                                   // tocar no aviso leva à tela dele
       const a = el("a", "alerta-link", titulo);
@@ -4277,8 +4491,26 @@ function renderizarAlertas() {
       if (dia) a.dataset.dia = dia;                  // agenda.js abre já neste dia
       li.querySelector("strong").replaceChildren(a); li.classList.add("com-link");
     }
+    if (parte !== undefined) {                       // metas: o quanto já andou, à vista
+      const barra = el("div", "barra alerta-barra"), cheio = el("div", "barra-preenchimento");
+      cheio.style.width = Math.max(0, Math.min(100, parte * 100)) + "%";
+      barra.setAttribute("aria-hidden", "true"); barra.append(cheio); li.querySelector(".info").append(barra);
+    }
     ul.append(li);
   });
+}
+
+// Dinheiro parado e registros que só existem neste aparelho
+const DIAS_PARA_COBRAR = 15, DIAS_SEM_BACKUP = 30, REGISTROS_PARA_BACKUP = 20;
+function alertasDeCuidado(hoje = dataParaTexto(new Date())) {
+  const itens = [], limite = deslocar(hoje, -DIAS_PARA_COBRAR), parados = moduloAtivo("servicos") ? atendimentosAReceber().filter((a) => a.data < limite) : [];
+  if (parados.length) itens.push(["neutro", "💰 " + (parados.length === 1 ? "1 atendimento" : parados.length + " atendimentos") + " sem receber", "Há mais de " + DIAS_PARA_COBRAR + " dias • " + moeda(arred(parados.reduce((s, a) => s + a.valor, 0))) + " • abra para cobrar"]);
+  const naNuvem = typeof estadoSync !== "undefined" && Boolean(estadoSync && estadoSync.ativo);
+  if (!naNuvem && movimentacoes.length >= REGISTROS_PARA_BACKUP) {
+    let ultimo = null; try { ultimo = localStorage.getItem(CHAVE_ULTIMO_BACKUP); } catch (erro) { /* ignora */ }
+    if (!ultimo || ultimo < deslocar(hoje, -DIAS_SEM_BACKUP)) itens.push(["neutro", "💾 Guarde uma cópia dos seus registros", (ultimo ? "O último arquivo é de " + formatarData(ultimo) : "Eles estão só neste aparelho") + " • gere um backup"]);
+  }
+  return itens;
 }
 
 function iniciarNovos() {
@@ -4740,6 +4972,41 @@ async function marcarAtendimentoRecebido(id, forma = "") {     // só muda a sit
   toast("Atendimento marcado como recebido." + (taxa ? " Taxa de " + formatarNumero(taxa) + "% (" + formatarMoeda(valorDaTaxa(a)) + ") fora do lucro." : cartao ? " Para descontar a taxa do cartão, toque em Editar em Serviços." : ""));
 }
 
+// Quem tem dois ou mais atendimentos pendentes paga tudo de uma vez: um toque, uma forma de pagamento
+function renderizarReceberTudo(pendentes) {
+  const box = $("receberTudo"), grupos = new Map();
+  pendentes.forEach((a) => { if (nomeDoCliente(a.clienteId)) grupos.set(a.clienteId, [...(grupos.get(a.clienteId) || []), a]); });
+  const varios = [...grupos].filter(([, l]) => l.length > 1).sort((a, b) => nomeDoCliente(a[0]).localeCompare(nomeDoCliente(b[0]), "pt-BR"));
+  box.hidden = !varios.length;
+  if (!varios.length) return box.replaceChildren();
+  const ul = el("ul", "historico");
+  varios.forEach(([id, l]) => {
+    const nome = nomeDoCliente(id), li = criarItem("ganho com-acoes", nome, l.length + " atendimentos pendentes", formatarMoeda(arred(l.reduce((s, a) => s + a.valor, 0))));
+    let sel = null;
+    if (typeof preencherFormas === "function") {
+      sel = preencherFormas(el("select", "rec-forma"), "Como pagou? (opcional)");
+      sel.setAttribute("aria-label", "Como o cliente pagou tudo: " + nome);
+      li.append(sel);
+    }
+    const b = el("button", "btn-lancar", "Receber tudo");
+    b.type = "button";
+    b.setAttribute("aria-label", "Receber tudo de " + nome);
+    b.addEventListener("click", () => receberTudoDe(id, sel ? sel.value : ""));
+    li.append(b);
+    ul.append(li);
+  });
+  box.replaceChildren(el("h4", "subtitulo", "Receber de uma vez"), ul, el("h4", "subtitulo", "Um por um"));
+}
+async function receberTudoDe(clienteId, forma) {
+  const lista = atendimentosAReceber().filter((a) => a.clienteId === clienteId), total = formatarMoeda(arred(lista.reduce((s, a) => s + a.valor, 0)));
+  if (!lista.length || !confirm("Marcar " + lista.length + " atendimentos de " + nomeDoCliente(clienteId) + " como recebidos? Total: " + total + ".")) return;
+  const taxa = FORMAS_COM_TAXA.includes(forma) ? ultimaTaxa(forma) : null;
+  const erro = await gravarOuDesfazer(() => { lista.forEach((x) => { const a = extras.atendimentos.find((y) => y.id === x.id); delete a.recebido; if (forma) a.pagamento = forma; if (taxa) a.taxa = taxa; }); salvarExtras("atendimentos"); });
+  if (erro) return toast(erro, true);
+  atualizarTela();
+  toast(lista.length + " atendimentos recebidos: " + total + "." + (taxa ? " A taxa de " + formatarNumero(taxa) + "% saiu do lucro." : ""));
+}
+
 // Opções de fonte num select de turno: "Sem fonte" + fontes ativas; sem escolha anterior válida, vem a padrão
 function preencherSelectFontes(id, escolhido, atividade) {
   const sel = $(id);
@@ -4869,6 +5136,7 @@ function renderizarRecebimentos() {
   $("sec-recebimentos").classList.toggle("so-atendimentos", semFontes);
   $("dicaSemFontes").hidden = !semFontes;
   const esperando = (d) => { const n = Math.round((dataDoTexto(dataParaTexto(new Date())) - dataDoTexto(d)) / 86400000); return n > 0 ? "há " + n + (n === 1 ? " dia" : " dias") : "hoje"; };
+  renderizarReceberTudo(pendentes);
   pendentes.forEach((a) => {
     const li = criarItem("ganho com-acoes", a.nome, [formatarData(a.data), nomeDoCliente(a.clienteId), esperando(a.data)].filter(Boolean).join(" • "), formatarMoeda(a.valor));
     const b = el("button", "btn-lancar", "Marcar como recebido");
@@ -5051,8 +5319,13 @@ function iniciarExtras() {
     $("abasGrafico").querySelectorAll(".aba").forEach((a) => a.classList.toggle("ativa", a === aba));   // só este grupo
     desenharGrafico();
   });
-  $("filtroPeriodo").addEventListener("change", desenharGrafico);
-  $("filtroAgrupar").addEventListener("change", desenharGrafico);
+  let agruparAntes = "";                               // "Este ano" abre por mês (365 barras não se leem) e devolve a escolha ao sair
+  $("filtroPeriodo").addEventListener("change", () => {
+    const ano = $("filtroPeriodo").value === "ano", sel = $("filtroAgrupar");
+    if (ano && sel.value !== "mes") { agruparAntes = sel.value; sel.value = "mes"; } else if (!ano && agruparAntes) { sel.value = agruparAntes; agruparAntes = ""; }
+    desenharGrafico();
+  });
+  $("filtroAgrupar").addEventListener("change", () => { agruparAntes = ""; desenharGrafico(); });
   const canvas = $("canvasGrafico");
   canvas.addEventListener("pointermove", mostrarTooltip);
   canvas.addEventListener("pointerdown", mostrarTooltip);
@@ -5119,7 +5392,11 @@ function abrirRegistro(ev) {
 }
 function iniciarRegistroRapido() {
   const janela = $("dlgRegistrar"), casa = form.parentElement, fechar = () => { if (janela.open) janela.close(); };
-  $("btnRegistrarAqui").addEventListener("click", abrirRegistro);
+  [["btnRegistrarAqui", "ganho"], ["btnRegistrarDespesa", "despesa"]].forEach(([id, tipo]) => $(id).addEventListener("click", (ev) => {
+    form.querySelector('input[name="tipo"][value="' + tipo + '"]').checked = true;
+    atualizarCategorias(); renderizarAtalhosMov();
+    abrirRegistro(ev);
+  }));
   $("btnRegistrarFechar").addEventListener("click", fechar);
   janela.addEventListener("close", () => { mostrarErro(""); casa.append(form); });
   window.addEventListener("hashchange", fechar);   // link da Garagem dentro do formulário, ou o voltar do navegador
@@ -5157,7 +5434,22 @@ async function aoClicarNoHistorico(evento) {
   });
   if (erro) return toast(erro, true);
   atualizarTela();
-  toast(ligado && ligado.sai ? "Movimentação e " + ligado.nome + " excluídos." : "Movimentação excluída.");
+  if (ligado && ligado.sai) return toast("Movimentação e " + ligado.nome + " excluídos.");
+  if (removida.origem) return toast("Movimentação excluída.");
+  toastComBotao("Movimentação excluída.", "Desfazer", () => desfazerExclusao(removida));
+}
+// Volta como um registro novo, igual ao excluído: o id antigo já pode ter sido apagado nos outros aparelhos
+async function desfazerExclusao(m) {
+  const volta = { ...m, id: gerarId() };
+  const erro = await gravarOuDesfazer(() => {
+    movimentacoes.push(volta);
+    salvarDados();
+    const conta = extras.contas.find((c) => Object.values(c.feitos).includes(m.id));      // era o lançamento de uma conta que se repete: o mês volta a ficar lançado
+    if (conta) { conta.feitos = Object.fromEntries(Object.entries(conta.feitos).map(([mes, id]) => [mes, id === m.id ? volta.id : id])); salvarExtras("contas"); }
+  });
+  if (erro) return toast(erro, true);
+  atualizarTela();
+  toast("Movimentação de volta.");
 }
 
 // Registro de onde a movimentação veio, se ele existe neste aparelho. sai = é excluído junto com ela
@@ -5220,7 +5512,7 @@ function iniciar() {
 
   form.addEventListener("submit", aoEnviarFormulario);
   form.elements["tipo"].forEach(function (radio) {
-    radio.addEventListener("change", atualizarCategorias);
+    radio.addEventListener("change", () => { atualizarCategorias(); renderizarAtalhosMov(); });
   });
   campoCategoria.addEventListener("change", ajustarRotuloDescricao);
   listaHistorico.addEventListener("click", aoClicarNoHistorico);
@@ -5232,6 +5524,9 @@ function iniciar() {
 
   // Meta semanal e palavra de incentivo
   document.getElementById("btnSalvarMeta").addEventListener("click", aoSalvarMeta);
+  $("btnSugerirMeta").addEventListener("click", () => aoSugerirMeta(false));
+  $("btnSugerirMetaMensal").addEventListener("click", () => aoSugerirMeta(true));
+  iniciarResumoParaEnviar();
   document.getElementById("btnOutroVersiculo").addEventListener("click", proximoVersiculo);
 
   // Backup

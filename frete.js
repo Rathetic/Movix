@@ -292,8 +292,19 @@
         linhaInfo("Taxa adicional", moeda(r.taxa)),
         linhaInfo("Total estimado", moeda(r.valor), "l g")
       );
+      const c = combustivelDaViagem(r.distanciaTotal);
+      if (c) area.append(linhaInfo("Combustível estimado", moeda(c)), linhaInfo("Sobra depois do combustível" + (r.pedagioTotal > 0 ? " e do pedágio" : ""), moeda(r.valor - c - r.pedagioTotal)),
+        el("p", "dica", "Só você vê estas duas linhas. Usam o consumo médio e o último preço do litro do veículo selecionado na Garagem."));
       mostrarPrevia();
     }
+
+    // Gasto de combustível no trajeto, com o que a Garagem já sabe. Sem consumo médio (dois abastecimentos) ou sem Garagem: nada
+    function combustivelDaViagem(km) {
+      if (typeof consumoMedioDoVeiculo !== "function" || !moduloAtivo("garagem")) return 0;
+      const consumo = consumoMedioDoVeiculo(veiculoAtivo), ultimo = maisRecentes(extras.combustivel.filter((x) => x.veiculoId === veiculoAtivo && x.preco > 0))[0];
+      return consumo && ultimo ? arred((km / consumo) * ultimo.preco) : 0;
+    }
+    window.addEventListener("hashchange", () => { if (location.hash === "#/frete") renderizar(); });      // abasteceu ou trocou de veículo na Garagem
 
     // Volta vazia, ou o mesmo cliente no sentido contrário: a distância é calculada de novo, porque o caminho pode mudar
     $("freteInverter").addEventListener("click", () => {

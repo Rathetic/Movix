@@ -71,18 +71,37 @@ async function aoMarcarHorario(ev) {
   if (!RE_DATA.test(data)) return msg("Informe a data.");
   if (!RE_HORA.test(hora)) return msg("Informe a hora.");
   if (!valorValido(preco)) return msg("Informe um preço válido (zero ou maior).");
-  if (!confirmarEmCima(horarioEmCima(data, hora, minutos))) return;
+  // Repetir: o mesmo horário nas próximas semanas, com uma pergunta só se algum dia já estiver ocupado
+  const passo = Number($("agRepetir").value), dias = Array.from({ length: passo ? Number($("agVezes").value) : 1 }, (_, i) => somarDias(data, i * passo));
+  const ocupados = dias.filter((d) => horarioEmCima(d, hora, minutos));
+  if (dias.length === 1 ? !confirmarEmCima(horarioEmCima(data, hora, minutos)) : ocupados.length && !confirm("Você já tem alguém às " + hora + " em " + ocupados.map((d) => formatarData(d).slice(0, 5)).join(", ") + ". Marcar todos mesmo assim?")) return;
   $("btnMarcarHorario").disabled = true;
   const novo = { id: gerarId(), data, hora, minutos, nome: nome.slice(0, 60), servicoId: s ? s.id : null, preco: arred(preco), ...(cliente ? { clienteId: cliente.id } : { quem: quem.slice(0, 60) }),
     ...(observacao ? { observacao: observacao.slice(0, 120) } : {}) };
-  const erro = await gravarOuDesfazer(() => { extras.agenda.push(novo); salvarExtras("agenda"); if (typeof orcamentoMarcado === "function") orcamentoMarcado(novo); });
+  const erro = await gravarOuDesfazer(() => { extras.agenda.push(novo, ...dias.slice(1).map((d) => ({ ...novo, id: gerarId(), data: d }))); salvarExtras("agenda"); if (typeof orcamentoMarcado === "function") orcamentoMarcado(novo); });
   $("btnMarcarHorario").disabled = false;
   if (erro) return msg(erro);
   if (typeof soltarOrcamento === "function") soltarOrcamento();      // veio de um orçamento (ferramentas.js)
   ["agNome", "agQuem", "agObs", "agHora"].forEach((id) => { $(id).value = ""; });
-  aviso("mensagemAgenda", "Marcado: " + formatarData(data) + " às " + hora + ".", false);
+  $("agRepetir").value = "0"; ajustarRepetir();
+  aviso("mensagemAgenda", dias.length === 1 ? "Marcado: " + formatarData(data) + " às " + hora + "." : dias.length + " horários marcados às " + hora + ", de " + formatarData(data) + " a " + formatarData(dias[dias.length - 1]) + ".", false);
   mostrarDia(data);
   renderizarAlertas();
+}
+
+const ajustarRepetir = () => { $("blocoAgVezes").hidden = $("agRepetir").value === "0"; };
+// Passa um horário em aberto para o mesmo dia da semana e hora, na semana seguinte (a primeira que ainda não passou)
+async function passarParaSemanaSeguinte(id) {
+  const h = extras.agenda.find((x) => x.id === id), { dia: hoje } = agoraNaAgenda();
+  if (!h || !horarioAberto(h)) return;
+  let dia = somarDias(h.data, 7);
+  while (dia < hoje) dia = somarDias(dia, 7);
+  if (!confirm("Passar " + (nomeDoHorario(h) || h.nome) + " para " + formatarData(dia) + " às " + h.hora + "?") || !confirmarEmCima(horarioEmCima(dia, h.hora, h.minutos, h.id))) return;
+  const erro = await gravarOuDesfazer(() => { extras.agenda.find((x) => x.id === id).data = dia; salvarExtras("agenda"); });
+  if (erro) return toast(erro, true);
+  renderizarAgenda();
+  renderizarAlertas();
+  toast("Agora é " + DIAS_LONGOS[dataDe(dia).getDay()] + ", " + formatarData(dia) + ", às " + h.hora + ". Avise o cliente.");
 }
 
 // Sugere a hora: logo depois do último horário do dia ou, hoje, a próxima meia hora. Dia futuro vazio fica em branco
@@ -286,13 +305,38 @@ function renderizarAgenda() {
     if (!atendido && !h.faltou) {
       botao("Registrar atendimento", "btn-alternar ag-atender", () => registrarHorario(h.id));
       if (!passou) botao("Lembrar no WhatsApp", "btn-alternar", () => lembrarNoWhats(h.id));
+      botao("+ 7 dias", "btn-alternar", () => passarParaSemanaSeguinte(h.id));
     }
     if (atendido || h.faltou) botao("Marcar de novo", "btn-alternar", () => marcarDeNovo(h));
     if (!atendido && (passou || h.faltou)) botao(h.faltou ? "Desfazer falta" : "Faltou", "btn-alternar", () => alternarFalta(h.id));
     ul.append(li);
   });
   mostrarHorarioEmRegistro();
+  renderizarProximos();
   renderizarLivres();
+}
+// Os próximos horários de todos os dias; com uma busca, também os que já passaram (do mais novo para o mais antigo)
+function procurarNaAgenda(texto) {
+  const { dia: hoje, hora } = agoraNaAgenda(), palavras = semAcento(texto).split(/\s+/).filter(Boolean), quando = (h) => h.data + h.hora, vem = (h) => quando(h) >= hoje + hora;
+  const bate = (h) => { const alvo = semAcento([nomeDoHorario(h), h.nome, formatarData(h.data), DIAS_LONGOS[dataDe(h.data).getDay()], h.observacao || ""].join(" ")); return palavras.every((p) => alvo.includes(p)); };
+  const futuros = extras.agenda.filter((h) => vem(h) && horarioAberto(h) && bate(h)).sort((a, b) => quando(a).localeCompare(quando(b)));
+  return palavras.length ? [...futuros, ...extras.agenda.filter((h) => !futuros.includes(h) && bate(h)).sort((a, b) => quando(b).localeCompare(quando(a)))] : futuros;
+}
+function renderizarProximos() {
+  const ul = $("listaProximos"), busca = $("buscaAgenda").value.trim(), lista = procurarNaAgenda(busca), { dia: hoje } = agoraNaAgenda();
+  $("recProximos").hidden = !extras.agenda.length;
+  ul.innerHTML = "";
+  if (!lista.length) return listaVazia(ul, busca ? "Nenhum horário encontrado." : "Nenhum horário marcado daqui para a frente.");
+  emPartes(ul, lista, (h) => {
+    const estado = horarioAtendido(h) ? "Atendido" : h.faltou ? "Faltou" : h.data < hoje ? "Sem registro" : "", semana = DIAS_CURTOS[dataDe(h.data).getDay()];
+    const li = criarItem("ag-item com-acoes", semana + ", " + formatarData(h.data).slice(0, h.data.slice(0, 4) === hoje.slice(0, 4) ? 5 : 10) + " • " + h.hora, [nomeDoHorario(h), h.nome].filter(Boolean).join(" • "), estado);
+    const b = el("button", "btn-alternar", "Ver o dia");
+    b.type = "button";
+    b.setAttribute("aria-label", "Ver o dia " + formatarData(h.data));
+    b.addEventListener("click", () => { mostrarDia(h.data); $("tituloDiaAgenda").scrollIntoView({ block: "center" }); });
+    li.append(b);
+    return li;
+  }, 6);
 }
 // Para a Central de alertas do Início (script.js): o próximo de hoje e o que passou nos últimos 7 dias sem registro
 function alertasDaAgenda() {
@@ -309,6 +353,10 @@ function alertasDaAgenda() {
 if ($("formAgenda")) {
   DURACOES.forEach((m) => { const o = el("option", "", textoDuracao(m)); o.value = String(m); $("agMinutos").append(o); });
   $("agMinutos").value = "30";
+  for (let n = 2; n <= 12; n++) { const o = el("option", "", n + " horários"); o.value = String(n); $("agVezes").append(o); }
+  $("agVezes").value = "4";
+  $("agRepetir").addEventListener("change", ajustarRepetir);
+  $("buscaAgenda").addEventListener("input", () => { listaVisivel.delete($("listaProximos")); renderizarProximos(); });
   $("agData").value = diaDaAgenda;
   $("formAgenda").addEventListener("submit", aoMarcarHorario);
   $("agServico").addEventListener("change", aoEscolherServicoAgenda);
