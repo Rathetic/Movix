@@ -297,7 +297,8 @@ function renderizarAgenda() {
   if (!lista.length) listaVazia(ul, "Nenhum horário neste dia.");
   lista.forEach((h) => {
     const atendido = horarioAtendido(h), passou = !atendido && !h.faltou && (h.data < hoje || (h.data === hoje && h.hora < agora));
-    const estado = atendido ? "Atendido" : h.faltou ? "Faltou" : passou ? "Sem registro" : "";
+    const emCurso = passou && minutosAbsolutos(h.data, h.hora) + h.minutos > minutosAbsolutos(hoje, agora);      // começou e ainda não terminou
+    const estado = atendido ? "Atendido" : h.faltou ? "Faltou" : emCurso ? "Agora" : passou ? "Sem registro" : "";
     const li = criarItem("ag-item com-acoes" + (atendido ? " ag-feito" : h.faltou ? " ag-faltou" : ""), h.hora + " • " + (nomeDoHorario(h) || "Sem nome"),
       [h.nome, textoDuracao(h.minutos) + ", até " + horaDoFim(h), formatarMoeda(h.preco), h.observacao || ""].filter(Boolean).join(" • "), estado,
       () => removerExtra("agenda", h.id), atendido ? "Excluir este horário da agenda? O atendimento e o ganho continuam." : "Desmarcar este horário?", () => editarRegistro("agenda", h.id));

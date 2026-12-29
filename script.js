@@ -1153,8 +1153,11 @@ async function exportarBackup() {
 }
 
 // Lê um arquivo de backup e adiciona os registros que ainda não existem
+const TAMANHO_MAXIMO_BACKUP = 30 * 1024 * 1024; // bem acima do que o aparelho consegue guardar
 function importarBackup(arquivo) {
   if (!arquivo) return;
+  // um vídeo ou arquivo enorme escolhido por engano travaria a tela ao ser lido; o conteúdo é conferido logo abaixo
+  if (arquivo.size > TAMANHO_MAXIMO_BACKUP) { mostrarAvisoBackup("Arquivo grande demais para ser um backup do Movix. Nada foi alterado.", true); return; }
 
   const leitor = new FileReader();
   leitor.onerror = function () {

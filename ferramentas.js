@@ -192,6 +192,7 @@ function usarNoOrcamento() {
   else {
     const vazia = [...$("orItens").children].find((l) => !l.querySelector("[data-item=nome]").value.trim() && !l.querySelector("[data-item=preco]").value);
     if (vazia) vazia.remove();
+    if ($("orItens").children.length >= MAX_ITENS) return toast("O orçamento já tem " + MAX_ITENS + " itens. Tire um para colocar este.", true);
     novaLinhaDeItem(r.item);
   }
   mostrarTotalDoOrcamento();
@@ -241,12 +242,13 @@ function novaLinhaDeItem(i = {}) {
   nome.addEventListener("change", () => { const s = servicosAtivos().find((x) => x.nome.toLowerCase() === nome.value.trim().toLowerCase()); if (s && !preco.value) { preco.value = s.preco; mostrarTotalDoOrcamento(); } });
   const tirar = el("button", "btn-link or-tirar", "Tirar");
   tirar.type = "button"; tirar.setAttribute("aria-label", "Tirar este item");
-  tirar.addEventListener("click", () => { li.remove(); if (!$("orItens").children.length) novaLinhaDeItem(); mostrarTotalDoOrcamento(); });
+  tirar.addEventListener("click", () => { li.remove(); if (!$("orItens").children.length) novaLinhaDeItem(); ajustarLimiteDeItens(); mostrarTotalDoOrcamento(); });
   li.append(tirar);
   $("orItens").append(li);
-  $("btnOrItem").disabled = $("orItens").children.length >= MAX_ITENS;
+  ajustarLimiteDeItens();
   return li;
 }
+const ajustarLimiteDeItens = () => { $("btnOrItem").disabled = $("orItens").children.length >= MAX_ITENS; };
 function camposDoOrcamento(valores = []) {
   const modelo = ofertaDaProfissao()[0], extrasDele = valores.filter(([r]) => !modelo.some(([m]) => m === r)).map(([r]) => [r, ""]);     // a profissão mudou depois: o que já estava escrito continua
   $("orCampos").replaceChildren(...[...modelo, ...extrasDele].map(([rotulo, exemplo], n) => {
@@ -282,6 +284,7 @@ function limparOrcamento() {
   $("orItens").replaceChildren(); novaLinhaDeItem(); camposDoOrcamento();
   $("btnSalvarOrcamento").textContent = "Salvar orçamento"; $("btnOrCancelar").hidden = true; $("orResumo").textContent = "Novo orçamento";
   mostrarTotalDoOrcamento();
+  orcamentoAoAbrir = textoDoFormulario();
 }
 async function aoSalvarOrcamento(ev) {
   ev.preventDefault();
@@ -302,9 +305,13 @@ async function aoSalvarOrcamento(ev) {
   $("listaOrcamentos").scrollIntoView({ block: "nearest" });
   toast("Orçamento salvo. Confira o texto e envie.");
 }
+// O que foi escrito e ainda não foi salvo só sai da tela se a pessoa quiser
+let orcamentoAoAbrir = "";
+const textoDoFormulario = () => JSON.stringify([...$("formOrcamento").querySelectorAll("input, textarea")].filter((e) => !DE_QUEM_ENVIA.some(([id]) => id === e.id)).map((e) => e.value.trim()).filter(Boolean));      // campos vazios variam com a profissão
+const podeTrocarOrcamento = () => textoDoFormulario() === orcamentoAoAbrir || confirm("Você tem um orçamento começado e ainda não salvo. Descartar o que foi escrito?");
 function editarOrcamento(id) {
   const o = extras.orcamentos.find((x) => x.id === id);
-  if (!o) return;
+  if (!o || !podeTrocarOrcamento()) return;
   limparOrcamento();
   orcamentoEmEdicao = id;
   $("orCliente").value = o.nome; $("orDeslocamento").value = o.deslocamento || ""; $("orDesconto").value = o.desconto || ""; $("orObs").value = o.observacao || ""; $("orValidade").value = o.validade;
@@ -313,6 +320,7 @@ function editarOrcamento(id) {
   $("btnSalvarOrcamento").textContent = "Salvar mudanças"; $("btnOrCancelar").hidden = false; $("orResumo").textContent = "Editar orçamento de " + o.nome;
   aviso("mensagemOrcamento", "", false);
   mostrarTotalDoOrcamento();
+  orcamentoAoAbrir = textoDoFormulario();
   $("recOrcamento").open = true;
   $("recOrcamento").scrollIntoView({ block: "start" });
 }
@@ -383,7 +391,7 @@ function mensagemPedindoResposta(o) {
 // Novo orçamento com os mesmos itens; o cliente fica em branco
 function usarComoModelo(id) {
   const o = extras.orcamentos.find((x) => x.id === id);
-  if (!o) return;
+  if (!o || !podeTrocarOrcamento()) return;
   limparOrcamento();
   $("orDeslocamento").value = o.deslocamento || ""; $("orObs").value = o.observacao || ""; $("orValidade").value = o.validade;
   $("orItens").replaceChildren(); o.itens.forEach(novaLinhaDeItem);
@@ -392,7 +400,7 @@ function usarComoModelo(id) {
 }
 function orcamentoParaCliente(c) {                       // atalho do histórico do cliente (conforto.js)
   location.hash = "#/ferramentas";
-  setTimeout(() => { limparOrcamento(); $("orCliente").value = c.nome; mostrarFormularioDeOrcamento(); }, 80);
+  setTimeout(() => { if (!podeTrocarOrcamento()) return mostrarFormularioDeOrcamento(); limparOrcamento(); $("orCliente").value = c.nome; mostrarFormularioDeOrcamento(); }, 80);
 }
 function mostrarFormularioDeOrcamento() {
   aviso("mensagemOrcamento", "", false);

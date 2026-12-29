@@ -12,15 +12,21 @@ const nTokens = (srv) => srv.requisicoes.filter(ehToken).length;
 const ciclos = (srv) => srv.requisicoes.filter((r) => r.metodo === "GET" && r.tabela === "veiculos" && /select=\*/.test(decodeURIComponent(r.url))).length;
 const app50 = (ms) => espera(ms / 50);
 const linhas = (srv, uid = "u1") => srv.linhas("movimentacoes", uid).length;
+// Casos que agem DURANTE a espera de 2 s: a 50x ela dura 40 ms reais e pode vencer antes de o teste agir. A 2x sobra 1 s real.
+// ASSENTAR: 2 s reais, mais que essa espera, para provar que nada dispara depois.
+const DEVAGAR = 2, ASSENTAR = 100000;
 async function comApp(app, fn) { try { await fn(app); } finally { app.fechar(); } }
-async function ate(cond, msApp, texto) { const fim = Date.now() + msApp / 50; while (!cond()) { if (Date.now() > fim) assert.fail(texto || "condição não atingida a tempo"); await espera(2); } }
+// Volta assim que a condição vale. O prazo é só para não travar: em computador ocupado, o trabalho real (montar a tela, gravar) não anda 50x mais rápido,
+// então há um piso de 15 s reais. Os tempos do app são conferidos por app.renov e app.retries, não por este prazo.
+const PISO_MS = 15000;
+async function ate(cond, msApp, texto) { const fim = Date.now() + Math.max(PISO_MS, msApp / 50); while (!cond()) { if (Date.now() > fim) assert.fail(texto || "condição não atingida a tempo"); await espera(2); } }
 async function criar(srv, extra = {}) {
   const app = await appLogado(srv, "u1", { backup: "pendente", seed: { "motograna:movimentacoes": [mov(1), mov(2)] }, ...extra });
-  const original = app.w.setTimeout; app.retries = []; app.renov = [];
+  const original = app.w.setTimeout; app.retries = []; app.renov = []; app.vel = 50;
   app.w.setTimeout = (f, ms, ...a) => {
     if (/document\.hidden/.test(String(f))) app.retries.push(Math.round(ms));
     if (/^\(\) => \{ esperaRenovacao/.test(String(f))) app.renov.push(Math.round(ms));
-    return original(f, ms / 50, ...a);
+    return original(f, ms / app.vel, ...a);
   };
   app.w.Math.random = () => 0.5;
   app.abrir = () => { app.backup.autorizada = true; app.ev("sincronizar()"); };
@@ -74,7 +80,7 @@ test("M1d: Retry-After em segundos ou data é respeitado; inválido ou menor é 
 test("M1e: internet de volta ou retomada encurta a espera de uma queda de rede, mas não a de um 429", async () => {
   await Promise.all([["online", "rede", 2], ["visibilitychange", "rede", 2], ["online", { status: 429 }, 1], ["visibilitychange", { status: 429 }, 1]].map(async ([gatilho, falha, total]) => {
     const srv = new SupabaseFake(), app = await criar(srv); semSync(app); srv.falhar = (r) => (ehToken(r) && nTokens(srv) === 1 ? falha : null);
-    await comApp(app, async () => {
+    await comApp(app, async () => { app.vel = DEVAGAR;
       app.vencer(); await app.ev("renovarSessao()"); evento(app, gatilho, gatilho === "online" ? app.w : app.w.document); await espera(10);
       assert.equal(nTokens(srv), total, gatilho + " " + JSON.stringify(falha));
     });
@@ -98,7 +104,7 @@ test("M1h: logout ou troca de conta durante a espera => a espera é descartada e
   await Promise.all([["encerrarSessaoLocal()", null], [TROCA, "u2"]].map(async ([acao, uid]) => {
     const srv = new SupabaseFake(); srv.usuario("u2"); const app = await criar(srv); srv.falhar = (r) => (ehToken(r) && nTokens(srv) === 1 ? { status: 429 } : null);
     await comApp(app, async () => {
-      app.ev(MESMO); app.vencer(); app.abrir(); await ate(() => app.renov.length && app.retries.length, 10000); app.ev(acao); await app50(60000);
+      app.ev(MESMO); app.vel = DEVAGAR; app.vencer(); app.abrir(); await ate(() => app.renov.length && app.retries.length, 10000); app.ev(acao); await app50(ASSENTAR);
       assert.equal(nTokens(srv), 1); assert.equal(rest(srv).length, 0); assert.equal(app.json("sessao && sessao.user.id"), uid); assert.equal(app.json("sincronizando"), false);
       if (uid) { app.vencer(); assert.equal(await app.ev("renovarSessao()"), true, "a espera da conta anterior bloqueou a nova"); assert.equal(app.json("sessao.user.id"), "u2"); }
     });
@@ -113,7 +119,7 @@ test("M2a: 401 e renovação com falha temporária => tenta de novo sozinho, sem
     await comApp(app, async () => {
       app.abrir(); await ate(() => app.retries.length, 10000, nome + ": nenhuma nova tentativa"); assert.doesNotMatch(app.json("resultadoSync.erro"), /Entre novamente/, nome);
       await ate(() => linhas(srv) === 2, 12000, nome); await app.ocioso(); await app50(20000);
-      assert.equal(linhas(srv), 2, nome); assert.equal(ciclos(srv), 1, nome + ": ciclo duplicado"); assert.equal(nTokens(srv), 2, nome); assert.equal(app.json("resultadoSync.erro"), "", nome); assert.equal(app.json("contarPendencias()"), 0, nome);
+      assert.equal(linhas(srv), 2, nome); assert.equal(ciclos(srv), 1, nome + ": ciclo duplicado"); assert.equal(nTokens(srv), 2, nome); assert.equal(app.json("resultadoSync.erro"), "", nome); assert.equal(app.json("contarPendencias()"), 0, nome); assert.deepEqual(app.retries, [2000], nome);
     });
   }));
 });
@@ -139,8 +145,8 @@ test("M2d: 401 e renovação recusada => sessão encerrada, sem nova tentativa e
 test("M2e: logout ou troca de conta durante a espera após o 401 => nada é enviado, muito menos para a outra conta", async () => {
   await Promise.all(["encerrarSessaoLocal()", TROCA].map(async (acao) => {
     const srv = new SupabaseFake(); srv.usuario("u2"); const app = await criar(srv); let ligado = true; srv.falhar = (r) => (!ligado ? null : r.tabela ? { status: 401 } : ehToken(r) ? { status: 429 } : null);
-    await comApp(app, async () => {
-      app.abrir(); await ate(() => app.retries.length, 10000); ligado = false; const n = rest(srv).length, t = nTokens(srv); app.ev(acao); await app50(60000);
+    await comApp(app, async () => { app.vel = DEVAGAR;
+      app.abrir(); await ate(() => app.retries.length, 10000); ligado = false; const n = rest(srv).length, t = nTokens(srv); app.ev(acao); await app50(ASSENTAR);
       assert.equal(rest(srv).length, n, acao); assert.equal(nTokens(srv), t, acao); assert.equal(linhas(srv, "u2"), 0); assert.equal(linhas(srv, "u1"), 0); assert.equal(app.json("movimentacoes.length"), 2);
     });
   }));
@@ -178,7 +184,7 @@ test("R2: retomada com token vencido => renova na hora, uma vez, e deixa a próx
 test("R3: retomadas repetidas sem internet de fato => não viram uma requisição por retomada", async () => {
   for (const vencido of [true, false]) {
     const srv = new SupabaseFake(), app = await criar(srv), agenda = vigiarAgenda(app); semSync(app); srv.falhar = (r) => (ehToken(r) ? REDE : null);
-    await comApp(app, async () => {
+    await comApp(app, async () => { app.vel = DEVAGAR;
       if (vencido) app.vencer(); await app.ev("renovarSessao()");
       for (let i = 0; i < 10; i++) { retomar(app); await espera(1); }
       assert.ok(nTokens(srv) <= (vencido ? 2 : 1), "requisições: " + nTokens(srv)); assert.equal(agenda.size, 1); assert.ok(app.json("Boolean(sessao)"));
@@ -187,7 +193,7 @@ test("R3: retomadas repetidas sem internet de fato => não viram uma requisiçã
 });
 test("R4: aparelho sem conexão => a retomada mantém a espera; a volta da internet renova uma vez", async () => {
   const srv = new SupabaseFake(), app = await criar(srv), agenda = vigiarAgenda(app); semSync(app); srv.falhar = QUEDA_1(srv);
-  await comApp(app, async () => {
+  await comApp(app, async () => { app.vel = DEVAGAR;
     app.vencer(); app.online = false; await app.ev("renovarSessao()"); retomar(app); retomar(app); await espera(5);
     assert.equal(nTokens(srv), 1, "renovou sem conexão"); assert.equal(agenda.size, 1);
     app.online = true; evento(app, "online"); await espera(15); assert.equal(nTokens(srv), 2); assert.equal(app.json("conectado"), true); assert.equal(agenda.size, 1);
@@ -196,10 +202,10 @@ test("R4: aparelho sem conexão => a retomada mantém a espera; a volta da inter
 test("R5: reconexão antes, depois ou junto da retomada => uma única renovação, sem registro duplicado", async () => {
   await Promise.all([["online", "retomar"], ["retomar", "online"]].map(async (ordem) => {
     const srv = new SupabaseFake(), app = await criar(srv), agenda = vigiarAgenda(app); srv.falhar = QUEDA_1(srv);
-    await comApp(app, async () => {
+    await comApp(app, async () => { app.vel = DEVAGAR;
       app.vencer(); app.online = true; app.abrir(); await ate(() => app.renov.length && app.retries.length, 10000); assert.equal(ciclos(srv), 0);
       for (const g of ordem) (g === "online" ? evento(app, "online") : retomar(app));
-      await ate(() => linhas(srv) === 2, 20000); await app.ocioso(); await app50(20000);
+      await ate(() => linhas(srv) === 2, 20000); await app.ocioso(); await app50(ASSENTAR);
       assert.equal(nTokens(srv), 2, ordem.join()); assert.equal(linhas(srv), 2); assert.equal(agenda.size, 1); assert.ok(ciclos(srv) <= 2, "ciclos: " + ciclos(srv));   // dois gatilhos no mesmo instante: o sync.js pode repetir o ciclo uma vez
     });
   }));
@@ -208,7 +214,7 @@ test("R6: logout ou troca de conta durante a espera, seguido de retomada => nada
   await Promise.all([["encerrarSessaoLocal()", null, 0], [TROCA, "u2", 1]].map(async ([acao, uid, agendados]) => {
     const srv = new SupabaseFake(); srv.usuario("u2"); const app = await criar(srv), agenda = vigiarAgenda(app); semSync(app); srv.falhar = QUEDA_1(srv);
     await comApp(app, async () => {
-      app.ev(MESMO); app.vencer(); await app.ev("renovarSessao()"); app.ev(acao); retomar(app); retomar(app); assert.equal(agenda.size, agendados); await app50(60000);
+      app.ev(MESMO); app.vel = DEVAGAR; app.vencer(); await app.ev("renovarSessao()"); app.ev(acao); retomar(app); retomar(app); assert.equal(agenda.size, agendados); await app50(ASSENTAR);
       assert.equal(nTokens(srv), 1); assert.equal(app.json("sessao && sessao.user.id"), uid); assert.equal(app.json("sessao && sessao.access_token"), uid && "at-u2"); assert.equal(rest(srv).length, 0);
     });
   }));
@@ -234,10 +240,10 @@ test("R8: tentativas esgotadas => a retomada volta a agendar a renovação norma
 test("R9: um único gatilho (retomada ou reconexão) durante a espera => uma renovação e um ciclo de sincronização", async () => {
   await Promise.all(["retomar", "online"].map(async (g) => {
     const srv = new SupabaseFake(), app = await criar(srv); srv.falhar = QUEDA_1(srv);
-    await comApp(app, async () => {
+    await comApp(app, async () => { app.vel = DEVAGAR;
       app.vencer(); app.abrir(); await ate(() => app.renov.length && app.retries.length, 10000);
       if (g === "online") evento(app, "online"); else retomar(app);
-      await ate(() => linhas(srv) === 2, 20000); await app.ocioso(); await app50(40000);
+      await ate(() => linhas(srv) === 2, 20000); await app.ocioso(); await app50(ASSENTAR);
       assert.equal(nTokens(srv), 2, g); assert.equal(ciclos(srv), 1, g); assert.equal(linhas(srv), 2, g);
     });
   }));
