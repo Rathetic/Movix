@@ -51,13 +51,22 @@ function preencherEscolhas() {
   const trocou = troca("agServico", [...servicosAtivos().map((s) => [s.id, s.nome + " • " + formatarMoeda(s.preco)]), [AVULSO, "Outro serviço (fora da lista)"]]);
   troca("agCliente", [...(moduloAtivo("clientes") ? clientesOrdenados().map((c) => [c.id, c.nome]) : []), [SEM_CADASTRO, "Sem cadastro (só o nome)"]]);
   if (trocou) aoEscolherServicoAgenda();
+  else {                                         // o preço mudou no catálogo: acompanha, se a pessoa não digitou outro nem veio de um orçamento
+    const s = precoNaAgenda && extras.servicos.find((x) => x.id === precoNaAgenda.id);
+    if (s && s.id === $("agServico").value && s.preco !== precoNaAgenda.preco) {
+      if (valorCampo("agPreco") === precoNaAgenda.preco && !(typeof orcamentoNaAgenda !== "undefined" && orcamentoNaAgenda)) $("agPreco").value = s.preco;
+      precoNaAgenda = { id: s.id, preco: s.preco };
+    }
+  }
   aoEscolherClienteAgenda();
 }
+let precoNaAgenda = null;                        // o preço do catálogo que o formulário recebeu
 const aoEscolherClienteAgenda = () => { $("blocoAgQuem").hidden = $("agCliente").value !== SEM_CADASTRO; };
 function aoEscolherServicoAgenda() {
   const id = $("agServico").value, s = extras.servicos.find((x) => x.id === id);
   $("blocoAgNome").hidden = id !== AVULSO;
   $("agPreco").value = s ? s.preco : "";
+  precoNaAgenda = s ? { id: s.id, preco: s.preco } : null;
   const ultimo = s && extras.agenda.filter((h) => h.servicoId === id).sort((a, b) => b.id.localeCompare(a.id))[0];    // a duração usada da última vez
   if (ultimo && DURACOES.includes(ultimo.minutos)) $("agMinutos").value = String(ultimo.minutos);
 }
