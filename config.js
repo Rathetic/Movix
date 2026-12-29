@@ -15,6 +15,8 @@
                    Fica visível no navegador, como a chave "anon" do Supabase:
                    use só a chave gratuita do ORS, nunca uma chave paga.
                    Vazia = a calculadora funciona só com distância manual.
+     rotasServidor -> true = o site pede as rotas à função "rotas" do Supabase, que guarda a chave (segredo ORS_API_KEY),
+                   e orsApiKey pode ficar vazia. Só ligue depois de gravar o segredo e conferir a função.
      orsBaseUrl -> (opcional) endereço da API de rotas. Já vem pronto.
      orsGeocodeUrl -> (opcional) endereço da busca de endereços. Já vem pronto.
                    Só mude estes dois se o ORS mudar os endereços.
@@ -37,6 +39,11 @@
      vendas -> false = nenhum botão de assinar, teste grátis ou código de fundador aparece ou funciona, no site e no Android,
                mesmo que o servidor responda. Quem já é assinante continua podendo cancelar.
 
+   Teste contra robôs no login e no cadastro (Cloudflare Turnstile):
+     captchaChaveSite -> chave PÚBLICA do widget. Vazia = desligado. Para ligar: 1) na mesma publicação, liberar https://challenges.cloudflare.com
+                         em script-src e frame-src da CSP (index.html e www/index.html) e atualizar a Política; 2) gerar o APK novo;
+                         3) só então ligar a proteção no Supabase, porque ela recusa o login de versões sem o teste.
+
    Contato e documentos (telas Ajuda e suporte, Sobre o Movix e cadastro):
      links.suporteEmail -> e-mail oficial do responsável pelo Movix.
      links.privacidade  -> endereço https PÚBLICO da Política de Privacidade, quando estiver publicada
@@ -53,6 +60,7 @@ const MOVIX_CONFIG = {
   supabaseUrl: "https://ddszhuueuvgshicplfft.supabase.co",
   supabaseAnonKey: "sb_publishable_WG_h0cNt25Yqv3vqVmjhlg_jS-ngaFk",
   orsApiKey: "eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjE1Y2E2NDc5MjQzMzQ1ZjdiYWY3MzFjYTM0ZWM1MTlmIiwiaCI6Im11cm11cjY0In0=",
+  rotasServidor: false,
   orsBaseUrl: "https://api.heigit.org/openrouteservice",
   orsGeocodeUrl: "https://api.heigit.org/pelias/v1",
   anuncios: {
@@ -67,6 +75,7 @@ const MOVIX_CONFIG = {
   },
   vendas: true,   // trava única das vendas do PRO: ligada em 24/12/2026 com autorização. Para fechar a venda, volte para false (e feche também no servidor)
   assistente: { ia: false },   // inteligência artificial da tela Assistente. Só ligue com a função "assistente" publicada no servidor e, na mesma publicação, a Política e a Ajuda
+  captchaChaveSite: "",
   links: {
     suporteEmail: "movix.privacidade@gmail.com",
     privacidade: "https://movixfinance.com.br/privacidade.html",

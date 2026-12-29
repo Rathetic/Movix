@@ -107,7 +107,9 @@
     const chave = String(cfg.orsApiKey || "").trim();
     const base = String(cfg.orsBaseUrl || ORS_URL_PADRAO).trim().replace(/\/+$/, "");
     const baseGeo = String(cfg.orsGeocodeUrl || GEOCODE_URL_PADRAO).trim().replace(/\/+$/, "");
-    return { chave, base, baseGeo };
+    // Com rotasServidor, a chave fica no servidor (função "rotas") e o site não a conhece
+    const servidor = cfg.rotasServidor === true && /^https:\/\//.test(cfg.supabaseUrl || "") ? String(cfg.supabaseUrl).replace(/\/+$/, "") + "/functions/v1/rotas" : "";
+    return { chave, base, baseGeo, servidor, apikey: String(cfg.supabaseAnonKey || ""), ativo: Boolean(servidor || chave) };
   }
 
   // Erro com um texto pronto para mostrar ao usuário (nunca contém a chave)
@@ -117,23 +119,32 @@
     return e;
   }
 
-  // GET com tempo limite. A chave vai na URL (assim a chamada é "simples" e não exige preflight de CORS).
+  // O mesmo pedido, no formato da função "rotas" do servidor
+  function pedidoAoServidor(caminho, p) {
+    const ponto = (texto) => { const [lon, lat] = texto.split(",").map(Number); return { lon, lat }; };
+    if (p.start) return { op: "rota", de: ponto(p.start), para: ponto(p.end) };
+    return { op: caminho.slice(1), texto: p.text.slice(0, 200), ...(p["focus.point.lon"] ? { perto: ponto(p["focus.point.lon"] + "," + p["focus.point.lat"]) } : {}) };
+  }
+
+  // GET com tempo limite. Sem a função do servidor, a chave vai na URL (assim a chamada é "simples" e não exige preflight de CORS).
   async function pedirOrs(caminho, parametros, geocodificacao) {
     const cfgOrs = configuracaoOrs();
-    const chave = cfgOrs.chave;
+    const { chave, servidor } = cfgOrs;
     const base = geocodificacao ? cfgOrs.baseGeo : cfgOrs.base;
-    if (!chave) throw erroFrete("A chave do OpenRouteService não está configurada em config.js.", "sem-chave");
+    if (!cfgOrs.ativo) throw erroFrete("A chave do OpenRouteService não está configurada em config.js.", "sem-chave");
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       throw erroFrete("Sem internet no momento.", "offline");
     }
     const url = new URL(base + caminho);
     Object.keys(parametros).forEach((k) => url.searchParams.set(k, parametros[k]));
-    url.searchParams.set("api_key", chave);
+    if (!servidor) url.searchParams.set("api_key", chave);
     const controle = new AbortController();
     const timer = setTimeout(() => controle.abort(), TEMPO_LIMITE_MS);
     let resposta;
     try {
-      resposta = await fetch(url.toString(), { signal: controle.signal });
+      resposta = servidor
+        ? await fetch(servidor, { method: "POST", signal: controle.signal, headers: { "Content-Type": "application/json", apikey: cfgOrs.apikey }, body: JSON.stringify(pedidoAoServidor(caminho, parametros)) })
+        : await fetch(url.toString(), { signal: controle.signal });
     } catch (erro) {
       throw erroFrete(erro && erro.name === "AbortError"
         ? "O serviço de rotas demorou demais para responder."
@@ -145,7 +156,7 @@
       try { return await resposta.json(); } catch (erro) { throw erroFrete("Resposta inesperada do serviço de rotas.", "resposta"); }
     }
     if (resposta.status === 401 || resposta.status === 403) throw erroFrete("O serviço de rotas recusou a chave (inválida ou sem permissão).", "chave");
-    if (resposta.status === 429) throw erroFrete("O limite gratuito diário do serviço de rotas foi atingido.", "limite");
+    if (resposta.status === 429) throw erroFrete(servidor ? "Muitas buscas em pouco tempo. Espere um minuto e tente de novo." : "O limite gratuito diário do serviço de rotas foi atingido.", "limite");
     if (resposta.status === 404) throw erroFrete("Não encontrei estrada perto de um dos pontos.", "sem-rota");
     throw erroFrete("O serviço de rotas está indisponível agora (erro " + resposta.status + ").", "servico");
   }
@@ -211,7 +222,7 @@
       preco: $("fretePrecoKm"), idaVolta: $("freteIdaVolta"), pedagio: $("fretePedagio"), taxa: $("freteTaxa")
     };
     const estado = {
-      modo: configuracaoOrs().chave ? "auto" : "manual",
+      modo: configuracaoOrs().ativo ? "auto" : "manual",
       origem: null,      // { texto, lon, lat } quando já resolvida
       destino: null,
       distancia: null,   // { km, origem, destino } vindo da API para o par de textos atual
@@ -245,7 +256,7 @@
       });
       $("freteBlocoAuto").hidden = modo !== "auto";
       $("freteBlocoManual").hidden = modo !== "manual";
-      if (modo === "manual" && !configuracaoOrs().chave) {
+      if (modo === "manual" && !configuracaoOrs().ativo) {
         status("Chave do OpenRouteService não configurada: use a distância manual (veja config.js).", false);
       } else if (modo === "manual") {
         status("");
@@ -364,7 +375,7 @@
         renderizar();
         clearTimeout(timer);
         const texto = campo.value.trim();
-        if (estado.modo !== "auto" || texto.length < 3 || !configuracaoOrs().chave) { fechar(); return; }
+        if (estado.modo !== "auto" || texto.length < 3 || !configuracaoOrs().ativo) { fechar(); return; }
         timer = setTimeout(async () => {
           const meu = ++pedido;
           try {
