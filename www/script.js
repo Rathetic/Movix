@@ -381,6 +381,7 @@ function atualizarPreferencia(chave) {
   else if (chave === CHAVE_META_MENSAL) { carregarMetaMensal(); campo("campoMetaMensal", metaMensal); }
   else if (chave === CHAVE_REMUNERACAO) { carregarRemuneracao(); campo("ganhoFixoTurno", remuneracao.fixo); campo("valorEntregaTurno", remuneracao.porEntrega); }
   else if (chave === CHAVE_PERFIL) { carregarPerfil(); aplicarModulos(); }
+  else if (chave === CHAVE_TURNO || chave === CHAVE_TURNO_ENCERRADO) { acompanharTurnoDeOutraJanela(chave); return false; }   // redesenha só o turno: muda a cada 15 s
   else return false;
   return true;
 }
@@ -3700,6 +3701,7 @@ function renderizarIndicadores() {
 document.addEventListener("movix:plano", () => { renderizarIndicadores(); renderizarFidelidade(); });
 
 /* --- Turno ao vivo (iniciar, pausar, encerrar) --- */
+let turnoNoAparelho = false;   // o turno em andamento já esteve gravado: se sumir de lá, foi outra janela que encerrou
 function carregarTurnoAtual() {
   try {
     const t = JSON.parse(localStorage.getItem(CHAVE_TURNO));
@@ -3707,9 +3709,33 @@ function carregarTurnoAtual() {
     if (turnoAtual && typeof turnoAtual.fonteId !== "string") delete turnoAtual.fonteId;   // turno antigo: a fonte padrão vale no resumo
     if (turnoAtual && !atividadeValida(turnoAtual.atividade)) delete turnoAtual.atividade;  // turno antigo: vale a atividade da Jornada
   } catch (erro) { turnoAtual = null; }
+  turnoNoAparelho = Boolean(turnoAtual);
 }
 function salvarTurnoAtual() {
-  return gravarPreferencia(CHAVE_TURNO, turnoAtual ? JSON.stringify(turnoAtual) : null);
+  const ok = gravarPreferencia(CHAVE_TURNO, turnoAtual ? JSON.stringify(turnoAtual) : null);
+  if (ok) turnoNoAparelho = Boolean(turnoAtual);
+  return ok;
+}
+/* O turno é um só, em qualquer janela do navegador: iniciar, pausar ou encerrar numa vale nas outras. Total e último ponto do GPS vêm juntos,
+   então o mesmo trecho não conta duas vezes. */
+function acompanharTurnoDeOutraJanela(chave) {
+  if (chave === CHAVE_TURNO_ENCERRADO) {
+    carregarTurnoEncerrado();
+    if (!turnoEncerrado && $("dlgTurno").open) $("dlgTurno").close();      // já registrado na outra
+  } else {
+    carregarTurnoAtual();
+    if (!turnoAtual || emPausa()) pararGps();
+    else retomarGpsDaJanela();
+  }
+  renderizarTurnoAtual();
+}
+// Janela escondida só liga o GPS quando a pessoa volta a ela. Negado ou indisponível: não insiste
+function retomarGpsDaJanela() { if (turnoAtual && !emPausa() && !document.hidden && gpsEstado === "parado") iniciarGps(); }
+// A janela pode estar atrasada em relação à outra: true se o turno daqui já foi encerrado ou trocado lá
+function turnoMudouEmOutraJanela() {
+  const salvo = lerChave(CHAVE_TURNO);
+  if (salvo === null || !turnoAtual) return salvo === null ? Boolean(turnoAtual) && turnoNoAparelho : true;
+  try { return JSON.parse(salvo).inicio !== turnoAtual.inicio; } catch (erro) { return false; }
 }
 const emPausa = () => Boolean(turnoAtual) && turnoAtual.pausas.some((p) => p.ate === null);
 const msPausado = (agora) => turnoAtual.pausas.reduce((s, p) => s + ((p.ate === null ? agora : p.ate) - p.de), 0);
@@ -3829,6 +3855,7 @@ function salvarGps(forcar) {   // grava no máximo a cada 15 s, para não sobrec
   const agora = Date.now();
   if (!forcar && agora - gpsUltimoSave < 15000) return;
   gpsUltimoSave = agora;
+  if (turnoMudouEmOutraJanela()) return acompanharTurnoDeOutraJanela(CHAVE_TURNO);   // sem isto, o turno encerrado na outra voltaria
   salvarTurnoAtual();
 }
 
@@ -5304,7 +5331,11 @@ function iniciarExtras() {
   $("btnSairFicar").addEventListener("click", () => $("dlgSair").close());
   $("btnSairMesmo").addEventListener("click", sairComTurnoAberto);
   if (turnoAtual && !emPausa()) iniciarGps();   // turno em andamento: retoma o km automático
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) lerLogGps(); });   // voltou ao app: recupera os pontos do segundo plano
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    lerLogGps();
+    if (turnoMudouEmOutraJanela()) acompanharTurnoDeOutraJanela(CHAVE_TURNO); else retomarGpsDaJanela();
+  });   // voltou ao app: recupera os pontos do segundo plano
   carregarMetaMensal();
   carregarRemuneracao();
   const hoje = dataParaTexto(new Date());
