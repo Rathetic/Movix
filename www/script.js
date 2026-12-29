@@ -844,7 +844,7 @@ function repetirMovimentacao(id) {
   const m = movimentacoes.find((x) => x.id === id);
   if (!m) return;
   form.querySelector('input[name="tipo"][value="' + m.tipo + '"]').checked = true;
-  atualizarCategorias();
+  atualizarCategorias(); renderizarAtalhosMov();       // os atalhos são do tipo escolhido: um de ganho numa despesa entraria com o sinal trocado
   campoDescricao.value = m.descricao === m.categoria ? "" : m.descricao;
   const temCategoria = [...campoCategoria.options].some((o) => o.value === m.categoria);
   if (temCategoria) campoCategoria.value = m.categoria;
@@ -908,7 +908,7 @@ function iniciarResumoParaEnviar() {
 // Abre "Nova movimentação" com um ganho preenchido (Frete). Só registra quando a pessoa confirmar.
 function prepararGanho({ descricao, categoria, valor }) {
   form.querySelector('input[name="tipo"][value="ganho"]').checked = true;
-  atualizarCategorias();
+  atualizarCategorias(); renderizarAtalhosMov();
   const existe = [...campoCategoria.options].some((o) => o.value === categoria);
   campoCategoria.value = existe ? categoria : "Outros";
   ajustarRotuloDescricao();
@@ -3230,7 +3230,7 @@ function repetirAtendimento(id) {
   const noCatalogo = servicosAtivos().some((s) => s.id === a.servicoId);
   $("atendServico").value = noCatalogo ? a.servicoId : AVULSO;
   aoEscolherServicoAtendimento();
-  if (!noCatalogo) { $("atendNome").value = a.nome; $("atendPreco").value = $("atendValor").value = a.precoTabela; }      // no catálogo vale o preço de agora
+  if (!noCatalogo) { $("atendNome").value = a.nome; $("atendPreco").value = $("atendValor").value = Math.max(a.precoTabela, a.valor); }      // no catálogo vale o preço de agora; no avulso, o preço de tabela pode ter ficado em branco
   $("atendCliente").value = nomeDoCliente(a.clienteId) ? a.clienteId : "";
   atualizarBrinde();
   $("atendData").value = dataParaTexto(new Date());
@@ -4478,7 +4478,7 @@ function renderizarAlertas() {
   if (typeof alertasDaAgenda === "function") itens.push(...alertasDaAgenda());
   if (typeof alertasDosOrcamentos === "function") itens.push(...alertasDosOrcamentos());
   if (typeof alertasDasContas === "function") itens.push(...alertasDasContas());
-  if (moduloAtivo("garagem")) calcularLembretes().filter((l) => l.estado !== "ok").forEach((l) => itens.push([l.estado, "🔧 " + l.m.descricao + " • " + nomeDoVeiculo(l.m.veiculoId), l.texto]));
+  if (moduloAtivo("garagem")) calcularLembretes().filter((l) => l.estado !== "ok").forEach((l) => itens.push([l.estado, "🔧 " + nomeManutencao(l.m) + " • " + nomeDoVeiculo(l.m.veiculoId), l.texto]));
   itens.push(...alertasDeCuidado());
   if (turnoAtual) {
     // Tempo EFETIVO (sem pausas): só passa de 12 h quem realmente trabalhou mais que isso. Turno aberto há mais de 24 h
@@ -4536,6 +4536,7 @@ function iniciarNovos() {
   $("veiculoAtivo").addEventListener("change", (ev) => { definirVeiculoAtivo(ev.target.value); atualizarExtras(); });
   $("formHodometro").addEventListener("submit", aoAtualizarHodometro);
   $("btnExcluirVeiculo").addEventListener("click", aoExcluirVeiculo);
+  $("btnEditarVeiculo").addEventListener("click", () => editarRegistro("veiculos", veiculoAtivo));
   $("btnTurnoPrincipal").addEventListener("click", aoClicarTurnoPrincipal);
   $("btnTurnoPausa").addEventListener("click", aoClicarPausa);
   CATEGORIAS.ganho.forEach((nome) => { const o = el("option", "", nome); o.value = nome; $("categoriaResumo").append(o); });

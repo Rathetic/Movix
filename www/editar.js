@@ -1,6 +1,6 @@
 /* =====================================================
    Movix – editar registros
-   Um só diálogo (#dlgEditar) para movimentações, abastecimentos, manutenções, turnos, atendimentos, serviços e clientes (e horários: agenda.js).
+   Um só diálogo (#dlgEditar) para movimentações, abastecimentos, manutenções, turnos, atendimentos, serviços, clientes e veículos (e horários: agenda.js).
 
    REGRAS
      • Registro que lançou algo no Financeiro: editar por qualquer um dos dois lados abre o registro de ORIGEM e grava os dois juntos,
@@ -137,6 +137,16 @@ const EDITORES = {
     conferir: (v, x) => (!v.nome ? "Dê um nome ao serviço." : !Number.isFinite(v.preco) || !valorValido(v.preco) ? "Informe um preço válido (zero ou maior)."
       : x.ativo !== false && extras.servicos.some((s) => s.id !== x.id && s.ativo !== false && s.nome.toLowerCase() === v.nome.toLowerCase()) ? "Já existe um serviço com esse nome." : ""),
     gravar(x, v) { Object.assign(x, { nome: v.nome, preco: arred(v.preco) }); if (v.descricao) x.descricao = v.descricao; else delete x.descricao; salvarExtras("servicos"); }
+  },
+  // O KM não entra aqui: só sobe, pelo hodômetro. Lançamentos antigos do Financeiro guardam o nome do dia
+  veiculos: {
+    titulo: "Editar veículo",
+    campos: (x) => [entradaTexto("apelido", "Apelido", x.apelido, { max: 30 }),
+      { nome: "tipo", rotulo: "Tipo", tipo: "select", valor: x.tipo, opcoes: [...new Set(["Motocicleta", "Carro", "Caminhão", "Outro", x.tipo])] },
+      entradaTexto("marca", "Marca (opcional)", x.marca, { max: 30 }), entradaTexto("modelo", "Modelo (opcional)", x.modelo, { max: 30 }),
+      entradaNumero("ano", "Ano (opcional)", x.ano ? Number(x.ano) : undefined, "1"), entradaTexto("placa", "Placa (opcional)", x.placa, { max: 8 })],
+    conferir: (v) => (!v.apelido ? "Dê um apelido ao veículo." : Number.isFinite(v.ano) && !(Number.isInteger(v.ano) && v.ano >= 1950 && v.ano <= new Date().getFullYear() + 1) ? "Informe um ano válido." : ""),
+    gravar(x, v) { Object.assign(x, { apelido: v.apelido, tipo: v.tipo, marca: v.marca, modelo: v.modelo, ano: Number.isFinite(v.ano) ? String(v.ano) : "", placa: v.placa.toUpperCase() }); salvarExtras("veiculos"); }
   },
   objetivos: {
     titulo: "Editar objetivo",
