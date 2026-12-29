@@ -130,6 +130,7 @@
     });
     botoesMais().forEach((b) => b.classList.toggle("tem-ativo", ROTAS_DO_MAIS.indexOf(rota) !== -1 && !(rota === "agenda" && agendaNaBarra())));
     raiz.dataset.rota = rota;
+    if (ATALHOS_DA_PAGINA[rota]) conferirAtalhos();
     if (area) raiz.dataset.area = area; else delete raiz.dataset.area;
     const nomeArea = area && area !== AREAS[rota].padrao ? AREAS[rota].nomes[area] + " – " : "";
     document.title = nomeArea + ROTAS[rota] + " – Movix";
@@ -201,6 +202,31 @@
     if (!alvo) return;
     for (let d = alvo.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
     (alvo.getClientRects().length ? alvo : alvo.parentElement).scrollIntoView({ block: "start" });
+  }
+
+  /* Atalhos dentro das páginas compridas: [texto, bloco]. Só aparecem os blocos que a pessoa tem na tela. */
+  const ATALHOS_DA_PAGINA = {
+    financeiro: [["Registrar", "formMovimentacao"], ["Metas", "blocoMetas"], ["Contas", "cardContas"], ["Histórico", "listaHistorico"]],
+    servicos: [["Atendimentos", "listaAtendimentos"], ["Meus serviços", "listaServicos"], ["Resumo", "resumoServicos"], ["Produtos", "cardProdutos"], ["Comissões", "cardComissoes"]]
+  };
+  function montarAtalhos() {
+    Object.keys(ATALHOS_DA_PAGINA).forEach((rota) => {
+      const cabeca = document.querySelector('[data-pagina="' + rota + '"] > .jor-cabecalho');
+      if (!cabeca) return;
+      const caixa = document.createElement("div");
+      caixa.className = "ajuda-indice ir-para";
+      caixa.setAttribute("role", "group"); caixa.setAttribute("aria-label", "Ir para uma parte desta tela");
+      ATALHOS_DA_PAGINA[rota].forEach(([texto, bloco]) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "btn-alternar"; b.textContent = texto; b.dataset.irBloco = bloco;
+        b.addEventListener("click", () => { const alvo = porId(bloco); (alvo.closest(".jor-card") || alvo).scrollIntoView({ block: "start" }); });
+        caixa.append(b);
+      });
+      cabeca.after(caixa);
+    });
+  }
+  function conferirAtalhos() {
+    document.querySelectorAll("[data-ir-bloco]").forEach((b) => { const alvo = porId(b.dataset.irBloco); b.hidden = !alvo || Boolean(alvo.closest("[hidden]")); });
   }
 
   function maisAberto() { const p = porId("menuMais"); return Boolean(p) && !p.hidden; }
@@ -299,6 +325,9 @@
     }).observe(raiz, { attributes: true, attributeFilter: ["class"] });
 
     // Primeira página. Se abriu por link de e-mail (confirmação/recuperação), o app mostra a página Conta.
+    montarAtalhos();
+    // o PRO pode chegar depois da tela aberta: o atalho acompanha o cartão
+    ["cardProdutos", "cardComissoes"].map(porId).filter(Boolean).forEach((c) => new MutationObserver(conferirAtalhos).observe(c, { attributes: true, attributeFilter: ["hidden"] }));
     raiz.classList.add("nav-pronta");
     if (window.__movixLinkEmail) {
       mostrarRota("conta");

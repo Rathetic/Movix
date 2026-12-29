@@ -160,7 +160,7 @@ function renderizarContas() {
     const { conta, mes, vence } = x, chave = conta.id + "|" + mes, nome = conta.nome + parcelaDe(conta, mes);
     const li = criarItem((vence < hoje ? "vencido" : "neutro") + " com-acoes", nome, (vence < hoje ? "Venceu em " : vence === hoje ? "Vence hoje, " : "Vence em ") + formatarData(vence) + " • " + conta.categoria, formatarMoeda(conta.valor));
     li.append(botaoDaConta(mesAberto === chave ? "Fechar" : "Lançar", "btn-alternar conta-btn-lancar", (mesAberto === chave ? "Fechar " : "Lançar ") + nome + ", " + nomeDoMes(mes), () => { mesAberto = mesAberto === chave ? null : chave; renderizarContas(); const v = $("listaContasAbertas").querySelector(".conta-lancar input"); if (v) v.focus(); }),
-      botaoDaConta("Pular " + MESES[Number(mes.slice(5)) - 1], "btn-alternar", "Pular " + nome + " em " + nomeDoMes(mes), () => { if (confirm("Pular " + nome + " em " + nomeDoMes(mes) + "? Nada é lançado neste mês.")) marcarPulado(conta.id, mes, true); }));
+      botaoDaConta("Pular " + MESES[Number(mes.slice(5)) - 1], "btn-alternar", "Pular " + MESES[Number(mes.slice(5)) - 1] + ", " + nome, () => { if (confirm("Pular " + nome + " em " + nomeDoMes(mes) + "? Nada é lançado neste mês.")) marcarPulado(conta.id, mes, true); }));
     if (mesAberto === chave) li.append(formularioDoMes(x));
     return li;
   }, 4);
