@@ -62,7 +62,7 @@ test("só o Salvar grava; a categoria é obrigatória; Cancelar não registra", 
   assert.ok(![...categoria.options].some((o) => o.value === "Combustível"));
   envio(); await a.quieto(); assert.equal(f.querySelector(".erro").textContent, "Escolha a categoria."); assert.equal(a.ev("movimentacoes.length"), 0);
   categoria.value = "Outros"; categoria.dispatchEvent(new a.w.Event("change")); envio(); await a.quieto(); assert.match(f.querySelector(".erro").textContent, /diga o que foi/);
-  f.querySelector("input[type=text]").value = "João"; envio(); envio(); await a.quieto(); await espera(30);
+  f.querySelector("input[type=text]:not([data-numero])").value = "João"; envio(); envio(); await a.quieto(); await espera(30);
   assert.equal(a.ev("movimentacoes.length"), 1); assert.deepEqual(a.json("(({ tipo, categoria, valor, descricao }) => ({ tipo, categoria, valor, descricao }))(movimentacoes[0])"), { tipo: "despesa", categoria: "Outros", valor: 40, descricao: "João" });
   assert.match(conversa.textContent, /salvo/); assert.equal(a.lsJson("motograna:movimentacoes").length, 1);
   a.ev("MovixAssistente.enviar('ganhei 10 no ifood')"); [...conversa.querySelectorAll("button")].find((b) => b.textContent === "Cancelar").click(); await a.quieto();

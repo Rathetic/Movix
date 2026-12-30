@@ -143,7 +143,7 @@ function formularioDoMes({ conta, mes, vence }) {
   const f = el("form", "conta-lancar"), hoje = dataParaTexto(new Date()), campo = (rotulo, tipo, valor) => {
     const d = el("div"), r = el("label", "", rotulo), e = el("input");
     e.type = tipo; e.value = valor; e.id = "conta-" + tipo; r.htmlFor = e.id;
-    if (tipo === "number") { e.min = "0.01"; e.step = "0.01"; e.inputMode = "decimal"; }
+    if (tipo === "number") { campoNumero(e); e.inputMode = "decimal"; }
     d.append(r, e); f.append(d);
     return e;
   };

@@ -60,7 +60,7 @@ function dadosDoPagamento() {
   const forma = $("atendPagamento").value;
   if (!$("atendRecebido").checked || !FORMAS_PAGAMENTO[forma]) return {};
   if (!FORMAS_COM_TAXA.includes(forma)) return { pagamento: forma };
-  const taxa = $("atendTaxa").value.trim() === "" && !$("atendTaxa").validity.badInput ? 0 : Number($("atendTaxa").value || NaN);
+  const taxa = $("atendTaxa").value === "" ? 0 : Number($("atendTaxa").value || NaN);
   if (!(taxa >= 0 && taxa <= 100)) return { erro: "Informe a taxa do cartão entre 0 e 100%." };
   return { pagamento: forma, ...(taxa > 0 ? { taxa } : {}) };
 }
