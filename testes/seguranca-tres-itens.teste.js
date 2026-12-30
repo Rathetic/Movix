@@ -39,17 +39,18 @@ test("captcha desligado: nada de fora é carregado e o pedido segue como antes",
   const a = await app({ captchaChaveSite: "" }, login); await entrar(a);
   assert.deepEqual(JSON.parse(a.pedidos[0][1].body), { email: "a@b.com", password: "senha1234" }); assert.equal(a.w.document.querySelector("script[src*=cloudflare]"), null); a.fechar();
 });
-test("captcha ligado: cada pedido leva uma resposta nova; se o teste falhar, nada é enviado", async () => {
+test("captcha ligado: cada pedido leva uma resposta nova; se o teste falhar, o servidor decide", async () => {
   const a = await app({ captchaChaveSite: "chave" }, login);
   a.ev("window.n = 0; window.falhar = false; window.turnstile = { render(el, o) { setTimeout(() => falhar ? o['error-callback']() : o.callback('t' + (++n)), 0); return 'id'; }, remove() { window.tirou = true; } }");
   await entrar(a); a.ev("aoEsqueciSenha()"); await espera(60);
   assert.deepEqual(a.pedidos.map(([, o]) => JSON.parse(o.body).gotrue_meta_security.captcha_token), ["t1", "t2"]); assert.equal(a.w.document.querySelector(".captcha"), null); assert.equal(a.w.tirou, true);
-  a.ev("falhar = true"); await entrar(a); assert.equal(a.pedidos.length, 2); assert.match(a.$("mensagemAuth").textContent, /não é um robô/); assert.equal(a.$("btnAuth").disabled, false);
+  a.ev("falhar = true"); await entrar(a); assert.equal(a.pedidos.length, 3); assert.deepEqual(JSON.parse(a.pedidos[2][1].body), { email: "a@b.com", password: "senha1234" }); assert.equal(a.$("btnAuth").disabled, false);
   a.fechar();
 });
 test("captcha: ligar no config exige liberar a Cloudflare na CSP e citar na Política", () => {
   const ler = (f) => fs.readFileSync(path.join(RAIZ, f), "utf8"), c = new Function(ler("config.js") + "; return MOVIX_CONFIG;")();
   if (!c.captchaChaveSite) return;
-  for (const f of ["index.html", "www/index.html"]) assert.match(ler(f), /script-src[^;]*challenges\.cloudflare\.com[^>]*frame-src[^;"]*challenges\.cloudflare\.com/, f);
+  assert.match(ler("index.html"), /script-src[^;]*challenges\.cloudflare\.com[^>]*frame-src[^;"]*challenges\.cloudflare\.com/);
+  assert.doesNotMatch(ler("www/index.html"), /(script|frame|default)-src/, "a CSP do app não limita scripts; se passar a limitar, libere a Cloudflare nela também");
   assert.match(ler("privacidade.html"), /Turnstile/);
 });

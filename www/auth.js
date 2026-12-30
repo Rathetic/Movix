@@ -165,8 +165,9 @@ async function authFetch(caminho, { metodo = "POST", corpo, token, sinal } = {})
 }
 
 /* Teste contra robôs (Turnstile), só com captchaChaveSite preenchida. O script da Cloudflare só é baixado quando a pessoa envia um
-   formulário de conta. Cada resposta vale para um pedido só. Se o teste não carregar, o pedido não sai e a mensagem explica. */
-const CAPTCHA_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit", CAPTCHA_ESPERA_MS = 60000;
+   formulário de conta. Cada resposta vale para um pedido só. Quem decide é o servidor: se o teste falhar aqui, o pedido sai sem a resposta e,
+   com a proteção ligada no Supabase, ele o recusa (captcha_failed). Assim uma falha da Cloudflare não tranca a conta de ninguém antes da hora. */
+const CAPTCHA_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit", CAPTCHA_ESPERA_MS = 60000, CAPTCHA_CARGA_MS = 10000;
 let captchaCarregando = null;
 const chaveCaptcha = () => String((typeof MOVIX_CONFIG !== "undefined" && MOVIX_CONFIG.captchaChaveSite) || "").trim();
 const falhaCaptcha = () => { const e = new Error("captcha"); e.codigo = "captcha_failed"; return e; };
@@ -177,6 +178,7 @@ function carregarCaptcha() {
     s.src = CAPTCHA_SCRIPT; s.async = true;
     s.onload = () => (window.turnstile ? ok() : falhou(falhaCaptcha()));
     s.onerror = () => { s.remove(); falhou(falhaCaptcha()); };
+    setTimeout(() => { if (!window.turnstile) s.onerror(); }, CAPTCHA_CARGA_MS);
     document.head.appendChild(s);
   }).catch((e) => { captchaCarregando = null; throw e; });
   return captchaCarregando;
@@ -184,7 +186,7 @@ function carregarCaptcha() {
 async function comCaptcha(corpo, depoisDe) {
   const chave = chaveCaptcha();
   if (!chave) return corpo;
-  await carregarCaptcha();
+  try { await carregarCaptcha(); } catch (e) { return corpo; }
   const area = document.createElement("div");
   area.className = "captcha";
   $(depoisDe).after(area);
@@ -196,6 +198,8 @@ async function comCaptcha(corpo, depoisDe) {
       id = window.turnstile.render(area, { sitekey: chave, language: "pt-br", size: "flexible", appearance: "interaction-only", callback: ok, "error-callback": () => { erro(); return true; }, "timeout-callback": erro, "unsupported-callback": erro });
     });
     return { ...corpo, gotrue_meta_security: { captcha_token: token } };
+  } catch (e) {
+    return corpo;
   } finally {
     clearTimeout(prazo);
     try { if (id !== undefined) window.turnstile.remove(id); } catch (e) { /* já saiu */ }
