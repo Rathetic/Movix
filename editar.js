@@ -148,7 +148,7 @@ function editarRegistro(nome, id) {
     e.id = "editar-" + c.nome; r.htmlFor = e.id;
     if (c.tipo === "select") c.opcoes.forEach((o) => { const x = el("option", "", o); x.value = o; e.append(x); });
     else e.type = c.tipo;
-    if (c.tipo === "number") { e.min = "0"; e.step = c.passo; e.inputMode = c.passo === "1" ? "numeric" : "decimal"; }
+    if (c.tipo === "number") { campoNumero(e); e.inputMode = c.passo === "1" ? "numeric" : "decimal"; }
     if (c.max) e.maxLength = c.max;
     e.value = c.valor;
     caixa.append(r, e);
