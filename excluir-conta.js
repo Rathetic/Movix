@@ -41,7 +41,7 @@
     return { status: r.status, ok: r.ok, json };
   }
 
-  // Teste contra robôs (o mesmo de auth.js): só com captchaChaveSite no config.js. Devolve o corpo com a resposta do teste, ou null se falhou
+  // Teste contra robôs (o mesmo de auth.js): só com captchaChaveSite no config.js. Se o teste falhar, o pedido sai sem a resposta e quem decide é o servidor
   async function comCaptcha(corpo) {
     const chave = typeof MOVIX_CONFIG === "object" && MOVIX_CONFIG ? String(MOVIX_CONFIG.captchaChaveSite || "").trim() : "";
     if (!chave) return corpo;
@@ -52,6 +52,7 @@
         const s = document.createElement("script");
         s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
         s.onload = ok; s.onerror = () => { s.remove(); falhou(new Error("captcha")); };
+        setTimeout(() => { if (!window.turnstile) s.onerror(); }, 10000);
         document.head.appendChild(s);
       });
       $("mensagemEntrar").after(area);
@@ -61,7 +62,7 @@
         id = window.turnstile.render(area, { sitekey: chave, language: "pt-br", size: "flexible", appearance: "interaction-only", callback: ok, "error-callback": erro, "timeout-callback": erro, "unsupported-callback": erro });
       });
       return { ...corpo, gotrue_meta_security: { captcha_token: token } };
-    } catch (e) { return null; }
+    } catch (e) { return corpo; }
     finally {
       clearTimeout(prazo);
       try { if (id !== undefined) window.turnstile.remove(id); } catch (e) { /* já saiu */ }
@@ -108,7 +109,6 @@
     $("btnEntrar").disabled = true;
     try {
       const corpo = await comCaptcha({ email, password: senha });
-      if (!corpo) { mensagem("mensagemEntrar", "Não foi possível confirmar que você não é um robô. Confira a internet e tente de novo.", true); return; }
       const r = await pedir(cfg, "/auth/v1/token?grant_type=password", { corpo });
       if (r.status === 0) { mensagem("mensagemEntrar", "Sem conexão. Tente de novo.", true); return; }
       if (!r.ok || !r.json || typeof r.json.access_token !== "string") { mensagem("mensagemEntrar", motivoDaRecusa(r), true); return; }

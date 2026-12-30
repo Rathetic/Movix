@@ -59,8 +59,8 @@
 const MOVIX_CONFIG = {
   supabaseUrl: "https://ddszhuueuvgshicplfft.supabase.co",
   supabaseAnonKey: "sb_publishable_WG_h0cNt25Yqv3vqVmjhlg_jS-ngaFk",
-  orsApiKey: "",
-  rotasServidor: true,
+  orsApiKey: "eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjE1Y2E2NDc5MjQzMzQ1ZjdiYWY3MzFjYTM0ZWM1MTlmIiwiaCI6Im11cm11cjY0In0=",
+  rotasServidor: false,
   orsBaseUrl: "https://api.heigit.org/openrouteservice",
   orsGeocodeUrl: "https://api.heigit.org/pelias/v1",
   anuncios: {
