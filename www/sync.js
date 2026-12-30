@@ -650,8 +650,12 @@ function removerVeiculoPadraoVazio() {
   const usado = (v) => extras.combustivel.some((c) => c.veiculoId === v.id) || extras.estimativas.some((c) => c.veiculoId === v.id) || extras.manutencoes.some((m) => m.veiculoId === v.id);
   const sobra = extras.veiculos.find((v) => v.apelido === "Minha moto" && !v.marca && !v.modelo && !v.placa && v.kmAtual === 0 && !usado(v));
   if (!sobra) return false;
+  // turnos feitos com ele antes de entrar na conta ficam sem veículo: o banco recusa turno de um veículo que não existe lá
+  const soltos = extras.turnos.filter((t) => t.veiculoId === sobra.id);
+  soltos.forEach((t) => { t.veiculoId = null; });
   extras.veiculos = extras.veiculos.filter((v) => v.id !== sobra.id);
-  aplicandoRemoto = true; try { salvarExtras("veiculos"); } finally { aplicandoRemoto = false; }
+  aplicandoRemoto = true; try { if (soltos.length) salvarExtras("turnos"); salvarExtras("veiculos"); } finally { aplicandoRemoto = false; }
+  if (soltos.length) refazer = true;                     // o próximo ciclo envia os turnos
   return true;
 }
 
@@ -1232,10 +1236,12 @@ async function removerCopias(grupo) {
   const n = grupo.itens.length - 1;
   if (!confirm("Remover " + n + " cópia(s) e manter 1?\n\nSe forem lançamentos legítimos repetidos, cancele.")) return;
   if (!(await protegerAntes("pre_remocao_copias", "remoção de cópias duplicadas"))) return;
-  const remover = new Set(grupo.itens.slice(1).map((i) => i.id));
+  // fica a que tem ligação: o turno com ganho lançado ou o lançamento de uma conta que se repete
+  const ligada = (i) => (grupo.tabela === "turnos" ? Boolean(movimentacaoDaOrigem("turno", i.id)) : extras.contas.some((c) => Object.values(c.feitos).includes(i.id)));
+  const fica = grupo.itens.find(ligada) || grupo.itens[0], remover = new Set(grupo.itens.filter((i) => i !== fica).map((i) => i.id));
   const erro = await gravarOuDesfazer(() => {
     if (grupo.tabela === "movimentacoes") { movimentacoes = movimentacoes.filter((m) => !remover.has(m.id)); salvarDados(); }
-    else { extras.turnos = extras.turnos.filter((t) => !remover.has(t.id)); salvarExtras("turnos"); }
+    else remover.forEach((id) => removerExtraDasListas("turnos", id));      // o ganho lançado pela cópia sai junto, senão contaria em dobro
   });
   if (erro) return toast(erro, true);
   atualizarTela();
@@ -1282,7 +1288,8 @@ async function restaurarBackupPreventivo() {
   movimentacoes = (Array.isArray(p.movimentacoes) ? p.movimentacoes : []).filter(registroValido);
   salvarDados();
   Object.keys(extras).forEach((nome) => {
-    const lista = nome === "veiculos" ? mesclarVeiculosRestaurados(p, atualKm) : Array.isArray(p[nome]) ? p[nome] : [];
+    if (nome !== "veiculos" && !Array.isArray(p[nome])) return;      // lista que ainda não existia quando o backup foi feito: fica como está
+    const lista = nome === "veiculos" ? mesclarVeiculosRestaurados(p, atualKm) : p[nome];
     extras[nome] = lista.filter((i) => itemExtraValido(nome, i)); salvarExtras(nome);
   });
   });
@@ -1293,6 +1300,10 @@ async function restaurarBackupPreventivo() {
   gravarPreferencia(CHAVE_META_MENSAL, metaMensal ? String(metaMensal) : null);
   $("campoMeta").value = metaSemanal || "";
   $("campoMetaMensal").value = metaMensal || "";
+  if (p.remuneracao && typeof p.remuneracao === "object") {
+    gravarPreferencia(CHAVE_REMUNERACAO, JSON.stringify(p.remuneracao)); carregarRemuneracao();
+    $("ganhoFixoTurno").value = remuneracao.fixo || ""; $("valorEntregaTurno").value = remuneracao.porEntrega || "";
+  }
   prepararVeiculos();
   atualizarTela();
   renderizarSync();
