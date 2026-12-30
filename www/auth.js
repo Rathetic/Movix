@@ -291,14 +291,40 @@ function guardarSessao(tokens, user, aviso) {
   if (aviso) toast(aviso);
 }
 
-function carregarSessao() {
-  versaoSessao++;
+function lerSessaoSalva() {
   try {
     const s = JSON.parse(localStorage.getItem(SESSAO_CHAVE));
     const valida = s && typeof s.access_token === "string" && typeof s.refresh_token === "string"
       && typeof s.expires_at === "number" && s.user && typeof s.user.id === "string";
-    sessao = valida ? s : null;
-  } catch (erro) { sessao = null; }
+    return valida ? s : null;
+  } catch (erro) { return null; }
+}
+function carregarSessao() {
+  versaoSessao++;
+  sessao = lerSessaoSalva();
+}
+
+/* Duas janelas do Movix dividem a mesma sessão, e cada renovação troca o token: o antigo deixa de valer, e insistir nele faz o servidor
+   encerrar a conta nas duas. Por isso, antes de renovar (e se o servidor recusar), vale a sessão que outra janela já renovou.
+   Devolve true se pegou uma mais nova. */
+function adotarSessaoRenovada() {
+  const nova = lerSessaoSalva();
+  if (!sessao || !nova || nova.user.id !== sessao.user.id || nova.refresh_token === sessao.refresh_token || nova.expires_at < sessao.expires_at) return false;
+  versaoSessao++;
+  cancelarRenovacao();
+  sessao = nova;
+  conectado = true;
+  agendarRenovacao();
+  return true;
+}
+// Outra janela renovou, saiu ou entrou. Troca de conta com registros próprios já foi tratada antes (registro.js, seção 0).
+function aoMudarSessaoEmOutraJanela(ev) {
+  if (ev.key !== SESSAO_CHAVE || ev.storageArea !== localStorage || MovixEspaco.trocando()) return;
+  const nova = lerSessaoSalva();
+  if (!nova) { if (sessao && localStorage.getItem(SESSAO_CHAVE) === null) encerrarSessaoLocal(); }
+  else if (!sessao || sessao.user.id !== nova.user.id) { cancelarRenovacao(); carregarSessao(); conectado = true; agendarRenovacao(); avisarMudancaDeSessao(); }
+  else adotarSessaoRenovada();
+  renderizarConta();
 }
 
 // Encerra só a sessão deste aparelho. Os dados do app NÃO são tocados.
@@ -360,6 +386,7 @@ function renovarSessao(sinal) {
   if (!sessao || (sinal && sinal.aborted)) return Promise.resolve(false);
   let pendente = renovacaoPendente;
   if (!pendente || pendente.sessao !== sessao || pendente.versao !== versaoSessao || pendente.ctrl.signal.aborted) {
+    if (adotarSessaoRenovada() && sessao.expires_at - agoraSeg() >= MARGEM_RENOVACAO) return Promise.resolve(true);
     if (esperaRenovacao) return Promise.resolve(false);   // falhou há pouco: sem rajada
     pendente = iniciarRenovacao();
   }
@@ -388,6 +415,9 @@ function iniciarRenovacao() {
       if (e.rede || e.respostaInvalida || e.status >= 500 || [408, 425, 429].includes(e.status)) {   // temporária: mantém a sessão e tenta de novo
         conectado = false;
         aguardarParaRenovar(e);
+      } else if (adotarSessaoRenovada()) {      // recusado porque outra janela renovou primeiro
+        renderizarConta();
+        return true;
       } else {                                  // token recusado: sessão não vale mais
         encerrarSessaoLocal();
         toast("Sua sessão expirou. Entre novamente.", true);
@@ -572,13 +602,21 @@ async function aoDefinirNovaSenha(ev) {
   aviso.classList.add("erro-msg");
   if (!senhaForte(senha)) { aviso.textContent = "A senha precisa ter ao menos " + SENHA_MIN + " caracteres, com pelo menos uma letra e um número."; return; }
   if (senha !== $("novaSenhaConfirmar").value) { aviso.textContent = "As senhas não são iguais."; return; }
+  const botao = $("formNovaSenha").querySelector("[type=submit]");
+  if (botao.disabled) return;
+  botao.disabled = true; aviso.textContent = "";
   try {
     const user = await authFetch("/user", { metodo: "PUT", token: tokenRecuperacao.tokens.access_token, corpo: { password: senha } });
     senhaCerta();
     guardarSessao(tokenRecuperacao.tokens, user, "Senha alterada! Você já está conectado.");
     tokenRecuperacao = null;
     $("novaSenha").value = ""; $("novaSenhaConfirmar").value = ""; aviso.textContent = "";
-  } catch (e) { aviso.textContent = traduzirErro(e); return; }
+  } catch (e) {
+    if (e.status !== 401 && e.status !== 403) { aviso.textContent = traduzirErro(e); return; }
+    tokenRecuperacao = null;                     // o link venceu com a tela aberta: volta ao formulário, onde dá para pedir outro
+    $("novaSenha").value = ""; $("novaSenhaConfirmar").value = "";
+    avisarLinkVencido("O link para criar a senha está expirado. A senha não mudou. Toque em \"Esqueci minha senha\" para receber outro.");
+  } finally { botao.disabled = false; }
   renderizarConta();
 }
 
@@ -588,13 +626,19 @@ function limparEndereco() {
   try { history.replaceState(null, "", location.pathname + location.search); } catch (erro) { /* ignora */ }
 }
 
+// Quem já está conectado não vê o formulário de entrar: para essa pessoa o motivo vai no aviso flutuante
+function avisarLinkVencido(texto) {
+  mostrarMensagemAuth(texto, true);
+  if (sessao) toast(texto, true);
+}
+
 async function processarLinkDoEmail() {
   const hash = location.hash.slice(1);
   if (!hash.includes("access_token") && !hash.includes("error_description")) return;
   const p = new URLSearchParams(hash);
   limparEndereco(); // tokens nunca ficam no endereço
   if (p.get("error_description")) {
-    mostrarMensagemAuth("Link inválido ou expirado. Peça um novo.", true);
+    avisarLinkVencido(sessao ? "Link inválido ou expirado. Você continua conectado." : "Link inválido ou expirado. Peça um novo.");
     oferecerReenvio();
     return;
   }
@@ -784,6 +828,7 @@ async function iniciarAuth() {
   $("formNovaSenha").addEventListener("submit", aoDefinirNovaSenha);
   document.addEventListener("visibilitychange", aoRetomar);
   window.addEventListener("online", aoReconectar);
+  window.addEventListener("storage", aoMudarSessaoEmOutraJanela);
   window.addEventListener("hashchange", apagarNascimento);
   window.addEventListener("hashchange", renderizarGoogle);
   window.addEventListener("popstate", apagarNascimento);          // "Voltar" do cadastro para a tela inicial

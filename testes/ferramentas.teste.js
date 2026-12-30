@@ -60,7 +60,7 @@ test("a tela muda com a profissão e a conta aparece enquanto a pessoa digita", 
 test("serviços prontos: pede o preço, não repete e respeita o limite do plano", async () => {
   const a = await app("mecanico", { "motograna:servicos": [{ id: "s1", nome: "troca de óleo", preco: 90, ativo: true }] });
   assert.ok(!a.lista("#listaProntos li").some((l) => l.dataset.nome === "Troca de óleo"));
-  const marcar = (nome, preco) => { const li = a.lista("#listaProntos li").find((l) => l.dataset.nome === nome); li.querySelector("[type=checkbox]").checked = true; li.querySelector("[type=checkbox]").dispatchEvent(new a.w.Event("change")); li.querySelector("[type=number]").value = preco; };
+  const marcar = (nome, preco) => { const li = a.lista("#listaProntos li").find((l) => l.dataset.nome === nome); li.querySelector("[type=checkbox]").checked = true; li.querySelector("[type=checkbox]").dispatchEvent(new a.w.Event("change")); li.querySelector("[data-numero]").value = preco; };
   await a.toque(a.$("btnAddProntos")); assert.match(a.$("mensagemProntos").textContent, /Marque/);
   marcar("Revisão", ""); await a.toque(a.$("btnAddProntos")); assert.match(a.$("mensagemProntos").textContent, /preço em Revisão/); assert.equal(a.lsJson("motograna:servicos").length, 1);
   a.ev("window.MovixPlanos = { ...(window.MovixPlanos || {}), podeCriar: (r, t) => ({ ok: t < 2, limite: 2, total: t, mensagem: 'LIMITE' }) }");

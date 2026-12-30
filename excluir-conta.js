@@ -90,6 +90,16 @@
   }
   const SEM_SERVICO = "A exclusão automática ainda não está disponível. Nada foi alterado na sua conta. Peça a exclusão por e-mail, a partir do e-mail da conta: o pedido é atendido em até 30 dias e você recebe a confirmação por e-mail.";
 
+  // O servidor recusou a entrada: só fala em senha errada quando foi isso
+  function motivoDaRecusa(r) {
+    const codigo = String((r.json && (r.json.error_code || r.json.code)) || ""), texto = String((r.json && (r.json.msg || r.json.error_description)) || "");
+    if (r.status === 429) return "Muitas tentativas. Aguarde um pouco e tente de novo.";
+    if (codigo === "email_not_confirmed" || /email not confirmed/i.test(texto)) return "Confirme seu e-mail antes de entrar (veja a caixa de entrada e o spam).";
+    if (codigo === "captcha_failed") return "Não foi possível confirmar que você não é um robô. Confira a internet e tente de novo.";
+    if (r.ok || r.status >= 500) return "Não foi possível entrar agora. Nada foi alterado na sua conta. Tente de novo em alguns minutos.";
+    return "E-mail ou senha incorretos.";
+  }
+
   async function aoEntrar(ev) {
     ev.preventDefault();
     const cfg = config(), email = $("email").value.trim(), senha = $("senha").value;
@@ -101,7 +111,7 @@
       if (!corpo) { mensagem("mensagemEntrar", "Não foi possível confirmar que você não é um robô. Confira a internet e tente de novo.", true); return; }
       const r = await pedir(cfg, "/auth/v1/token?grant_type=password", { corpo });
       if (r.status === 0) { mensagem("mensagemEntrar", "Sem conexão. Tente de novo.", true); return; }
-      if (!r.ok || !r.json || typeof r.json.access_token !== "string") { mensagem("mensagemEntrar", "E-mail ou senha incorretos.", true); return; }
+      if (!r.ok || !r.json || typeof r.json.access_token !== "string") { mensagem("mensagemEntrar", motivoDaRecusa(r), true); return; }
       sessao = { token: r.json.access_token, email };
       senhaGuardada = senha;
       $("senha").value = "";

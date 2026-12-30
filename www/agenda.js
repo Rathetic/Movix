@@ -51,13 +51,22 @@ function preencherEscolhas() {
   const trocou = troca("agServico", [...servicosAtivos().map((s) => [s.id, s.nome + " • " + formatarMoeda(s.preco)]), [AVULSO, "Outro serviço (fora da lista)"]]);
   troca("agCliente", [...(moduloAtivo("clientes") ? clientesOrdenados().map((c) => [c.id, c.nome]) : []), [SEM_CADASTRO, "Sem cadastro (só o nome)"]]);
   if (trocou) aoEscolherServicoAgenda();
+  else {                                         // o preço mudou no catálogo: acompanha, se a pessoa não digitou outro nem veio de um orçamento
+    const s = precoNaAgenda && extras.servicos.find((x) => x.id === precoNaAgenda.id);
+    if (s && s.id === $("agServico").value && s.preco !== precoNaAgenda.preco) {
+      if (valorCampo("agPreco") === precoNaAgenda.preco && !(typeof orcamentoNaAgenda !== "undefined" && orcamentoNaAgenda)) $("agPreco").value = s.preco;
+      precoNaAgenda = { id: s.id, preco: s.preco };
+    }
+  }
   aoEscolherClienteAgenda();
 }
+let precoNaAgenda = null;                        // o preço do catálogo que o formulário recebeu
 const aoEscolherClienteAgenda = () => { $("blocoAgQuem").hidden = $("agCliente").value !== SEM_CADASTRO; };
 function aoEscolherServicoAgenda() {
   const id = $("agServico").value, s = extras.servicos.find((x) => x.id === id);
   $("blocoAgNome").hidden = id !== AVULSO;
   $("agPreco").value = s ? s.preco : "";
+  precoNaAgenda = s ? { id: s.id, preco: s.preco } : null;
   const ultimo = s && extras.agenda.filter((h) => h.servicoId === id).sort((a, b) => b.id.localeCompare(a.id))[0];    // a duração usada da última vez
   if (ultimo && DURACOES.includes(ultimo.minutos)) $("agMinutos").value = String(ultimo.minutos);
 }
@@ -82,6 +91,7 @@ async function aoMarcarHorario(ev) {
   $("btnMarcarHorario").disabled = false;
   if (erro) return msg(erro);
   if (typeof soltarOrcamento === "function") soltarOrcamento();      // veio de um orçamento (ferramentas.js)
+  aoEscolherServicoAgenda();                       // o preço combinado com este cliente não fica para o próximo
   ["agNome", "agQuem", "agObs", "agHora"].forEach((id) => { $(id).value = ""; });
   $("agRepetir").value = "0"; ajustarRepetir();
   aviso("mensagemAgenda", dias.length === 1 ? "Marcado: " + formatarData(data) + " às " + hora + "." : dias.length + " horários marcados às " + hora + ", de " + formatarData(data) + " a " + formatarData(dias[dias.length - 1]) + ".", false);
@@ -90,12 +100,16 @@ async function aoMarcarHorario(ev) {
 }
 
 const ajustarRepetir = () => { $("blocoAgVezes").hidden = $("agRepetir").value === "0"; };
-// Passa um horário em aberto para o mesmo dia da semana e hora, na semana seguinte (a primeira que ainda não passou)
-async function passarParaSemanaSeguinte(id) {
-  const h = extras.agenda.find((x) => x.id === id), { dia: hoje } = agoraNaAgenda();
-  if (!h || !horarioAberto(h)) return;
+// O mesmo dia da semana e hora, na semana seguinte (a primeira que ainda não passou)
+function semanaSeguinte(h, { dia: hoje, hora: agora } = agoraNaAgenda()) {
   let dia = somarDias(h.data, 7);
-  while (dia < hoje) dia = somarDias(dia, 7);
+  while (dia + h.hora < hoje + agora) dia = somarDias(dia, 7);
+  return dia;
+}
+async function passarParaSemanaSeguinte(id) {
+  const h = extras.agenda.find((x) => x.id === id);
+  if (!h || !horarioAberto(h)) return;
+  const dia = semanaSeguinte(h);
   if (!confirm("Passar " + (nomeDoHorario(h) || h.nome) + " para " + formatarData(dia) + " às " + h.hora + "?") || !confirmarEmCima(horarioEmCima(dia, h.hora, h.minutos, h.id))) return;
   const erro = await gravarOuDesfazer(() => { extras.agenda.find((x) => x.id === id).data = dia; salvarExtras("agenda"); });
   if (erro) return toast(erro, true);
@@ -207,6 +221,8 @@ function mostrarHorarioEmRegistro() {
   $("avisoHorario").hidden = !h;
   if (h) $("textoHorario").textContent = "Horário de " + formatarData(h.data) + " às " + h.hora + (nomeDoHorario(h) ? ", " + nomeDoHorario(h) : "") + ". Confira o valor e registre.";
 }
+// Foi só cadastrar o cliente pelo atalho do formulário (conforto.js) e volta para ele: o horário ou o orçamento continua ligado
+const cadastrandoCliente = () => location.hash === "#/clientes" && typeof esperandoCliente !== "undefined" && Boolean(esperandoCliente);
 function soltarHorario() { horarioEmRegistro = null; mostrarHorarioEmRegistro(); }
 // Chamado por registrarAtendimento (script.js), dentro da mesma gravação: ou ficam o atendimento e o horário, ou nenhum dos dois
 function concluirHorario(atendimento) {
@@ -254,6 +270,8 @@ EDITORES.agenda = {
   conferir: (v, h) => (!RE_HORA.test(v.hora.slice(0, 5)) ? "Informe a hora." : !Number.isFinite(v.preco) || !valorValido(v.preco) ? "Informe um preço válido (zero ou maior)."
     : (v.data !== h.data || v.hora.slice(0, 5) !== h.hora || Number(v.minutos) > h.minutos) && !confirmarEmCima(horarioEmCima(v.data, v.hora.slice(0, 5), Number(v.minutos), h.id)) ? "Escolha outro horário." : ""),
   gravar(h, v) {
+    const { dia: hoje, hora: agora } = agoraNaAgenda(), quando = v.data + v.hora.slice(0, 5);
+    if (h.faltou && quando !== h.data + h.hora && quando >= hoje + agora) delete h.faltou;      // faltou e foi remarcado para a frente: volta a ficar em aberto
     Object.assign(h, { data: v.data, hora: v.hora.slice(0, 5), minutos: Number(v.minutos), preco: arred(v.preco) });
     const s = extras.servicos.find((x) => x.id === v.servico);
     if (s && s.id !== h.servicoId) { h.servicoId = s.id; h.nome = s.nome; }
@@ -383,7 +401,7 @@ if ($("formAgenda")) {
   document.addEventListener("click", (ev) => { const a = ev.target.closest && ev.target.closest("a[data-dia]"); if (a) setTimeout(() => mostrarDia(a.dataset.dia), 0); });      // aviso "Amanhã" do Início
   window.addEventListener("hashchange", () => {
     if (location.hash === "#/agenda") renderizarAgenda();                                              // a hora passou: "Sem registro" e o dia de hoje
-    if (horarioEmRegistro && location.hash !== "#/servicos") soltarHorario();     // saiu do formulário: o próximo atendimento não é deste horário
+    if (horarioEmRegistro && location.hash !== "#/servicos" && !cadastrandoCliente()) soltarHorario();     // saiu do formulário: o próximo atendimento não é deste horário
   });
   document.addEventListener("movix:modulos", renderizarAgenda);
   renderizarAgenda();

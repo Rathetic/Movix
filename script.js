@@ -92,6 +92,44 @@ function formatarData(texto) {
   return `${dia}/${mes}/${ano}`;
 }
 
+// Campos de número. Com type="number" quem lê é o navegador: "1.234,50" virava 1,23 e, com ele em inglês, "25,00" virava 2500.
+// Por isso o app lê o texto. O resultado tem ponto ("1.234,56" -> "1234.56"); vazio continua ""; o que não é número vira "inválido",
+// que nenhuma conta aceita (não é "", para não passar por campo em branco). Um ponto só, seguido de três algarismos, é milhar: "1.234" -> "1234".
+// Exceção: nos campos com tresCasas (litros, km por litro, preço da bomba, medidas), "5.899" continua 5,899.
+function textoParaNumero(texto, tresCasas) {
+  const t = String(texto).replace(/^\s*(R\$)?\s*|\s+$/g, "");
+  if (t === "") return "";
+  let n = t;
+  if (/^-?\d{1,3}(\.\d{3})+,\d*$/.test(t) || /^-?\d{1,3}(\.\d{3}){2,}$/.test(t)) n = t.replace(/\./g, "").replace(",", ".");   // 1.234,56
+  else if (/^-?\d{1,3}(,\d{3})+\.\d*$/.test(t) || /^-?\d{1,3}(,\d{3}){2,}$/.test(t)) n = t.replace(/,/g, "");                  // 1,234.56
+  else if (!tresCasas && /^-?[1-9]\d{0,2}\.\d{3}$/.test(t)) n = t.replace(".", "");                                          // 1.234
+  else n = t.replace(",", ".");
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(n)) return "inválido";
+  return n.replace(/^(-?)\./, "$10.").replace(/\.$/, "");
+}
+const CAMPOS_TRES_CASAS = ["consumo", "precoLitro", "litrosCombDespesa", "fretePrecoKm", "flexAlcool", "flexGasolina", "editar-litros", "fer-litro", "fer-consumo", "fer-tarifa", "fer-largura", "fer-altura", "fer-comprimento", "fer-vaos", "fer-caixa"];
+const valorNativo = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+// O resto do app lê e escreve .value como antes (com ponto); só a tela mostra a vírgula. Campo criado por código: dê o id antes de chamar.
+function campoNumero(campo, tresCasas = CAMPOS_TRES_CASAS.includes(campo.id)) {
+  const inicial = valorNativo.get.call(campo);
+  campo.type = "text"; campo.autocomplete = "off"; campo.dataset.numero = "1";
+  Object.defineProperty(campo, "value", {
+    configurable: true, enumerable: true,
+    get() { return textoParaNumero(valorNativo.get.call(this), tresCasas); },
+    set(v) { const t = v === null || v === undefined ? "" : String(v); valorNativo.set.call(this, /^-?\d+\.\d+$/.test(t) ? t.replace(".", ",") : t); }
+  });
+  campo.value = inicial;
+  return campo;
+}
+const ehCampoNumero = (c) => Boolean(c && c.dataset && c.dataset.numero === "1");
+const numeroInvalido = (c) => ehCampoNumero(c) && c.value === "inválido";
+const NUMERO_INVALIDO = "Confira o número digitado. Exemplo: 1234,56";
+document.querySelectorAll('input[type="number"]').forEach((c) => campoNumero(c));
+document.addEventListener("beforeinput", (e) => {      // como no type="number": tecla que não é de número não entra
+  if (ehCampoNumero(e.target) && e.inputType === "insertText" && e.data && /[^\d.,-]/.test(e.data)) e.preventDefault();
+}, true);
+document.addEventListener("change", (e) => { if (numeroInvalido(e.target)) toast(NUMERO_INVALIDO, true); }, true);
+
 // Gera um identificador único para cada registro
 function gerarId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -381,6 +419,7 @@ function atualizarPreferencia(chave) {
   else if (chave === CHAVE_META_MENSAL) { carregarMetaMensal(); campo("campoMetaMensal", metaMensal); }
   else if (chave === CHAVE_REMUNERACAO) { carregarRemuneracao(); campo("ganhoFixoTurno", remuneracao.fixo); campo("valorEntregaTurno", remuneracao.porEntrega); }
   else if (chave === CHAVE_PERFIL) { carregarPerfil(); aplicarModulos(); }
+  else if (chave === CHAVE_TURNO || chave === CHAVE_TURNO_ENCERRADO) { acompanharTurnoDeOutraJanela(chave); return false; }   // redesenha só o turno: muda a cada 15 s
   else return false;
   return true;
 }
@@ -844,7 +883,7 @@ function repetirMovimentacao(id) {
   const m = movimentacoes.find((x) => x.id === id);
   if (!m) return;
   form.querySelector('input[name="tipo"][value="' + m.tipo + '"]').checked = true;
-  atualizarCategorias();
+  atualizarCategorias(); renderizarAtalhosMov();       // os atalhos são do tipo escolhido: um de ganho numa despesa entraria com o sinal trocado
   campoDescricao.value = m.descricao === m.categoria ? "" : m.descricao;
   const temCategoria = [...campoCategoria.options].some((o) => o.value === m.categoria);
   if (temCategoria) campoCategoria.value = m.categoria;
@@ -908,7 +947,7 @@ function iniciarResumoParaEnviar() {
 // Abre "Nova movimentação" com um ganho preenchido (Frete). Só registra quando a pessoa confirmar.
 function prepararGanho({ descricao, categoria, valor }) {
   form.querySelector('input[name="tipo"][value="ganho"]').checked = true;
-  atualizarCategorias();
+  atualizarCategorias(); renderizarAtalhosMov();
   const existe = [...campoCategoria.options].some((o) => o.value === categoria);
   campoCategoria.value = existe ? categoria : "Outros";
   ajustarRotuloDescricao();
@@ -928,6 +967,28 @@ function atualizarTela() {
   atualizarExtras();
   renderizarAtalhosMov();
   mostrarResumoParaEnviar();
+}
+
+/* Virada do dia com o app aberto (comum no celular, que não fecha a página): os totais de "hoje" recomeçam e as datas que o próprio app tinha
+   posto passam para o dia novo. Não muda a data que a pessoa escolheu nem um formulário começado. A Agenda cuida da dela (agenda.js). */
+let diaNaTela = dataParaTexto(new Date());
+const DATAS_DE_HOJE = [["data", ["descricao", "valor"]], ["dataCombustivel", ["kmFinal"]], ["dataManut", ["descManut", "valorManut"]], ["dataTurno", ["ganhosTurno", "entregasTurno", "kmTurno"]],
+  ["dataAbastecimento", ["litrosCombDespesa", "valorAbastecimento"]], ["despVeicData", ["despVeicDescricao", "despVeicValor"]], ["pagData", ["pagValor", "pagObs"]], ["fonteInicio", ["fonteNome"]],
+  ["movProdData", ["movProdQtd"]], ["pagComData", []], ["atendData", ["atendNome", "atendObs", "atendDesconto"]]];
+function acompanharViradaDoDia() {
+  const hoje = dataParaTexto(new Date()), antes = diaNaTela;
+  if (hoje === antes || document.hidden) return;
+  diaNaTela = hoje;
+  const comecado = (id, campos) => {
+    if (id === "dataTurno" && prefillTurno) return true;
+    if (id === "pagComData") return $("pagComValor").value !== valorSugeridoComissao;
+    if (id !== "atendData") return campos.some((c) => $(c).value.trim() !== "");
+    if (atendimentoFeito !== null && atendimentoFeito === conteudoAtendimento()) return false;      // já registrado: o que ficou na tela é só o último
+    return Boolean($("atendCliente").value || horarioEmRegistro || orcamentoNoAtendimento) || campos.some((c) => $(c).value.trim() !== "");
+  };
+  DATAS_DE_HOJE.forEach(([id, campos]) => { if ($(id) && $(id).value === antes && !comecado(id, campos)) $(id).value = hoje; });
+  if (atendimentoFeito !== null) liberarAtendimento();
+  atualizarTela();
 }
 
 /* ---------- 6.0 Meta semanal ---------- */
@@ -970,6 +1031,7 @@ async function aoSalvarMeta() {
   aviso.textContent = metaSemanal > 0 ? "Meta salva!" : "Meta removida.";
   toast(aviso.textContent);
   renderizarMeta();
+  renderizarAlertas();
 }
 
 /* Meta sugerida: a média do lucro das últimas 8 semanas (ou 6 meses) completas, com 10% a mais, em dezenas cheias.
@@ -1075,11 +1137,12 @@ function mostrarAvisoBackup(texto, ehErro) {
 
 // Monta o pacote completo de dados (usado no backup e na sincronização)
 const CHAVE_ULTIMO_BACKUP = "movix:ultimo-backup";      // "AAAA-MM-DD" do último arquivo exportado neste aparelho
-function anotarBackup() { try { localStorage.setItem(CHAVE_ULTIMO_BACKUP, dataParaTexto(new Date())); } catch (erro) { /* só informativo */ } mostrarUltimoBackup(); }
+function anotarBackup() { try { localStorage.setItem(CHAVE_ULTIMO_BACKUP, dataParaTexto(new Date())); } catch (erro) { /* só informativo */ } mostrarUltimoBackup(); renderizarAlertas(); }
 function mostrarUltimoBackup() {
   let d = null; try { d = localStorage.getItem(CHAVE_ULTIMO_BACKUP); } catch (erro) { /* ignora */ }
   $("ultimoBackup").textContent = d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? "Último arquivo gerado neste aparelho: " + formatarData(d) + "." : "Nenhum arquivo gerado neste aparelho ainda.";
 }
+const textoBackupFeito = () => "Backup exportado com " + movimentacoes.length + (movimentacoes.length === 1 ? " movimentação." : " movimentações.");
 function montarPacoteBackup() {
   // Remuneração é uma configuração local (não altera turnos antigos), mas precisa
   // acompanhar o backup exportado para não se perder ao trocar/restaurar aparelho.
@@ -1125,7 +1188,7 @@ async function exportarBackup() {
 
       anotarBackup();
       mostrarAvisoBackup(
-        "Backup exportado com " + movimentacoes.length + " movimentações.",
+        textoBackupFeito(),
         false
       );
     } catch (erro) {
@@ -1149,7 +1212,7 @@ async function exportarBackup() {
   URL.revokeObjectURL(url);
 
   anotarBackup();
-  mostrarAvisoBackup("Backup exportado com " + movimentacoes.length + " movimentações.", false);
+  mostrarAvisoBackup(textoBackupFeito(), false);
 }
 
 // Lê um arquivo de backup e adiciona os registros que ainda não existem
@@ -1181,9 +1244,9 @@ function importarBackup(arquivo) {
     if (!(await protegerAntes("pre_importacao", "importação de backup"))) { mostrarAvisoBackup("Importação cancelada. Nada foi alterado.", true); return; }
     const preferencias = [CHAVE_META, CHAVE_META_MENSAL, CHAVE_REMUNERACAO, CHAVE_PERFIL, CHAVE_FIDELIDADE, CHAVE_VEICULO_ATIVO].map((c) => [c, lerChave(c)]);
     const antesDaImportacao = { metaSemanal, metaMensal, remuneracao, perfilProfissional, programaFidelidade, programaSalvo, veiculoAtivo };
-    let falhaRemuneracao = false, adicionados = 0, ignorados = 0;
+    let falhaRemuneracao = false, adicionados = 0, ignorados = 0, outros = 0;
     const erroGravacao = await gravarOuDesfazer(() => {
-    importarExtras(pacote);
+    outros = importarExtras(pacote);
     // perfil profissional (etapa 2): só preenche se este aparelho ainda não tem um (importação aditiva)
     if (!perfilProfissional && normalizarPerfil(pacote.perfil)) definirPerfil(normalizarPerfil(pacote.perfil), { manterData: true });
 
@@ -1236,8 +1299,9 @@ function importarBackup(arquivo) {
     atualizarTela();
     document.dispatchEvent(new CustomEvent("movix:backup-importado", { detail: { texto: leitor.result, adicionados, ignorados } }));
     mostrarAvisoBackup(
-      adicionados + " movimentações importadas" +
-      (ignorados > 0 ? " (" + ignorados + " ignoradas: repetidas ou inválidas)." : ".") +
+      adicionados + (adicionados === 1 ? " movimentação importada" : " movimentações importadas") +
+      (ignorados > 0 ? " (" + ignorados + (ignorados === 1 ? " ignorada: repetida ou inválida)." : " ignoradas: repetidas ou inválidas).") : ".") +
+      (outros > 0 ? " Também " + (outros === 1 ? "entrou 1 registro" : "entraram " + outros + " registros") + " das outras telas (clientes, serviços, garagem, turnos e o que mais havia no arquivo)." : "") +
       (falhaRemuneracao ? " A remuneração não foi importada porque não foi possível gravar a configuração neste aparelho." : ""),
       falhaRemuneracao
     );
@@ -1653,6 +1717,7 @@ async function aoRegistrarAbastecimento(ev) {
   if (erro) return aviso("mensagemAbastecimento", erro, true);
   const id = gerarId(), kmFinal = Number($("kmCombDespesa").value), kmInicial = obterKmInicialAbastecimento(kmFinal);
   const litros = Number($("litrosCombDespesa").value), distancia = arred(kmFinal - kmInicial);
+  if (!kmConfirmado(kmFinal)) return aviso("mensagemAbastecimento", "Confira o KM atual. Nada foi registrado.", true);
   const seguinte = proximoAbastecimento(veiculoAtivo, kmFinal), noMeio = seguinte && seguinte.kmInicial < kmFinal;
   if (kmFinal < kmAtual() && !confirm(formatarNumero(kmFinal) + " km é menor que o último KM deste veículo (" + formatarNumero(kmAtual()) + " km). É um abastecimento que você esqueceu de registrar?"
     + (noMeio ? " O trecho do abastecimento seguinte, de " + formatarData(seguinte.data) + ", passa a começar em " + formatarNumero(kmFinal) + " km." : ""))) return;
@@ -1744,6 +1809,12 @@ function renderizarEstimativas() {
 // Maior quilometragem já registrada (abastecimentos e manutenções)
 // (kmAtual agora é calculado por veículo, na seção 6.3)
 
+// Um dígito a mais no km (450000 no lugar de 45000) venceria todos os lembretes: salto grande pede confirmação
+function kmConfirmado(km, vid = veiculoAtivo) {
+  const ultimo = kmDoVeiculo(vid);
+  return !(ultimo > 0 && km - ultimo > KM_SALTO_CONFIRMAR) || confirm(formatarNumero(km) + " km fica " + formatarNumero(arred(km - ultimo)) + " km acima do último KM deste veículo (" + formatarNumero(ultimo) + " km). O número está certo?");
+}
+
 async function aoSalvarManutencao(ev) {
   ev.preventDefault();
   const tipo = $("tipoManut").value, desc = $("descManut").value.trim();
@@ -1754,15 +1825,16 @@ async function aoSalvarManutencao(ev) {
   if (!isFinite(valor) || valor < 0) return aviso("mensagemManut", "Informe o valor (pode ser 0).", true);
   if (!isFinite(km) || km < 0) return aviso("mensagemManut", "Informe a quilometragem do veículo.", true);
   if (!data) return aviso("mensagemManut", "Informe a data.", true);
+  if (!kmConfirmado(km)) return aviso("mensagemManut", "Confira a quilometragem. Nada foi registrado.", true);
 
   const item = { id: gerarId(), tipo, descricao: desc || tipo, valor: arred(valor), km, data, veiculoId: veiculoAtivo };
-  if (isFinite(intervaloKm) && intervaloKm > 0) item.proxKm = km + intervaloKm;
+  if (isFinite(intervaloKm) && intervaloKm > 0) item.proxKm = (km > 0 ? km : kmAtual()) + intervaloKm;      // km 0 = a pessoa não sabia: conta do km atual, senão o aviso já nasceria vencido
   if (proxData) item.proxData = proxData;
 
   const erro = await gravarOuDesfazer(() => {
     extras.manutencoes.push(item);
     salvarExtras("manutencoes");
-    if (item.valor > 0) lancarDespesa(item.descricao + " • " + nomeVeiculo(), "Manutenção veicular", item.valor, data, { tipo: "manutencao", id: item.id });
+    if (item.valor > 0) lancarDespesa((nomeManutencao(item) + " • " + nomeVeiculo()).slice(0, 60), "Manutenção veicular", item.valor, data, { tipo: "manutencao", id: item.id });
   });
   if (erro) return aviso("mensagemManut", erro, true);
 
@@ -1773,6 +1845,8 @@ async function aoSalvarManutencao(ev) {
 
 // Nome nas listas: o tipo escolhido e a descrição ("Pneus: traseiro"). Registros antigos sem descrição têm só o tipo
 const nomeManutencao = (m) => (!m.tipo || m.tipo === "Outra" || m.tipo === m.descricao ? m.descricao : m.tipo + ": " + m.descricao);
+
+const kmDaManutencao = (m) => (m.km > 0 ? formatarNumero(m.km) + " km" : "km não informado");
 
 // Considera só a manutenção mais recente de cada tipo e verifica se o lembrete venceu
 function calcularLembretes() {
@@ -1813,6 +1887,10 @@ function prepararManutencao(m) {
   $("descManut").value = m.descricao === m.tipo ? "" : m.descricao;
   if (kmAtual() > 0) $("kmManut").value = kmAtual();
   $("dataManut").value = dataParaTexto(new Date());
+  // o próximo aviso vem com o mesmo intervalo do anterior: sem isso, registrar "Já fiz" apagava o lembrete
+  const passoKm = m.km > 0 ? arred(m.proxKm - m.km) : 0, passoDias = m.proxData && m.data ? Math.round((dataDoTexto(m.proxData) - dataDoTexto(m.data)) / 86400000) : 0;
+  $("lembreteKm").value = passoKm > 0 ? passoKm : "";
+  $("lembreteData").value = passoDias > 0 ? deslocar(dataParaTexto(new Date()), passoDias) : "";
   $("formManutencao").scrollIntoView({ block: "center" });
   $("valorManut").focus({ preventScroll: true });
 }
@@ -1858,7 +1936,7 @@ function renderizarManutencao() {
   const doVeiculo = extras.manutencoes.filter((m) => m.veiculoId === veiculoAtivo);
   if (!doVeiculo.length) return listaVazia(hist, "Nenhuma manutenção deste veículo ainda.");
   emPartes(hist, maisRecentes(doVeiculo), (m) => criarItem(
-    "neutro", nomeManutencao(m), formatarData(m.data) + " • " + formatarNumero(m.km) + " km", formatarMoeda(m.valor),
+    "neutro", nomeManutencao(m), formatarData(m.data) + " • " + kmDaManutencao(m), formatarMoeda(m.valor),
     () => removerExtra("manutencoes", m.id), perguntaExcluirComDespesa("esta manutenção", "manutencao", m.id), () => editarRegistro("manutencoes", m.id)
   ));
 }
@@ -1918,6 +1996,11 @@ function dadosGrafico() {
   });
 }
 
+// Número do eixo vertical: com passo pequeno mostra as casas (0,5 e 1, não "1" duas vezes); milhões abreviados, para caber na margem
+function rotuloDoEixo(v, passo) {
+  if (Math.abs(v) >= 1e6) return formatarNumero(arred(v / 1e6)) + " mi";
+  return formatarNumero((passo < 2 ? arred(v) : Math.round(v)) || 0);
+}
 function desenharGrafico() {
   const canvas = $("canvasGrafico"), categorias = tipoGrafico === "categorias";
   canvas.hidden = categorias;
@@ -1959,7 +2042,7 @@ function desenharGrafico() {
     const v = min + ((max - min) * i) / 4;
     c.strokeStyle = COR_GRADE; c.fillStyle = COR_TEXTO;
     c.beginPath(); c.moveTo(esq, y(v)); c.lineTo(larg - dir, y(v)); c.stroke();
-    c.fillText(formatarNumero(Math.round(v)), esq - 6, y(v));
+    c.fillText(rotuloDoEixo(v, (max - min) / 4), esq - 6, y(v));
   }
   c.strokeStyle = "#5b4b8a";
   c.beginPath(); c.moveTo(esq, y(0)); c.lineTo(larg - dir, y(0)); c.stroke();
@@ -2080,12 +2163,16 @@ async function aoSalvarTurno(ev) {
   let minutos = paraMinutos(fim) - paraMinutos(ini);
   if (minutos === 0) return aviso("mensagemTurno", "Início e término não podem ser iguais.", true);
   if (minutos < 0) minutos += 1440; // turno que passa da meia-noite
+  // o turno encerrado pelo cronômetro, com ou sem correção; com outra data e outro horário já é outro turno, e o encerrado continua guardado
+  const doCronometro = prefillTurno && (prefillTurno.data === data || (prefillTurno.ini === ini && prefillTurno.fim === fim)) ? prefillTurno : null;
+  if (prefillTurno && !doCronometro) pausaPendente = 0;
+  if (doCronometro && extras.turnos.some((x) => x.id === doCronometro.id)) { soltarFormularioDoTurno(); return aviso("mensagemTurno", "Este turno já foi registrado.", true); }
   minutos = Math.max(1, minutos - pausaPendente); // desconta as pausas (duração efetiva)
   if (!isFinite(ganhos) || ganhos < 0) return aviso("mensagemTurno", "Informe os ganhos do turno.", true);
   if (!Number.isInteger(entregas) || entregas < 0) return aviso("mensagemTurno", "Informe a quantidade de " + rotuloQuantidade(2) + " (número inteiro).", true);
 
   const automatico = prefillTurno && prefillTurno.data === data && prefillTurno.ini === ini && prefillTurno.fim === fim;
-  const novoTurno = { id: gerarId(), data, inicio: ini, fim, minutos, ganhos: arred(ganhos), entregas, pausaMin: pausaPendente, registro: automatico ? "automático" : "manual", veiculoId: veiculoIdValido(prefillTurno && prefillTurno.veiculoId) || veiculoIdValido(veiculoAtivo), ...(isFinite(km) && km >= 0 ? { km } : {}) };
+  const novoTurno = { id: doCronometro ? doCronometro.id : gerarId(), data, inicio: ini, fim, minutos, ganhos: arred(ganhos), entregas, pausaMin: pausaPendente, registro: automatico ? "automático" : "manual", veiculoId: veiculoIdValido(doCronometro && doCronometro.veiculoId) || veiculoIdValido(veiculoAtivo), ...(isFinite(km) && km >= 0 ? { km } : {}) };
   const erro = await gravarOuDesfazer(() => {
     extras.turnos.push(novoTurno);
     salvarExtras("turnos");
@@ -2095,14 +2182,17 @@ async function aoSalvarTurno(ev) {
   atividadeFormTurno = undefined;
   if ($("calcTurno")) delete $("calcTurno").dataset.fonte;
   marcarPreenchidoPeloApp(CALCULADORAS.fonteTurno, false);
-  pausaPendente = 0;
-  prefillTurno = null;
-  $("ganhosTurno").value = "";
-  $("entregasTurno").value = "";
-  $("kmTurno").value = "";
+  soltarFormularioDoTurno();
+  if (turnoEncerrado && turnoEncerrado.id === novoTurno.id) { turnoEncerrado = null; salvarTurnoEncerrado(); }   // só agora ele deixa de estar guardado
   aviso("mensagemTurno", "Turno registrado!", false);
   atualizarTela();
   renderizarCalculadora("fonteTurno");
+}
+
+function soltarFormularioDoTurno() {
+  pausaPendente = 0;
+  prefillTurno = null;
+  ["ganhosTurno", "entregasTurno", "kmTurno"].forEach((id) => { $(id).value = ""; });
 }
 
 function renderizarTurnos() {
@@ -2172,7 +2262,7 @@ async function aoCriarObjetivo(ev) {
 async function movimentarObjetivo(id, sinal, valor) {
   const o = extras.objetivos.find((x) => x.id === id);
   if (!o) return;
-  if (!isFinite(valor) || valor <= 0) return aviso("mensagemCofrinho", "Informe um valor maior que zero.", true);
+  if (!isFinite(valor) || !(arred(valor) > 0)) return aviso("mensagemCofrinho", "Informe um valor maior que zero.", true);
   if (valor > NUMERO_MAX || o.guardado + sinal * valor > NUMERO_MAX) return aviso("mensagemCofrinho", "Número alto demais. O máximo é 9.999.999,99.", true);
   if (sinal < 0 && valor > o.guardado) return aviso("mensagemCofrinho", "Você só pode retirar até " + formatarMoeda(o.guardado) + ".", true);
   const erro = await gravarOuDesfazer(() => { o.guardado = arred(o.guardado + sinal * valor); salvarExtras("objetivos"); });
@@ -2196,7 +2286,7 @@ function renderizarObjetivos() {
     barra.append(cheio);
 
     const campo = el("input");
-    campo.type = "number"; campo.min = "0.01"; campo.step = "0.01"; campo.placeholder = "Valor (R$)"; campo.inputMode = "decimal"; campo.setAttribute("aria-label", "Valor para " + o.nome);
+    campoNumero(campo); campo.placeholder = "Valor (R$)"; campo.inputMode = "decimal"; campo.setAttribute("aria-label", "Valor para " + o.nome);
     const guardar = el("button", "btn-secundario", "+ Guardar");
     const retirar = el("button", "btn-secundario", "− Retirar");
     const excluir = el("button", "btn-excluir", "Excluir"), editar = el("button", "btn-editar", "Editar"), ritmo = el("p", "dica cof-ritmo"), atalhos = el("div", "cof-atalhos");
@@ -2311,11 +2401,12 @@ function importarExtras(pacote) {
       && !extras.combustivel.some((c) => c.veiculoId === padrao.id) && !extras.estimativas.some((c) => c.veiculoId === padrao.id) && !extras.manutencoes.some((m) => m.veiculoId === padrao.id)) {
     extras.veiculos = [];
   }
+  let entraram = 0;
   Object.keys(extras).forEach((nome) => {
     const lista = nome === "veiculos" ? veiculosDoBackup : Array.isArray(pacote[nome]) ? pacote[nome] : [];
     const ids = new Set(extras[nome].map((i) => i.id));
     lista.forEach((i) => {
-      if (itemExtraValido(nome, i) && !ids.has(i.id)) { extras[nome].push(i); ids.add(i.id); }
+      if (itemExtraValido(nome, i) && !ids.has(i.id)) { extras[nome].push(i); ids.add(i.id); if (nome !== "turnoFontes") entraram++; }
     });
     if (nome === "veiculos") {                       // veículo que já existia e veio no backup: o km só sobe, os demais campos não mudam
       const noBackup = new Set(veiculosDoBackup.map((v) => v.id));
@@ -2346,6 +2437,7 @@ function importarExtras(pacote) {
   extras.turnos.forEach((t) => { if (t.veiculoId && !idsVeiculos.has(t.veiculoId)) { t.veiculoId = null; soltos = true; } });
   if (soltos) salvarExtras("turnos");                // turno importado de um veículo que não veio no backup
   prepararVeiculos(); // liga registros importados sem veículo ao veículo padrão
+  return entraram;
 }
 
 /* ---------- 6.3 Passo 2: garagem, turno ao vivo, metas, resumo e alertas ---------- */
@@ -2703,7 +2795,7 @@ function renderizarHistoricoVeiculo() {
     } else {
       const m = i.r;
       return criarItem("neutro hist-manut", nomeManutencao(m) + " • " + formatarData(m.data),
-        "Manutenção • " + formatarNumero(m.km) + " km" + (lancadosManut.has(m.id) ? " • nas despesas" : ""), formatarMoeda(m.valor));
+        "Manutenção • " + kmDaManutencao(m) + (lancadosManut.has(m.id) ? " • nas despesas" : ""), formatarMoeda(m.valor));
     }
   });
 }
@@ -2949,7 +3041,7 @@ async function aoAdicionarServico(ev) {
   if (erro) return aviso("mensagemServico", erro, true);
   $("servicoNome").value = ""; $("servicoPreco").value = ""; if ($("servicoDescricao")) $("servicoDescricao").value = "";
   aviso("mensagemServico", "Serviço adicionado!", false);
-  renderizarServicos();
+  atualizarTela();                                // a Fidelidade e os orçamentos também oferecem os serviços
   $("atendServico").value = novo.id; aoEscolherServicoAtendimento();
 }
 async function alternarServico(id) {             // desativar tira da lista de escolha; o histórico continua igual
@@ -2957,7 +3049,7 @@ async function alternarServico(id) {             // desativar tira da lista de e
   if (!x) return;
   const erro = await gravarOuDesfazer(() => { x.ativo = x.ativo === false; salvarExtras("servicos"); });
   if (erro) return toast(erro, true);
-  renderizarServicos();
+  atualizarTela();
 }
 function soltarDaAgenda(campo, id) {              // os horários marcados continuam, sem o vínculo com o que foi excluído
   const ligados = extras.agenda.filter((h) => h[campo] === id);
@@ -2975,17 +3067,31 @@ async function excluirServico(id) {              // sai do catálogo; os atendim
     soltarDaAgenda("servicoId", id);
   });
   if (erro) return toast(erro, true);
-  renderizarServicos();
+  atualizarTela();
   toast("Serviço excluído. Os atendimentos já registrados continuam.");
 }
 
+let precoNoFormulario = null;                     // o preço do catálogo que o formulário recebeu
 function aoEscolherServicoAtendimento() {
   const id = $("atendServico").value, x = extras.servicos.find((s) => s.id === id);
+  precoNoFormulario = x ? { id, preco: x.preco } : null;
   $("blocoAtendNome").hidden = id !== AVULSO;
   $("atendPreco").value = x ? x.preco : "";
   $("atendDesconto").value = "";
   $("atendValor").value = x ? x.preco : "";
   if ($("atendBrinde")) $("atendBrinde").checked = false;
+}
+// O preço do serviço escolhido mudou no catálogo: o formulário acompanha, a não ser que a pessoa tenha digitado outro ou ele venha da agenda ou de um orçamento
+function acompanharPrecoDoCatalogo() {
+  const x = precoNoFormulario && $("atendServico").value === precoNoFormulario.id ? extras.servicos.find((s) => s.id === precoNoFormulario.id) : null, antes = precoNoFormulario && precoNoFormulario.preco;
+  if (!x || x.preco === antes) return;
+  precoNoFormulario = { id: x.id, preco: x.preco };
+  const combinado = (typeof horarioEmRegistro !== "undefined" && horarioEmRegistro) || (typeof orcamentoNoAtendimento !== "undefined" && orcamentoNoAtendimento);
+  if (combinado || valorCampo("atendPreco") !== antes) return;
+  const seguia = valorCampo("atendValor") === arred(Math.max(0, antes - valorCampo("atendDesconto")));
+  $("atendPreco").value = x.preco;
+  if (seguia && !$("atendBrinde").checked) recalcularValorAtendimento();
+  if (atendimentoFeito !== null) liberarAtendimento();
 }
 function recalcularValorAtendimento() {    // preço - desconto (o usuário ainda pode digitar outro valor cobrado)
   const preco = valorCampo("atendPreco"), desconto = valorCampo("atendDesconto");
@@ -3023,6 +3129,7 @@ async function registrarAtendimento() {      // devolve true só depois da confi
   if (!nome) return aviso("mensagemAtendimento", "Dê um nome ao serviço avulso.", true);
   if (![precoTabela, desconto, valor].every(valorValido)) return aviso("mensagemAtendimento", "Informe valores válidos (zero ou maiores).", true);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return aviso("mensagemAtendimento", "Informe a data do atendimento.", true);
+  if (typeof incluirMaterialEscolhido === "function" && !incluirMaterialEscolhido()) return;
   const cliente = moduloAtivo("clientes") ? extras.clientes.find((c) => c.id === $("atendCliente").value) : null;
   const brinde = Boolean(cliente && fidelidadeAtiva() && $("atendBrinde").checked);   // etapa 7: brinde = valor zero, sem lançamento
   const progBrinde = brinde ? programasFidelidade().find((p) => p.id === $("atendBrindePrograma").value) : null;
@@ -3086,6 +3193,7 @@ function renderizarServicos() {
   const avulso = el("option", "", "Serviço avulso (fora da lista)"); avulso.value = AVULSO; sel.append(avulso);
   if ([...sel.options].some((o) => o.value === escolhido)) sel.value = escolhido;
   else aoEscolherServicoAtendimento();
+  acompanharPrecoDoCatalogo();
   $("blocoAtendNome").hidden = sel.value !== AVULSO;
   if (!$("atendData").value) $("atendData").value = dataParaTexto(new Date());
   const selCli = $("atendCliente"), clienteEscolhido = selCli.value;   // etapa 6: cliente do atendimento (opcional)
@@ -3182,14 +3290,14 @@ function renderizarAcoesDoCatalogo() {
   mostrarReajuste();
 }
 
-/* Procurar nos atendimentos: serviço, cliente, data, valor, observação ou "a receber". Só mostra; não muda nada. */
+/* Procurar nos atendimentos: serviço, cliente, data, valor, forma de pagamento, profissional, material, observação ou "a receber". Só mostra; não muda nada. */
 const filtroAtend = { texto: "", mes: "" };
 function filtrarAtendimentos() {
   const palavras = semAcento(filtroAtend.texto).replace(/r\$/g, " ").split(/\s+/).filter(Boolean);
   return extras.atendimentos.filter((a) => {
     if (filtroAtend.mes && a.data.slice(0, 7) !== filtroAtend.mes) return false;
     if (!palavras.length) return true;
-    const alvo = semAcento([a.nome, nomeDoCliente(a.clienteId), formatarData(a.data), formatarMoeda(a.valor), a.valor.toFixed(2), a.brinde ? "brinde" : "", a.recebido === false ? "a receber" : "", a.observacao || ""].join(" "));
+    const alvo = semAcento([a.nome, nomeDoCliente(a.clienteId), formatarData(a.data), formatarMoeda(a.valor), a.valor.toFixed(2), a.valor.toFixed(2).replace(".", ","), typeof textoProDoAtendimento === "function" ? textoProDoAtendimento(a) : "", a.brinde ? "brinde" : "", a.recebido === false ? "a receber" : "", a.observacao || ""].join(" "));
     return palavras.every((p) => alvo.includes(p));
   });
 }
@@ -3230,7 +3338,7 @@ function repetirAtendimento(id) {
   const noCatalogo = servicosAtivos().some((s) => s.id === a.servicoId);
   $("atendServico").value = noCatalogo ? a.servicoId : AVULSO;
   aoEscolherServicoAtendimento();
-  if (!noCatalogo) { $("atendNome").value = a.nome; $("atendPreco").value = $("atendValor").value = a.precoTabela; }      // no catálogo vale o preço de agora
+  if (!noCatalogo) { $("atendNome").value = a.nome; $("atendPreco").value = $("atendValor").value = Math.max(a.precoTabela, a.valor); }      // no catálogo vale o preço de agora; no avulso, o preço de tabela pode ter ficado em branco
   $("atendCliente").value = nomeDoCliente(a.clienteId) ? a.clienteId : "";
   atualizarBrinde();
   $("atendData").value = dataParaTexto(new Date());
@@ -3305,6 +3413,7 @@ async function excluirCliente(id) {
   if (clienteAberto === id) clienteAberto = null;
   renderizarClientes();
   renderizarServicos();
+  renderizarRecebimentos();
   toast("Cliente excluído. Os atendimentos continuam.");
 }
 // Números por cliente: atendimentos, total gasto e última visita
@@ -3688,6 +3797,7 @@ function renderizarIndicadores() {
 document.addEventListener("movix:plano", () => { renderizarIndicadores(); renderizarFidelidade(); });
 
 /* --- Turno ao vivo (iniciar, pausar, encerrar) --- */
+let turnoNoAparelho = false;   // o turno em andamento já esteve gravado: se sumir de lá, foi outra janela que encerrou
 function carregarTurnoAtual() {
   try {
     const t = JSON.parse(localStorage.getItem(CHAVE_TURNO));
@@ -3695,9 +3805,33 @@ function carregarTurnoAtual() {
     if (turnoAtual && typeof turnoAtual.fonteId !== "string") delete turnoAtual.fonteId;   // turno antigo: a fonte padrão vale no resumo
     if (turnoAtual && !atividadeValida(turnoAtual.atividade)) delete turnoAtual.atividade;  // turno antigo: vale a atividade da Jornada
   } catch (erro) { turnoAtual = null; }
+  turnoNoAparelho = Boolean(turnoAtual);
 }
 function salvarTurnoAtual() {
-  return gravarPreferencia(CHAVE_TURNO, turnoAtual ? JSON.stringify(turnoAtual) : null);
+  const ok = gravarPreferencia(CHAVE_TURNO, turnoAtual ? JSON.stringify(turnoAtual) : null);
+  if (ok) turnoNoAparelho = Boolean(turnoAtual);
+  return ok;
+}
+/* O turno é um só, em qualquer janela do navegador: iniciar, pausar ou encerrar numa vale nas outras. Total e último ponto do GPS vêm juntos,
+   então o mesmo trecho não conta duas vezes. */
+function acompanharTurnoDeOutraJanela(chave) {
+  if (chave === CHAVE_TURNO_ENCERRADO) {
+    carregarTurnoEncerrado();
+    if (!turnoEncerrado && $("dlgTurno").open) $("dlgTurno").close();      // já registrado na outra
+  } else {
+    carregarTurnoAtual();
+    if (!turnoAtual || emPausa()) pararGps();
+    else retomarGpsDaJanela();
+  }
+  renderizarTurnoAtual();
+}
+// Janela escondida só liga o GPS quando a pessoa volta a ela. Negado ou indisponível: não insiste
+function retomarGpsDaJanela() { if (turnoAtual && !emPausa() && !document.hidden && gpsEstado === "parado") iniciarGps(); }
+// A janela pode estar atrasada em relação à outra: true se o turno daqui já foi encerrado ou trocado lá
+function turnoMudouEmOutraJanela() {
+  const salvo = lerChave(CHAVE_TURNO);
+  if (salvo === null || !turnoAtual) return salvo === null ? Boolean(turnoAtual) && turnoNoAparelho : true;
+  try { return JSON.parse(salvo).inicio !== turnoAtual.inicio; } catch (erro) { return false; }
 }
 const emPausa = () => Boolean(turnoAtual) && turnoAtual.pausas.some((p) => p.ate === null);
 const msPausado = (agora) => turnoAtual.pausas.reduce((s, p) => s + ((p.ate === null ? agora : p.ate) - p.de), 0);
@@ -3742,7 +3876,7 @@ function preencherFormularioDoTurno(t) {
   $("dataTurno").value = dataParaTexto(new Date(t.inicio));
   $("inicioTurno").value = horaLocal(t.inicio);
   $("fimTurno").value = horaLocal(t.fim);
-  prefillTurno = { data: $("dataTurno").value, ini: $("inicioTurno").value, fim: $("fimTurno").value, veiculoId: veiculoIdValido(t.veiculoId) };
+  prefillTurno = { id: t.id, data: $("dataTurno").value, ini: $("inicioTurno").value, fim: $("fimTurno").value, veiculoId: veiculoIdValido(t.veiculoId) };
   if (typeof t.kmAuto === "number") $("kmTurno").value = t.kmAuto;   // km medido pelo GPS
   atividadeFormTurno = atividadeValida(t.atividade) ? t.atividade : undefined;   // a atividade do turno encerrado
   escolherFonteNoSelect("fonteTurno", t.fonteId);                     // a fonte escolhida no início do turno
@@ -3817,6 +3951,7 @@ function salvarGps(forcar) {   // grava no máximo a cada 15 s, para não sobrec
   const agora = Date.now();
   if (!forcar && agora - gpsUltimoSave < 15000) return;
   gpsUltimoSave = agora;
+  if (turnoMudouEmOutraJanela()) return acompanharTurnoDeOutraJanela(CHAVE_TURNO);   // sem isto, o turno encerrado na outra voltaria
   salvarTurnoAtual();
 }
 
@@ -4143,6 +4278,7 @@ async function registrarTurnoEncerrado(lancar) {
   if (erro) return aviso("msgResumo", erro, true);     // o turno encerrado continua guardado para tentar de novo
   turnoEncerrado = null;
   salvarTurnoEncerrado();
+  if (prefillTurno && prefillTurno.id === t.id) { soltarFormularioDoTurno(); $("inicioTurno").value = $("fimTurno").value = ""; }      // estava também no formulário: não entra duas vezes
   $("dlgTurno").close();
   toast(resultado === "criado" ? "Turno registrado e " + moeda(turno.ganhos) + " lançados em " + formatarData(turno.data) + "!" : "Turno registrado!");
   atualizarTela();
@@ -4158,9 +4294,7 @@ function aoUsarGanhosNoResumo() {
 function aoPreencherFormularioDoResumo() {
   if (!turnoEncerrado) return;
   $("dlgTurno").close();
-  preencherFormularioDoTurno(turnoEncerrado);
-  turnoEncerrado = null;
-  salvarTurnoEncerrado();
+  preencherFormularioDoTurno(turnoEncerrado);        // o turno continua guardado até ser registrado: fechar o app agora não perde nada
   toast("Informe ganhos e entregas e registre.");
   atualizarExtras();
 }
@@ -4370,7 +4504,8 @@ function renderizarOla() {
   $("olaLucro").classList.toggle("d", t.lucro < 0);
   $("olaGanhos").textContent = moeda(t.ganhos);
   $("olaDespesas").textContent = moeda(t.despesas);
-  $("olaFrase").textContent = semNada ? "Nada registrado " + quando + ". Me conta o primeiro ganho que eu faço as contas."
+  $("olaFrase").textContent = semNada && t.pessoais > 0 ? "Do trabalho, nada registrado " + quando + ". De gastos pessoais, " + moeda(t.pessoais) + "."
+    : semNada ? "Nada registrado " + quando + ". Me conta o primeiro ganho que eu faço as contas."
     : t.lucro < 0 ? "Por enquanto, " + quando + " saiu mais do que entrou."
     : t.ganhos > 0 ? "De cada R$ 10 que entraram " + quando + ", sobraram " + moeda((t.lucro / t.ganhos) * 10) + "." : "";
   document.querySelectorAll("#olaAbas button").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.periodo) === periodoOla)));
@@ -4448,11 +4583,12 @@ function renderizarDesempenho() {
   const box = $("blocoDesempenho"), p = obterPeriodos(), hoje = dataParaTexto(new Date());
   box.innerHTML = "";
   const lucro = (i, f) => calcularTotais(i, f).lucro;
-  const h = new Date(), mesAntes = [dataParaTexto(new Date(h.getFullYear(), h.getMonth() - 1, 1)), dataParaTexto(new Date(h.getFullYear(), h.getMonth(), 0))];
+  // semana e mês ainda estão correndo: comparam com os mesmos dias do anterior, como no Início e nos Gráficos
+  const parcial = (rotulo, qual, inicio) => { const c = mesmosDias(qual); return linhaComparacao(rotulo, c ? c.a.lucro : lucro(inicio, hoje), c ? c.b.lucro : 0); };
   box.append(
     linhaComparacao("Hoje x ontem", lucro(hoje, hoje), lucro(deslocar(hoje, -1), deslocar(hoje, -1))),
-    linhaComparacao("Semana x anterior", lucro(p[1].inicio, p[1].fim), lucro(deslocar(p[1].inicio, -7), deslocar(p[1].inicio, -1))),
-    linhaComparacao("Mês x anterior", lucro(p[2].inicio, p[2].fim), lucro(mesAntes[0], mesAntes[1]))
+    parcial("Semana x mesmos dias da anterior", "semana", p[1].inicio),
+    parcial("Mês x mesmos dias do anterior", "mes", p[2].inicio)
   );
   const dias = agruparMovimentacoes("dia"), chaves = Object.keys(dias);
   if (!chaves.length) return box.append(el("p", "dica", "Registre movimentações para ver médias e o melhor dia da semana."));
@@ -4462,9 +4598,11 @@ function renderizarDesempenho() {
     const [a, m, d] = k.split("-").map(Number), w = new Date(a, m - 1, d).getDay(), l = dias[k].g - dias[k].d;
     porDia[w].s += l; porDia[w].n++; total += l;
   });
+  // dia trabalhado = entrou dinheiro, houve turno ou atendimento. Dia só com uma conta paga entra na soma, não na quantidade de dias
+  const trabalhados = new Set([...chaves.filter((k) => dias[k].g > 0), ...extras.turnos.map((t) => t.data), ...extras.atendimentos.map((a) => a.data)]).size;
   let melhor = -1;
   porDia.forEach((x, i) => { if (x.n && (melhor < 0 || x.s / x.n > porDia[melhor].s / porDia[melhor].n)) melhor = i; });
-  box.append(linhaInfo("Média de lucro por dia trabalhado", moeda(total / chaves.length)),
+  box.append(linhaInfo("Média de lucro por dia trabalhado", trabalhados ? moeda(total / trabalhados) : "sem dados"),
     linhaInfo("Melhor dia da semana (média)", nomes[melhor] + " • " + moeda(porDia[melhor].s / porDia[melhor].n), "l g"));
 }
 
@@ -4478,7 +4616,7 @@ function renderizarAlertas() {
   if (typeof alertasDaAgenda === "function") itens.push(...alertasDaAgenda());
   if (typeof alertasDosOrcamentos === "function") itens.push(...alertasDosOrcamentos());
   if (typeof alertasDasContas === "function") itens.push(...alertasDasContas());
-  if (moduloAtivo("garagem")) calcularLembretes().filter((l) => l.estado !== "ok").forEach((l) => itens.push([l.estado, "🔧 " + l.m.descricao + " • " + nomeDoVeiculo(l.m.veiculoId), l.texto]));
+  if (moduloAtivo("garagem")) calcularLembretes().filter((l) => l.estado !== "ok").forEach((l) => itens.push([l.estado, "🔧 " + nomeManutencao(l.m) + " • " + nomeDoVeiculo(l.m.veiculoId), l.texto]));
   itens.push(...alertasDeCuidado());
   if (turnoAtual) {
     // Tempo EFETIVO (sem pausas): só passa de 12 h quem realmente trabalhou mais que isso. Turno aberto há mais de 24 h
@@ -4536,6 +4674,7 @@ function iniciarNovos() {
   $("veiculoAtivo").addEventListener("change", (ev) => { definirVeiculoAtivo(ev.target.value); atualizarExtras(); });
   $("formHodometro").addEventListener("submit", aoAtualizarHodometro);
   $("btnExcluirVeiculo").addEventListener("click", aoExcluirVeiculo);
+  $("btnEditarVeiculo").addEventListener("click", () => editarRegistro("veiculos", veiculoAtivo));
   $("btnTurnoPrincipal").addEventListener("click", aoClicarTurnoPrincipal);
   $("btnTurnoPausa").addEventListener("click", aoClicarPausa);
   CATEGORIAS.ganho.forEach((nome) => { const o = el("option", "", nome); o.value = nome; $("categoriaResumo").append(o); });
@@ -4554,7 +4693,8 @@ function iniciarNovos() {
   ["ganhosResumo", "ganhosTurno", "entregasResumo", "entregasTurno"].forEach((id) => $(id).addEventListener("input", () => { delete $(id).dataset.auto; }));   // digitou: é do usuário
   if (remuneracao.fixo > 0) $("ganhoFixoTurno").value = remuneracao.fixo;
   if (remuneracao.porEntrega > 0) $("valorEntregaTurno").value = remuneracao.porEntrega;
-  setInterval(renderizarTurnoAtual, 1000);
+  setInterval(() => { renderizarTurnoAtual(); acompanharViradaDoDia(); }, 1000);
+  document.addEventListener("visibilitychange", acompanharViradaDoDia);
 }
 
 /* --- Atualização e eventos das novas funções --- */
@@ -4724,8 +4864,8 @@ function marcarPreenchidoPeloApp(c, sim) {
 }
 function linhaCalculadora(valor) {
   const linha = el("div", "calc-linha"), q = el("input", "calc-qtd"), x = el("span", "calc-x", "×"), v = el("input", "calc-valor");
-  q.type = "number"; q.min = "0"; q.step = "1"; q.inputMode = "numeric"; q.placeholder = "Qtd."; q.setAttribute("aria-label", "Quantidade de entregas");
-  v.type = "number"; v.min = "0"; v.step = "0.01"; v.inputMode = "decimal"; v.placeholder = "R$ por entrega"; v.setAttribute("aria-label", "Valor por entrega");
+  campoNumero(q); q.inputMode = "numeric"; q.placeholder = "Qtd."; q.setAttribute("aria-label", "Quantidade de entregas");
+  campoNumero(v); v.inputMode = "decimal"; v.placeholder = "R$ por entrega"; v.setAttribute("aria-label", "Valor por entrega");
   if (typeof valor === "number") v.value = valor;
   linha.append(q, x, v);
   return linha;
@@ -5231,7 +5371,7 @@ function adicionarCampoTarifa() {
   const box = $("fonteTarifas");
   if (!box || box.children.length >= 10) return;
   const i = el("input", "fonte-tarifa");
-  i.type = "number"; i.min = "0"; i.step = "0.01"; i.inputMode = "decimal"; i.placeholder = "R$ por entrega";
+  campoNumero(i); i.inputMode = "decimal"; i.placeholder = "R$ por entrega";
   i.setAttribute("aria-label", "Valor por entrega");
   box.append(i);
 }
@@ -5290,7 +5430,11 @@ function iniciarExtras() {
   $("btnSairFicar").addEventListener("click", () => $("dlgSair").close());
   $("btnSairMesmo").addEventListener("click", sairComTurnoAberto);
   if (turnoAtual && !emPausa()) iniciarGps();   // turno em andamento: retoma o km automático
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) lerLogGps(); });   // voltou ao app: recupera os pontos do segundo plano
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    lerLogGps();
+    if (turnoMudouEmOutraJanela()) acompanharTurnoDeOutraJanela(CHAVE_TURNO); else retomarGpsDaJanela();
+  });   // voltou ao app: recupera os pontos do segundo plano
   carregarMetaMensal();
   carregarRemuneracao();
   const hoje = dataParaTexto(new Date());
@@ -5484,7 +5628,7 @@ function perguntaExcluirMovimentacao(m) {
   const base = "Excluir esta movimentação?\n\n" + m.descricao + " • " + formatarMoeda(m.valor) + " • " + formatarData(m.data), l = registroLigado(m);
   if (!l) return base;
   const r = l.registro;
-  if (m.origem.tipo === "manutencao") return base + "\n\nTambém será excluída a manutenção ligada a ela: " + r.descricao + " (" + formatarNumero(r.km) + " km)" + (r.proxKm !== undefined || r.proxData ? ", com o lembrete da próxima." : ".");
+  if (m.origem.tipo === "manutencao") return base + "\n\nTambém será excluída a manutenção ligada a ela: " + nomeManutencao(r) + " (" + formatarNumero(r.km) + " km)" + (r.proxKm !== undefined || r.proxData ? ", com o lembrete da próxima." : ".");
   if (m.origem.tipo === "combustivel") return base + "\n\nTambém será excluído o abastecimento ligado a ela (km " + formatarNumero(r.kmInicial) + " a " + formatarNumero(r.kmFinal) + "), que sai do histórico e do consumo do veículo.";
   if (m.origem.tipo === "servico") return base + "\n\nTambém será excluído o atendimento ligado a ela: " + r.nome + (nomeDoCliente(r.clienteId) ? " de " + nomeDoCliente(r.clienteId) + " (sai do histórico e dos selos do cliente)" : "") + ".";
   if (m.origem.tipo === "turno") { const f = fonteDoTurno(r.id); return base + "\n\nO turno continua registrado na Jornada, sem ganho lançado." + (f ? " O valor deixa de contar no saldo a receber de " + f.nome + "." : ""); }
@@ -5499,9 +5643,10 @@ function perguntaExcluirMovimentacao(m) {
 const NUMERO_MAX = 9999999.99, DATA_MIN = "2000-01-01", ANOS_A_FRENTE = 10;
 function foraDoLimite(raiz) {
   const hoje = new Date(), dataMax = dataParaTexto(new Date(hoje.getFullYear() + ANOS_A_FRENTE, hoje.getMonth(), hoje.getDate()));
-  for (const c of raiz.querySelectorAll("input[type=number], input[type=date]")) {
+  for (const c of raiz.querySelectorAll("input[data-numero], input[type=date]")) {
     if (c.value === "" || c.disabled || c.closest("[hidden]")) continue;
-    if (c.type === "number" && Math.abs(Number(c.value)) > NUMERO_MAX) return { campo: c, texto: "Número alto demais. O máximo é 9.999.999,99." };
+    if (numeroInvalido(c)) return { campo: c, texto: NUMERO_INVALIDO };      // também o opcional: não some calado
+    if (ehCampoNumero(c) && Math.abs(Number(c.value)) > NUMERO_MAX) return { campo: c, texto: "Número alto demais. O máximo é 9.999.999,99." };
     if (c.type === "date" && (c.value.length !== 10 || c.value < DATA_MIN || c.value > dataMax)) return { campo: c, texto: "Confira o ano da data." };
   }
   return null;

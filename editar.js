@@ -1,6 +1,6 @@
 /* =====================================================
    Movix – editar registros
-   Um só diálogo (#dlgEditar) para movimentações, abastecimentos, manutenções, turnos, atendimentos, serviços e clientes (e horários: agenda.js).
+   Um só diálogo (#dlgEditar) para movimentações, abastecimentos, manutenções, turnos, atendimentos, serviços, clientes e veículos (e horários: agenda.js).
 
    REGRAS
      • Registro que lançou algo no Financeiro: editar por qualquer um dos dois lados abre o registro de ORIGEM e grava os dois juntos,
@@ -16,6 +16,7 @@ const RE_DATA = /^\d{4}-\d{2}-\d{2}$/;
 const entradaTexto = (nome, rotulo, valor, extra = {}) => ({ nome, rotulo, tipo: "text", valor: valor || "", max: 60, ...extra });
 const entradaNumero = (nome, rotulo, valor, passo = "0.01", extra = {}) => ({ nome, rotulo, tipo: "number", valor: typeof valor === "number" ? valor : "", passo, ...extra });
 const entradaData = (nome, rotulo, valor) => ({ nome, rotulo, tipo: "date", valor: valor || "" });
+const KM_A_CONFERIR = "Confira a quilometragem. Nada foi alterado.";
 const valorOk = (v) => Number.isFinite(v) && v >= 0;
 
 // A movimentação ligada acompanha a origem: valor zero a retira (o Financeiro não guarda lançamento sem valor)
@@ -51,7 +52,7 @@ const EDITORES = {
       if (v.kmFinal === c.kmFinal) return "";
       if (!(v.kmFinal > c.kmInicial)) return "O KM deve ser maior que o início do trecho (" + formatarNumero(c.kmInicial) + " km).";
       const prox = proximoAbastecimento(c.veiculoId, Math.min(c.kmFinal, v.kmFinal), c.id);
-      return prox && v.kmFinal >= prox.kmFinal ? "O KM deve ser menor que o do abastecimento seguinte (" + formatarNumero(prox.kmFinal) + " km)." : "";
+      return prox && v.kmFinal >= prox.kmFinal ? "O KM deve ser menor que o do abastecimento seguinte (" + formatarNumero(prox.kmFinal) + " km)." : kmConfirmado(v.kmFinal, c.veiculoId) ? "" : KM_A_CONFERIR;
     },
     gravar(c, v) {
       const seguinte = v.kmFinal === c.kmFinal ? null : extras.combustivel.find((x) => x.id !== c.id && x.veiculoId === c.veiculoId && x.kmInicial === c.kmFinal);
@@ -70,14 +71,15 @@ const EDITORES = {
       entradaTexto("descricao", rotuloDescricao(m.tipo), m.descricao === m.tipo && !pedeDescricao(m.tipo) ? "" : m.descricao), entradaNumero("valor", "Valor (R$)", m.valor), entradaNumero("km", "Quilometragem", m.km, "0.1"), entradaData("data", "Data", m.data),
       entradaNumero("proxKm", "Próxima com quantos km (opcional)", m.proxKm, "0.1"), { ...entradaData("proxData", "Próxima em (opcional)", m.proxData), opcional: true }],
     conferir: (v, m) => (!v.descricao && pedeDescricao(m.tipo) ? "Informe uma descrição." : !valorOk(v.valor) ? "Informe o valor (pode ser 0)." : !valorOk(v.km) ? "Informe a quilometragem."
-      : Number.isFinite(v.proxKm) && !(v.proxKm > v.km) ? "A próxima manutenção deve ter mais km que esta." : ""),
+      : Number.isFinite(v.proxKm) && !(v.proxKm > v.km) ? "A próxima manutenção deve ter mais km que esta."
+      : v.km === m.km || kmConfirmado(v.km, m.veiculoId) ? "" : KM_A_CONFERIR),
     gravar(m, v) {
       const nome = v.descricao || m.tipo, antes = m.valor, trocouNome = nome !== m.descricao;
       Object.assign(m, { descricao: nome, valor: arred(v.valor), km: v.km, data: v.data });
       if (Number.isFinite(v.proxKm)) m.proxKm = v.proxKm; else delete m.proxKm;
       if (v.proxData) m.proxData = v.proxData; else delete m.proxData;
       salvarExtras("manutencoes");
-      const descricao = (m.descricao + " • " + nomeDoVeiculo(m.veiculoId)).slice(0, 60);
+      const descricao = (nomeManutencao(m) + " • " + nomeDoVeiculo(m.veiculoId)).slice(0, 60);
       if (antes === 0 && m.valor > 0) lancarDespesa(descricao, "Manutenção veicular", m.valor, m.data, { tipo: "manutencao", id: m.id });
       else acompanharNoFinanceiro("manutencao", m.id, { valor: m.valor, data: m.data, ...(trocouNome ? { descricao } : {}) });
     }
@@ -109,6 +111,8 @@ const EDITORES = {
     titulo: "Editar atendimento",
     campos: (a) => [
       entradaTexto("nome", "Serviço", a.nome), entradaData("data", "Data", a.data),
+      ...(a.brinde || !moduloAtivo("clientes") || !extras.clientes.length ? [] : [{ nome: "cliente", rotulo: "Cliente (opcional)", tipo: "select", valor: nomeDoCliente(a.clienteId) ? a.clienteId : "",
+        opcoes: [["", "Sem cliente"], ...clientesOrdenados().map((c) => [c.id, c.nome])] }]),       // o brinde foi ganho por aquele cliente: não troca
       ...(a.brinde ? [] : [entradaNumero("valor", "Valor cobrado (R$)", a.valor)]),       // brinde é sempre de valor zero
       ...(a.brinde || a.recebido === false ? [] : [{ nome: "pagamento", rotulo: "Como o cliente pagou", tipo: "select", valor: pagamentoDe(a), opcoes: [["", "Não informado"], ...Object.entries(FORMAS_PAGAMENTO)] },
         entradaNumero("taxa", "Taxa do cartão (%), se foi no cartão", taxaDe(a) || undefined)]),
@@ -118,6 +122,7 @@ const EDITORES = {
     gravar(a, v) {
       const antes = a.valor, trocouNome = v.nome !== a.nome;
       Object.assign(a, { nome: v.nome, data: v.data });
+      if (v.cliente) a.clienteId = v.cliente; else if (v.cliente === "") delete a.clienteId;
       if (!a.brinde && arred(v.valor) !== a.valor) { a.valor = arred(v.valor); a.desconto = arred(Math.max(0, a.precoTabela - a.valor)); }
       if (v.pagamento !== undefined) {
         if (v.pagamento) a.pagamento = v.pagamento; else delete a.pagamento;
@@ -137,6 +142,16 @@ const EDITORES = {
     conferir: (v, x) => (!v.nome ? "Dê um nome ao serviço." : !Number.isFinite(v.preco) || !valorValido(v.preco) ? "Informe um preço válido (zero ou maior)."
       : x.ativo !== false && extras.servicos.some((s) => s.id !== x.id && s.ativo !== false && s.nome.toLowerCase() === v.nome.toLowerCase()) ? "Já existe um serviço com esse nome." : ""),
     gravar(x, v) { Object.assign(x, { nome: v.nome, preco: arred(v.preco) }); if (v.descricao) x.descricao = v.descricao; else delete x.descricao; salvarExtras("servicos"); }
+  },
+  // O KM não entra aqui: só sobe, pelo hodômetro. Lançamentos antigos do Financeiro guardam o nome do dia
+  veiculos: {
+    titulo: "Editar veículo",
+    campos: (x) => [entradaTexto("apelido", "Apelido", x.apelido, { max: 30 }),
+      { nome: "tipo", rotulo: "Tipo", tipo: "select", valor: x.tipo, opcoes: [...new Set(["Motocicleta", "Carro", "Caminhão", "Outro", x.tipo])] },
+      entradaTexto("marca", "Marca (opcional)", x.marca, { max: 30 }), entradaTexto("modelo", "Modelo (opcional)", x.modelo, { max: 30 }),
+      entradaNumero("ano", "Ano (opcional)", x.ano ? Number(x.ano) : undefined, "1"), entradaTexto("placa", "Placa (opcional)", x.placa, { max: 8 })],
+    conferir: (v) => (!v.apelido ? "Dê um apelido ao veículo." : Number.isFinite(v.ano) && !(Number.isInteger(v.ano) && v.ano >= 1950 && v.ano <= new Date().getFullYear() + 1) ? "Informe um ano válido." : ""),
+    gravar(x, v) { Object.assign(x, { apelido: v.apelido, tipo: v.tipo, marca: v.marca, modelo: v.modelo, ano: Number.isFinite(v.ano) ? String(v.ano) : "", placa: v.placa.toUpperCase() }); salvarExtras("veiculos"); }
   },
   objetivos: {
     titulo: "Editar objetivo",
@@ -179,7 +194,7 @@ function editarRegistro(nome, id) {
     e.id = "editar-" + c.nome; r.htmlFor = e.id;
     if (c.tipo === "select") c.opcoes.forEach((o) => { const [v, t] = Array.isArray(o) ? o : [o, o], x = el("option", "", t); x.value = v; e.append(x); });
     else e.type = c.tipo;
-    if (c.tipo === "number") { e.min = "0"; e.step = c.passo; e.inputMode = c.passo === "1" ? "numeric" : "decimal"; }
+    if (c.tipo === "number") { campoNumero(e); e.inputMode = c.passo === "1" ? "numeric" : "decimal"; }
     if (c.max) e.maxLength = c.max;
     e.value = c.valor;
     caixa.append(r, e);
@@ -196,6 +211,7 @@ async function aoSalvarEdicao(ev) {
   if (JSON.stringify(registro) !== antes) return aviso("msgEditar", "Este registro mudou em outra janela ou aparelho. Feche e abra de novo para editar a versão atual.", true);
   const v = {}, campos = editor.campos(registro);
   campos.forEach((c) => { const t = $("editar-" + c.nome).value.trim(); v[c.nome] = c.tipo === "number" ? (t === "" ? NaN : Number(t)) : t; });
+  if (campos.some((c) => numeroInvalido($("editar-" + c.nome)))) return aviso("msgEditar", NUMERO_INVALIDO, true);      // num campo opcional, passaria por "em branco"
   const datasRuins = campos.some((c) => c.tipo === "date" && !(RE_DATA.test(v[c.nome]) || (c.opcional && v[c.nome] === "")));
   const erro = datasRuins ? "Informe uma data válida." : editor.conferir(v, registro);
   if (erro) return aviso("msgEditar", erro, true);

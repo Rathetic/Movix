@@ -1059,6 +1059,7 @@ html.tela-auth .so-lobby { display: inline-block; margin: 0 0 var(--sp-2); }
 .gar .novo-veiculo form { margin-bottom: var(--sp-4); }
 .gar .novo-veiculo .aviso { margin-top: 0; margin-bottom: var(--sp-3); }
 .gar #btnExcluirVeiculo { display: block; margin-top: var(--sp-4); padding: 0; min-height: var(--alvo-toque); color: var(--vermelho); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
+.gar #btnEditarVeiculo { display: block; align-self: flex-start; margin-top: var(--sp-3); padding: 0; min-height: var(--alvo-toque); color: var(--violeta-claro); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
 
 /* Lembretes e histórico: cards com marcador e status */
 .gar .historico { gap: var(--sp-3); }
@@ -2360,7 +2361,7 @@ label { margin-top: 16px; }
 .menu-mais .mais-busca { width: 100%; box-sizing: border-box; margin: 0 0 var(--sp-3); }
 .mais-achados { display: grid; gap: var(--sp-2); }
 .mais-achados a { display: flex; align-items: center; min-height: 48px; padding: 0 var(--sp-4); border: 1px solid var(--vidro-linha); border-radius: var(--r-lg); background: var(--vidro-2); color: var(--texto); font-weight: 600; text-decoration: none; }
-.valores-ocultos :is(#olaCompara, #olaDiasTotal, #olaDiasBarras, #textoContasMes, #resumoPrevia) { filter: blur(9px); user-select: none; }
+.valores-ocultos :is(#olaCompara, #olaDiasTotal, #olaDiasBarras, #textoContasMes, #resumoPrevia, #resumoContas, #resumoDiaAgenda, #totalAReceber, #tooltipGrafico > span, #relatorioAvancado td:not(:first-child), .ind-melhores span:last-child) { filter: blur(9px); user-select: none; }
 @media (max-width: 340px) { .ola-dupla .ola-registrar { font-size: var(--fs-sm); } }
 .ag-proximos { margin-top: var(--sp-3); } #recReajuste .dica { margin: var(--sp-3) 0; } #recFlex .dica { margin-top: var(--sp-2); }
 .fin-metas .btn-link[id^="btnSugerir"] { display: block; min-height: 48px; margin: var(--sp-2) auto 0; color: var(--violeta-claro); }

@@ -141,11 +141,14 @@ function aoAdicionarMaterial() {
   if (!(qtd > 0) || qtd > 1000000) return aviso("mensagemAtendimento", "Informe uma quantidade maior que zero.", true);
   const ja = materiaisEscolhidos.find((m) => m.produtoId === p.id);
   if (ja) ja.qtd = arredQtd(ja.qtd + qtd); else materiaisEscolhidos.push({ produtoId: p.id, nome: p.nome, qtd, custo: p.custo });
-  $("atendMaterialQtd").value = "";
+  $("atendMaterialQtd").value = ""; $("atendMaterial").value = "";
   aviso("mensagemAtendimento", "", false);
   liberarAtendimento();
   mostrarMateriaisEscolhidos();
+  return true;
 }
+// Escolheu o material e registrou sem tocar em Adicionar: ele entra junto. false = a quantidade não vale, com o aviso na tela
+function incluirMaterialEscolhido() { return !podeUsarMateriais() || !$("atendMaterial").value || aoAdicionarMaterial() === true; }
 // Chamada pelo registrarAtendimento (script.js): o que acrescentar ao atendimento. Guarda nome, custo e porcentagem DESTE momento.
 function dadosProDoAtendimento() {
   const p = podeComissionar() ? extras.profissionais.find((x) => x.id === $("atendProfissional").value) : null;
@@ -525,7 +528,7 @@ const PLANILHAS = Object.freeze({
     (l) => l.map((a) => { const c = comissaoDe(a); return [formatarData(a.data), a.nome, nomeDoCliente(a.clienteId), a.precoTabela, a.desconto, a.valor, simNao(a.recebido !== false), simNao(a.brinde), c ? c.nome : "", c ? c.percentual : "", c ? valorDaComissao(a) : "", materiaisDe(a).map((m) => qtdTexto(m.qtd) + " " + m.nome).join(", "), custoDosMateriais(a), a.observacao, FORMAS_PAGAMENTO[pagamentoDe(a)] || "", taxaDe(a) || "", valorDaTaxa(a) || ""]; })],
   turnos: ["Turnos", true, ["Data", "Início", "Término", "Minutos", "Ganhos", "Entregas ou corridas", "Km"], (l) => l.map((t) => [formatarData(t.data), t.inicio, t.fim, t.minutos, t.ganhos, t.entregas, t.km])],
   combustivel: ["Abastecimentos", true, ["Data", "Veículo", "Km inicial", "Km final", "Km por litro", "Preço por litro", "Valor"], (l) => l.map((c) => [formatarData(c.data), nomeDoVeiculo(c.veiculoId), c.kmInicial, c.kmFinal, c.consumo, c.preco, c.custo])],
-  manutencoes: ["Manutenções", true, ["Data", "Veículo", "Descrição", "Km", "Valor"], (l) => l.map((m) => [formatarData(m.data), nomeDoVeiculo(m.veiculoId), m.descricao, m.km, m.valor])],
+  manutencoes: ["Manutenções", true, ["Data", "Veículo", "Descrição", "Km", "Valor"], (l) => l.map((m) => [formatarData(m.data), nomeDoVeiculo(m.veiculoId), nomeManutencao(m), m.km, m.valor])],
   clientes: ["Clientes", false, ["Nome", "Telefone", "Observação", "Atendimentos", "Total gasto", "Última visita"], () => { const e = estatisticasDosClientes(); return clientesOrdenados().map((c) => { const x = e.get(c.id); return [c.nome, c.telefone, c.observacao, x.qtd, x.total, x.ultima ? formatarData(x.ultima) : ""]; }); }],
   produtos: ["Produtos e estoque", false, ["Produto", "Estoque", "Custo", "Preço de venda", "Avisar em", "Ativo"], () => { const e = calcularEstoques(); return [...extras.produtos].sort(porNome).map((p) => [p.nome, e.get(p.id) || 0, p.custo, p.preco, p.minimo, simNao(p.ativo !== false)]); }],
   movimentosProduto: ["Vendas, compras, perdas e ajustes de estoque", true, ["Data", "Tipo", "Produto", "Quantidade", "Valor", "Observação", "Custo do que foi vendido ou perdido"], (l) => l.map((m) => [formatarData(m.data), tipoDoMovimento(m), m.nome, m.tipo === "venda" ? -m.qtd : m.qtd, m.valor, m.observacao, (m.tipo === "venda" || ehPerda(m)) && ehNumero(m.custo) ? arred(Math.abs(m.qtd) * m.custo) : ""])],
