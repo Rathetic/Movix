@@ -211,6 +211,7 @@ async function aoSalvarEdicao(ev) {
   if (JSON.stringify(registro) !== antes) return aviso("msgEditar", "Este registro mudou em outra janela ou aparelho. Feche e abra de novo para editar a versão atual.", true);
   const v = {}, campos = editor.campos(registro);
   campos.forEach((c) => { const t = $("editar-" + c.nome).value.trim(); v[c.nome] = c.tipo === "number" ? (t === "" ? NaN : Number(t)) : t; });
+  if (campos.some((c) => numeroInvalido($("editar-" + c.nome)))) return aviso("msgEditar", NUMERO_INVALIDO, true);      // num campo opcional, passaria por "em branco"
   const datasRuins = campos.some((c) => c.tipo === "date" && !(RE_DATA.test(v[c.nome]) || (c.opcional && v[c.nome] === "")));
   const erro = datasRuins ? "Informe uma data válida." : editor.conferir(v, registro);
   if (erro) return aviso("msgEditar", erro, true);

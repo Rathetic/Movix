@@ -533,8 +533,8 @@ if ($("sec-ferramentas")) {
   $("btnAddProntos").addEventListener("click", adicionarProntos);
   DE_QUEM_ENVIA.forEach(([aqui, la]) => { $(aqui).addEventListener("input", () => { $(la).value = $(aqui).value; $(la).dispatchEvent(new Event("input")); if (orcamentoAberto) renderizarOrcamentos(); }); });
   window.addEventListener("hashchange", () => {
-    if (orcamentoNaAgenda && location.hash !== "#/agenda") orcamentoNaAgenda = null;            // saiu do formulário: o próximo já não é deste orçamento
-    if (orcamentoNoAtendimento && location.hash !== "#/servicos") orcamentoNoAtendimento = null;
+    if (orcamentoNaAgenda && location.hash !== "#/agenda" && !cadastrandoCliente()) orcamentoNaAgenda = null;            // saiu do formulário: o próximo já não é deste orçamento
+    if (orcamentoNoAtendimento && location.hash !== "#/servicos" && !cadastrandoCliente()) orcamentoNoAtendimento = null;
     if (location.hash === "#/ferramentas") { lerDeQuemEnvia(); renderizarFerramentas(); }
   });
   document.addEventListener("movix:modulos", renderizarFerramentas);

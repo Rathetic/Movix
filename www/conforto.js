@@ -70,9 +70,17 @@ document.addEventListener("submit", (ev) => {
 
 /* ---------- 5. Cadastrar cliente sem perder o que já foi preenchido ---------- */
 let esperandoCliente = null;                          // { campo, hash } de onde a pessoa saiu
+// O nome que a pessoa já tinha escrito no horário ou no orçamento
+function nomeJaEscrito(campo) {
+  if (campo === "agCliente") return $("agCliente").value === SEM_CADASTRO ? $("agQuem").value.trim() : "";
+  const h = extras.agenda.find((x) => x.id === horarioEmRegistro), o = orcamentoNoAtendimento && extras.orcamentos.find((x) => x.id === orcamentoNoAtendimento.id);
+  return (h ? !h.clienteId && h.quem : o && !o.clienteId && o.nome) || "";
+}
 document.querySelectorAll("[data-novo-cliente]").forEach((b) => {
   const hash = b.dataset.novoCliente === "agCliente" ? "#/agenda" : "#/servicos";
   b.addEventListener("click", () => {
+    const nome = nomeJaEscrito(b.dataset.novoCliente);
+    if (nome && !$("clienteNome").value.trim()) $("clienteNome").value = nome;
     esperandoCliente = { campo: b.dataset.novoCliente, hash };
     location.hash = "#/clientes";
     setTimeout(() => {
