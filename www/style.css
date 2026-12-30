@@ -2012,6 +2012,9 @@ li.mais-historico { list-style: none; }
   .item.com-acoes > button { padding-inline: var(--sp-1); }
   #listaTurnos .item > button { flex: 1 1 calc(33% - 8px) !important; padding-inline: var(--sp-1); }
 }
+@media (max-width: 349px) {      /* celular pequeno ou letra grande: data e hora não empurram a tela */
+  .jornada .linha > * { min-width: 0; } .jornada .linha:has(#dataTurno) > :first-child { grid-column: 1 / -1; } .jornada .linha:has(#dataTurno) > :last-child { grid-column: auto; } .jornada .linha input { padding-inline: 8px; min-width: 0; }
+}
 @media (min-width: 350px) and (max-width: 700px) {
   .jor-card .linha-2:not(:has(> [hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
   .jor-card .linha-2 input[type="date"], .jor-card .linha-2 input[type="time"] { padding-inline: 8px; min-width: 0; }
