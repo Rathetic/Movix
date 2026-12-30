@@ -993,6 +993,7 @@ async function aoSalvarMeta() {
   aviso.textContent = metaSemanal > 0 ? "Meta salva!" : "Meta removida.";
   toast(aviso.textContent);
   renderizarMeta();
+  renderizarAlertas();
 }
 
 /* Meta sugerida: a média do lucro das últimas 8 semanas (ou 6 meses) completas, com 10% a mais, em dezenas cheias.
@@ -1098,11 +1099,12 @@ function mostrarAvisoBackup(texto, ehErro) {
 
 // Monta o pacote completo de dados (usado no backup e na sincronização)
 const CHAVE_ULTIMO_BACKUP = "movix:ultimo-backup";      // "AAAA-MM-DD" do último arquivo exportado neste aparelho
-function anotarBackup() { try { localStorage.setItem(CHAVE_ULTIMO_BACKUP, dataParaTexto(new Date())); } catch (erro) { /* só informativo */ } mostrarUltimoBackup(); }
+function anotarBackup() { try { localStorage.setItem(CHAVE_ULTIMO_BACKUP, dataParaTexto(new Date())); } catch (erro) { /* só informativo */ } mostrarUltimoBackup(); renderizarAlertas(); }
 function mostrarUltimoBackup() {
   let d = null; try { d = localStorage.getItem(CHAVE_ULTIMO_BACKUP); } catch (erro) { /* ignora */ }
   $("ultimoBackup").textContent = d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? "Último arquivo gerado neste aparelho: " + formatarData(d) + "." : "Nenhum arquivo gerado neste aparelho ainda.";
 }
+const textoBackupFeito = () => "Backup exportado com " + movimentacoes.length + (movimentacoes.length === 1 ? " movimentação." : " movimentações.");
 function montarPacoteBackup() {
   // Remuneração é uma configuração local (não altera turnos antigos), mas precisa
   // acompanhar o backup exportado para não se perder ao trocar/restaurar aparelho.
@@ -1148,7 +1150,7 @@ async function exportarBackup() {
 
       anotarBackup();
       mostrarAvisoBackup(
-        "Backup exportado com " + movimentacoes.length + " movimentações.",
+        textoBackupFeito(),
         false
       );
     } catch (erro) {
@@ -1172,7 +1174,7 @@ async function exportarBackup() {
   URL.revokeObjectURL(url);
 
   anotarBackup();
-  mostrarAvisoBackup("Backup exportado com " + movimentacoes.length + " movimentações.", false);
+  mostrarAvisoBackup(textoBackupFeito(), false);
 }
 
 // Lê um arquivo de backup e adiciona os registros que ainda não existem
@@ -2212,7 +2214,7 @@ async function aoCriarObjetivo(ev) {
 async function movimentarObjetivo(id, sinal, valor) {
   const o = extras.objetivos.find((x) => x.id === id);
   if (!o) return;
-  if (!isFinite(valor) || valor <= 0) return aviso("mensagemCofrinho", "Informe um valor maior que zero.", true);
+  if (!isFinite(valor) || !(arred(valor) > 0)) return aviso("mensagemCofrinho", "Informe um valor maior que zero.", true);
   if (valor > NUMERO_MAX || o.guardado + sinal * valor > NUMERO_MAX) return aviso("mensagemCofrinho", "Número alto demais. O máximo é 9.999.999,99.", true);
   if (sinal < 0 && valor > o.guardado) return aviso("mensagemCofrinho", "Você só pode retirar até " + formatarMoeda(o.guardado) + ".", true);
   const erro = await gravarOuDesfazer(() => { o.guardado = arred(o.guardado + sinal * valor); salvarExtras("objetivos"); });
@@ -4453,7 +4455,8 @@ function renderizarOla() {
   $("olaLucro").classList.toggle("d", t.lucro < 0);
   $("olaGanhos").textContent = moeda(t.ganhos);
   $("olaDespesas").textContent = moeda(t.despesas);
-  $("olaFrase").textContent = semNada ? "Nada registrado " + quando + ". Me conta o primeiro ganho que eu faço as contas."
+  $("olaFrase").textContent = semNada && t.pessoais > 0 ? "Do trabalho, nada registrado " + quando + ". De gastos pessoais, " + moeda(t.pessoais) + "."
+    : semNada ? "Nada registrado " + quando + ". Me conta o primeiro ganho que eu faço as contas."
     : t.lucro < 0 ? "Por enquanto, " + quando + " saiu mais do que entrou."
     : t.ganhos > 0 ? "De cada R$ 10 que entraram " + quando + ", sobraram " + moeda((t.lucro / t.ganhos) * 10) + "." : "";
   document.querySelectorAll("#olaAbas button").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.periodo) === periodoOla)));

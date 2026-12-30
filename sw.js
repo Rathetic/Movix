@@ -75,6 +75,9 @@ self.addEventListener("fetch", (ev) => {
     }));
   } else if (semRede.has(ev.clientId)) {
     ev.respondWith(daCopia(q.url).then((r) => r || fetch(q)));
+  } else if (q.destination === "image" || q.destination === "font") {
+    // fotos das telas e letras só são pedidas quando a tela abre: a internet pode ter caído depois, ou o navegador ter encerrado este arquivo e esvaziado semRede
+    ev.respondWith(fetch(q).catch(async (erro) => { const r = await daCopia(q.url); if (!r) throw erro; return r; }));
   } else if (q.destination === "sharedworker") {                                // a guarda das abas (guarda.js) não informa a página que a pediu
     ev.respondWith(fetch(q).catch(async (erro) => { const r = await daCopia(q.url); if (!r) throw erro; return r; }));
   }
