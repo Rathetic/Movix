@@ -78,7 +78,7 @@ Esses dados são **informados por você**. O MOVIX não os busca em bancos, cart
 
 - **Dados:** os endereços ou locais que você digita na calculadora de frete e as coordenadas desses locais.
 - **Para quê:** sugerir endereços e calcular a distância pela estrada.
-- **Como:** esses dados são enviados ao serviço OpenRouteService, mantido pela HeiGIT (ver item 5). Só são enviados quando você usa a busca pelo mapa; com a distância manual, nada é enviado. As configurações da calculadora (valor por km e opções) ficam só no seu aparelho.
+- **Como:** esses dados passam pelo servidor do MOVIX, que os envia ao serviço OpenRouteService, mantido pela HeiGIT (ver item 5). O servidor do MOVIX não guarda os endereços nem as coordenadas e não informa ao OpenRouteService quem fez a busca. Só são enviados quando você usa a busca pelo mapa; com a distância manual, nada é enviado. As configurações da calculadora (valor por km e opções) ficam só no seu aparelho.
 - **Base legal:** execução do contrato (você pede o cálculo).
 
 Se você usar o botão de enviar o orçamento pelo WhatsApp, o MOVIX apenas abre o WhatsApp com o texto do orçamento. O envio é feito por você, no WhatsApp, e segue as regras desse serviço.
