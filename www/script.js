@@ -1046,7 +1046,7 @@ function sugestaoDeMeta(mensal, hoje = new Date()) {
   }
   if (lucros.length < 2) return null;
   const media = arred(lucros.reduce((s, x) => s + x, 0) / lucros.length);
-  return { media, quantos: lucros.length, meta: media > 0 ? Math.ceil(media * 1.1 / 10) * 10 : 0 };
+  return { media, quantos: lucros.length, meta: media > 0 ? Math.ceil(arred(media * 1.1) / 10) * 10 : 0 };
 }
 function aoSugerirMeta(mensal) {
   const s = sugestaoDeMeta(mensal), campo = $(mensal ? "campoMetaMensal" : "campoMeta"), msg = mensal ? "mensagemMetaMensal" : "mensagemMeta", nome = mensal ? "meses" : "semanas";
@@ -1919,7 +1919,7 @@ function renderizarManutencao() {
     if (l.estado !== "ok") {                         // já fez? abre o formulário com o mesmo serviço
       const b = el("button", "btn-alternar gar-feita", "Já fiz, registrar");
       b.type = "button";
-      b.setAttribute("aria-label", "Registrar " + nomeManutencao(l.m));
+      b.setAttribute("aria-label", "Já fiz, registrar: " + nomeManutencao(l.m));
       b.addEventListener("click", () => prepararManutencao(l.m));
       li.append(b);
     }
@@ -2581,6 +2581,7 @@ async function aoSalvarVeiculo(ev) {
   if (apelido === "") return aviso("mensagemVeiculo", "Dê um apelido ao veículo.", true);
   if (ano !== "" && !(Number(ano) >= 1950 && Number(ano) <= new Date().getFullYear() + 1)) return aviso("mensagemVeiculo", "Informe um ano válido.", true);
   if (isFinite(km) && km < 0) return aviso("mensagemVeiculo", "A quilometragem não pode ser negativa.", true);
+  if (km > KM_MAXIMO) return aviso("mensagemVeiculo", "Quilometragem acima do limite aceito (" + formatarNumero(KM_MAXIMO) + " km). Confira o número: depois de gravado ele não diminui.", true);
   // Limite do plano. O veículo padrão vazio (criado sozinho e nunca usado) é substituído, sem contar no limite.
   // Com conta, vale a situação do servidor (regraPlano); sem ela (sem conta, sem internet), a regra central do planos.js.
   const so = extras.veiculos.length === 1 ? extras.veiculos[0] : null;
@@ -4636,8 +4637,8 @@ function renderizarAlertas() {
         : esquecido ? "Aberto há " + Math.floor(aberto) + " h (com pausas). Encerre se já terminou." : "Iniciado às " + horaLocal(turnoAtual.inicio)]);
   }
   const semana = calcularTotais(p[1].inicio, p[1].fim), mes = calcularTotais(p[2].inicio, p[2].fim);
-  if (metaSemanal > 0) itens.push([semana.lucro >= metaSemanal ? "ok" : "neutro", "🎯 Meta semanal", Math.max(0, Math.round((semana.lucro / metaSemanal) * 100)) + "% • lucro " + moeda(semana.lucro) + " de " + moeda(metaSemanal), "", semana.lucro / metaSemanal]);
-  if (metaMensal > 0) itens.push([mes.lucro >= metaMensal ? "ok" : "neutro", "🎯 Meta mensal", Math.max(0, Math.round((mes.lucro / metaMensal) * 100)) + "% • lucro " + moeda(mes.lucro) + " de " + moeda(metaMensal), "", mes.lucro / metaMensal]);
+  if (metaSemanal > 0) itens.push([semana.lucro >= metaSemanal ? "ok" : "neutro", "🎯 Meta semanal", Math.max(0, Math.floor((semana.lucro / metaSemanal) * 100)) + "% • lucro " + moeda(semana.lucro) + " de " + moeda(metaSemanal), "", semana.lucro / metaSemanal]);
+  if (metaMensal > 0) itens.push([mes.lucro >= metaMensal ? "ok" : "neutro", "🎯 Meta mensal", Math.max(0, Math.floor((mes.lucro / metaMensal) * 100)) + "% • lucro " + moeda(mes.lucro) + " de " + moeda(metaMensal), "", mes.lucro / metaMensal]);
   $("sec-alertas").hidden = !itens.length;   // os totais da semana e do mês estão nos botões do topo do Início
   itens.sort((a, b) => (b[0] === "vencido") - (a[0] === "vencido"));   // o que já venceu vem primeiro; o resto fica na ordem de sempre
   const sobra = itens.length - ALERTAS_A_VISTA, mais = $("btnTodosAlertas");
