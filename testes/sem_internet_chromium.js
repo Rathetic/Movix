@@ -31,7 +31,11 @@ const srv = https.createServer({ key: fs.readFileSync(dir + "/k"), cert: fs.read
   igual("cópia incompleta não é guardada", [(quebrado = "/nav.js", await guardar(p)), (quebrado = "", await p.evaluate(async () => (await caches.keys()).length))], ["arquivo indisponivel", 0]);
   misto = "/sync.js"; igual("arquivos de publicações diferentes não são guardados juntos", await guardar(p), "publicacoes diferentes"); misto = "";
   igual("guarda a cópia completa", await guardar(p), "guardada"); pedidos = []; igual("mesma versão: não baixa de novo", [await guardar(p), pedidos], ["ja guardada", ["/index.html"]]);
-  await p.evaluate(() => { location.hash = "#/financeiro"; }); igual("grava com internet", await reg(p, "Com rede", "10"), [1, ""]); await p.close();
+  await p.evaluate(() => { location.hash = "#/financeiro"; }); igual("grava com internet", await reg(p, "Com rede", "10"), [1, ""]);
+  const foto = (arq) => p.evaluate((s) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i.naturalWidth > 0); i.onerror = () => ok(false); i.src = s; }), "img/" + arq);
+  await p.close(); p = await abrir(c); const cdp = await c.newCDPSession(p); await cdp.send("Network.enable"); await cdp.send("Network.clearBrowserCache");   // o celular descarta o cache comum quando quer
+  noAr = false; igual("a internet caiu com o app aberto: a foto da tela que ainda não foi aberta aparece", await foto("tela-garagem.webp"), true);
+  noAr = true; await p.close();
   noAr = false; p = await abrir(c); igual("abre sem internet, com os dados", [await versao(p), await p.evaluate(() => movimentacoes.length)], ["v1", 1]);
   igual("a guarda das abas funciona sem internet", await p.evaluate(async () => (await navigator.locks.query()).held.length > 0), true);
   await p.evaluate(() => { location.hash = "#/financeiro"; }); igual("grava sem internet", await reg(p, "Sem rede", "20"), [1, ""]);
