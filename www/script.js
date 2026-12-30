@@ -1772,7 +1772,10 @@ function renderizarEstimativas() {
 // (kmAtual agora é calculado por veículo, na seção 6.3)
 
 // Um dígito a mais no km (450000 no lugar de 45000) venceria todos os lembretes: salto grande pede confirmação
-const kmConfirmado = (km) => !(kmAtual() > 0 && km - kmAtual() > KM_SALTO_CONFIRMAR) || confirm(formatarNumero(km) + " km fica " + formatarNumero(arred(km - kmAtual())) + " km acima do último KM deste veículo (" + formatarNumero(kmAtual()) + " km). O número está certo?");
+function kmConfirmado(km, vid = veiculoAtivo) {
+  const ultimo = kmDoVeiculo(vid);
+  return !(ultimo > 0 && km - ultimo > KM_SALTO_CONFIRMAR) || confirm(formatarNumero(km) + " km fica " + formatarNumero(arred(km - ultimo)) + " km acima do último KM deste veículo (" + formatarNumero(ultimo) + " km). O número está certo?");
+}
 
 async function aoSalvarManutencao(ev) {
   ev.preventDefault();
@@ -1793,7 +1796,7 @@ async function aoSalvarManutencao(ev) {
   const erro = await gravarOuDesfazer(() => {
     extras.manutencoes.push(item);
     salvarExtras("manutencoes");
-    if (item.valor > 0) lancarDespesa(item.descricao + " • " + nomeVeiculo(), "Manutenção veicular", item.valor, data, { tipo: "manutencao", id: item.id });
+    if (item.valor > 0) lancarDespesa((nomeManutencao(item) + " • " + nomeVeiculo()).slice(0, 60), "Manutenção veicular", item.valor, data, { tipo: "manutencao", id: item.id });
   });
   if (erro) return aviso("mensagemManut", erro, true);
 
@@ -1953,6 +1956,11 @@ function dadosGrafico() {
   });
 }
 
+// Número do eixo vertical: com passo pequeno mostra as casas (0,5 e 1, não "1" duas vezes); milhões abreviados, para caber na margem
+function rotuloDoEixo(v, passo) {
+  if (Math.abs(v) >= 1e6) return formatarNumero(arred(v / 1e6)) + " mi";
+  return formatarNumero((passo < 2 ? arred(v) : Math.round(v)) || 0);
+}
 function desenharGrafico() {
   const canvas = $("canvasGrafico"), categorias = tipoGrafico === "categorias";
   canvas.hidden = categorias;
@@ -1994,7 +2002,7 @@ function desenharGrafico() {
     const v = min + ((max - min) * i) / 4;
     c.strokeStyle = COR_GRADE; c.fillStyle = COR_TEXTO;
     c.beginPath(); c.moveTo(esq, y(v)); c.lineTo(larg - dir, y(v)); c.stroke();
-    c.fillText(formatarNumero(Math.round(v)), esq - 6, y(v));
+    c.fillText(rotuloDoEixo(v, (max - min) / 4), esq - 6, y(v));
   }
   c.strokeStyle = "#5b4b8a";
   c.beginPath(); c.moveTo(esq, y(0)); c.lineTo(larg - dir, y(0)); c.stroke();
@@ -3241,14 +3249,14 @@ function renderizarAcoesDoCatalogo() {
   mostrarReajuste();
 }
 
-/* Procurar nos atendimentos: serviço, cliente, data, valor, observação ou "a receber". Só mostra; não muda nada. */
+/* Procurar nos atendimentos: serviço, cliente, data, valor, forma de pagamento, profissional, material, observação ou "a receber". Só mostra; não muda nada. */
 const filtroAtend = { texto: "", mes: "" };
 function filtrarAtendimentos() {
   const palavras = semAcento(filtroAtend.texto).replace(/r\$/g, " ").split(/\s+/).filter(Boolean);
   return extras.atendimentos.filter((a) => {
     if (filtroAtend.mes && a.data.slice(0, 7) !== filtroAtend.mes) return false;
     if (!palavras.length) return true;
-    const alvo = semAcento([a.nome, nomeDoCliente(a.clienteId), formatarData(a.data), formatarMoeda(a.valor), a.valor.toFixed(2), a.brinde ? "brinde" : "", a.recebido === false ? "a receber" : "", a.observacao || ""].join(" "));
+    const alvo = semAcento([a.nome, nomeDoCliente(a.clienteId), formatarData(a.data), formatarMoeda(a.valor), a.valor.toFixed(2), a.valor.toFixed(2).replace(".", ","), typeof textoProDoAtendimento === "function" ? textoProDoAtendimento(a) : "", a.brinde ? "brinde" : "", a.recebido === false ? "a receber" : "", a.observacao || ""].join(" "));
     return palavras.every((p) => alvo.includes(p));
   });
 }
@@ -5577,7 +5585,7 @@ function perguntaExcluirMovimentacao(m) {
   const base = "Excluir esta movimentação?\n\n" + m.descricao + " • " + formatarMoeda(m.valor) + " • " + formatarData(m.data), l = registroLigado(m);
   if (!l) return base;
   const r = l.registro;
-  if (m.origem.tipo === "manutencao") return base + "\n\nTambém será excluída a manutenção ligada a ela: " + r.descricao + " (" + formatarNumero(r.km) + " km)" + (r.proxKm !== undefined || r.proxData ? ", com o lembrete da próxima." : ".");
+  if (m.origem.tipo === "manutencao") return base + "\n\nTambém será excluída a manutenção ligada a ela: " + nomeManutencao(r) + " (" + formatarNumero(r.km) + " km)" + (r.proxKm !== undefined || r.proxData ? ", com o lembrete da próxima." : ".");
   if (m.origem.tipo === "combustivel") return base + "\n\nTambém será excluído o abastecimento ligado a ela (km " + formatarNumero(r.kmInicial) + " a " + formatarNumero(r.kmFinal) + "), que sai do histórico e do consumo do veículo.";
   if (m.origem.tipo === "servico") return base + "\n\nTambém será excluído o atendimento ligado a ela: " + r.nome + (nomeDoCliente(r.clienteId) ? " de " + nomeDoCliente(r.clienteId) + " (sai do histórico e dos selos do cliente)" : "") + ".";
   if (m.origem.tipo === "turno") { const f = fonteDoTurno(r.id); return base + "\n\nO turno continua registrado na Jornada, sem ganho lançado." + (f ? " O valor deixa de contar no saldo a receber de " + f.nome + "." : ""); }
