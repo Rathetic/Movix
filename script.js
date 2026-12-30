@@ -2192,6 +2192,7 @@ async function aoSalvarTurno(ev) {
 function soltarFormularioDoTurno() {
   pausaPendente = 0;
   prefillTurno = null;
+  marcarSemFonte("fonteTurno", false);                // o próximo turno volta a vir com a fonte padrão
   ["ganhosTurno", "entregasTurno", "kmTurno"].forEach((id) => { $(id).value = ""; });
 }
 
@@ -3266,7 +3267,7 @@ function precosReajustados(pct, passo) {
   return servicosAtivos().filter((s) => s.preco > 0).map((s) => {
     const cheio = arred(s.preco * (1 + pct / 100)), redondo = arred(Math.round(cheio / passo) * passo);
     return { s, novo: redondo > 0 ? redondo : cheio };
-  }).filter((x) => x.novo !== x.s.preco && x.novo <= 1000000);
+  }).filter((x) => (pct > 0 ? x.novo > x.s.preco : x.novo < x.s.preco) && x.novo <= 1000000);      // o arredondamento nunca vira o sentido: aumento não baixa preço
 }
 const reajusteDaTela = () => precosReajustados(parseFloat($("reajustePct").value), Number($("reajusteArredondar").value));
 function mostrarReajuste() {
@@ -3327,13 +3328,20 @@ function renderizarAtalhosDeServico() {
     return b;
   }));
 }
+// Outro atendimento vai entrar no formulário: materiais, pagamento e observação do que estava na tela não passam para ele
+function limparSobrasDoAtendimento() {
+  $("atendObs").value = "";
+  $("atendRecebido").checked = true;
+  if (typeof limparPagamento === "function") limparPagamento();
+  if (typeof limparMateriaisDoAtendimento === "function") limparMateriaisDoAtendimento();
+}
 // Preenche o formulário com o mesmo serviço, cliente e preço, na data de hoje. A pessoa confere e registra
 function repetirAtendimento(id) {
   const a = extras.atendimentos.find((x) => x.id === id);
   if (!a) return;
   if (typeof soltarHorario === "function") soltarHorario();
   if (typeof soltarOrcamento === "function") soltarOrcamento();
-  liberarAtendimento();
+  liberarAtendimento(); limparSobrasDoAtendimento();
   aviso("mensagemAtendimento", "", false);
   const noCatalogo = servicosAtivos().some((s) => s.id === a.servicoId);
   $("atendServico").value = noCatalogo ? a.servicoId : AVULSO;
@@ -3532,7 +3540,7 @@ function renderizarClientes() {
   const hist = $("listaHistoricoCliente");
   hist.innerHTML = "";
   if (!atend.length) listaVazia(hist, "Nenhum atendimento ligado a este cliente.");
-  emPartes(hist, atend, (a) => criarItem("ganho com-acoes", a.nome, formatarData(a.data) + (a.brinde ? " • 🎁 brinde" : "") + (a.desconto > 0 ? " • desconto de " + formatarMoeda(a.desconto) : ""), formatarMoeda(a.valor)));
+  emPartes(hist, atend, (a) => criarItem("ganho com-acoes", a.nome, formatarData(a.data) + (a.brinde ? " • 🎁 brinde" : "") + (a.recebido === false ? " • a\u00a0receber" : "") + (a.desconto > 0 ? " • desconto de " + formatarMoeda(a.desconto) : ""), formatarMoeda(a.valor)));
 }
 
 function iniciarClientes() {
@@ -4781,6 +4789,7 @@ function atividadeJornada() {
 function escolherAtividadeJornada(a) {
   if (!atividadeValida(a) || turnoAtual) return;   // durante o turno a atividade não muda
   gravarPreferencia(CHAVE_ATIVIDADE, a);
+  marcarSemFonte("fonteTurno", false);
   fonteAoVivoEscolhida = undefined;                 // a lista de fontes muda: volta para a padrão da atividade
   atualizarExtras();
 }
@@ -5173,14 +5182,16 @@ function preencherSelectFontes(id, escolhido, atividade) {
   sel.innerHTML = "";
   const nenhuma = el("option", "", "Sem fonte"); nenhuma.value = ""; sel.append(nenhuma);
   fontesDaAtividade(a).forEach((f) => { const o = el("option", "", f.nome); o.value = f.id; sel.append(o); });   // só as da atividade (e as antigas)
-  const padrao = fontePadrao(a);
+  const padrao = escolhido === undefined && sel.dataset.semFonte ? null : fontePadrao(a);      // "Sem fonte" escolhido de propósito: não volta para a padrão
   sel.value = [...sel.options].some((o) => o.value === atual && atual !== "") ? atual : padrao ? padrao.id : "";
 }
 // Escolha guardada num turno: fonteId de uma fonte = ela (se ainda ativa); "" = "Sem fonte" de propósito; ausente = padrão
 function escolherFonteNoSelect(id, fonteId) {
   preencherSelectFontes(id, typeof fonteId === "string" ? fonteId : "");
   if (fonteId === "" && $(id)) $(id).value = "";
+  marcarSemFonte(id, fonteId === "");
 }
+function marcarSemFonte(id, sim) { if (!$(id)) return; if (sim) $(id).dataset.semFonte = "1"; else delete $(id).dataset.semFonte; }
 // Fonte do turno ao vivo: antes de iniciar, o que a pessoa escolheu no select (undefined = ainda não mexeu: vale a
 // padrão); com o turno em andamento, a gravada nele. Trocar durante o turno é a substituição por turno.
 let fonteAoVivoEscolhida;
@@ -5382,7 +5393,7 @@ function iniciarRecebimentos() {
   if ($("fonteCalc")) $("fonteCalc").addEventListener("change", mostrarCamposCalcFonte);
   if ($("btnMaisTarifa")) $("btnMaisTarifa").addEventListener("click", adicionarCampoTarifa);
   if ($("blocoAtividade")) $("blocoAtividade").addEventListener("click", (e) => { const b = e.target.closest("[data-atividade]"); if (b) escolherAtividadeJornada(b.dataset.atividade); });
-  ["fonteTurno", "fonteResumo"].forEach((id) => { if ($(id)) $(id).addEventListener("change", () => aoTrocarFonteDoTurno(id)); });
+  ["fonteTurno", "fonteResumo"].forEach((id) => { if ($(id)) $(id).addEventListener("change", () => { marcarSemFonte(id, $(id).value === ""); aoTrocarFonteDoTurno(id); }); });
   mostrarCamposCalcFonte();
   $("formFonte").addEventListener("submit", aoCriarFonte);
   $("formPagamentoFonte").addEventListener("submit", aoRegistrarPagamentoFonte);

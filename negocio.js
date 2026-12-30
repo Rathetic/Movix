@@ -121,7 +121,7 @@ let materiaisEscolhidos = [];
 const podeUsarMateriais = () => recursoLiberado("produtos") && ativosDe("produtos").length > 0;
 const podeComissionar = () => recursoLiberado("comissoes") && ativosDe("profissionais").length > 0;
 
-function limparMateriaisDoAtendimento() { materiaisEscolhidos = []; mostrarMateriaisEscolhidos(); }
+function limparMateriaisDoAtendimento() { materiaisEscolhidos = []; $("atendMaterial").value = ""; $("atendMaterialQtd").value = ""; mostrarMateriaisEscolhidos(); }
 function mostrarMateriaisEscolhidos() {
   const ul = $("listaAtendMateriais");
   if (!ul) return;
