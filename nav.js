@@ -168,25 +168,36 @@
     ["Metas", "objetivo semanal mensal", "#/financeiro", "blocoMetas"],
     ["Contas que se repetem", "aluguel internet parcela financiamento boleto fixa", "#/financeiro", "cardContas"],
     ["Histórico de movimentações", "extrato procurar buscar excluir", "#/financeiro", "filtrosHistorico"],
-    ["Registrar atendimento", "servico cliente recibo", "#/servicos", "formAtendimento"],
+    ["Resumo do Financeiro", "relatorio lucro sobra semana mes", "#/financeiro", "relatorio"],
+    ["Enviar resumo", "whatsapp mandar compartilhar contador", "#/financeiro", "recEnviarResumo"],
+    ["Desempenho", "media comparar melhor dia ontem", "#/inicio", "recDesempenho"],
+    ["Registrar atendimento", "servico cliente recibo pix cartao taxa dinheiro", "#/servicos", "formAtendimento"],
     ["Meus serviços e preços", "catalogo tabela reajuste valor", "#/servicos", "listaServicos"],
-    ["Marcar horário", "agenda agendar", "#/agenda", "formAgenda"],
+    ["Produtos e estoque", "produto venda vender compra perda material", "#/servicos", "cardProdutos"],
+    ["Comissões", "comissao profissional funcionario equipe", "#/servicos", "cardComissoes"],
+    ["Marcar horário", "agenda agendar lembrete", "#/agenda", "formAgenda"],
     ["Horários livres", "agenda vaga disponivel", "#/agenda", "textoLivres"],
     ["Atendimentos a receber", "fiado pendente cobrar divida", "#/recebimentos", "totalAtendAReceber"],
     ["Fidelidade", "selo brinde cartao", "#/clientes", "recFidelidade"],
     ["Combustível", "abastecer abastecimento gasolina alcool etanol posto litro", "#/garagem/combustivel"],
     ["Manutenção", "oleo revisao oficina pneu lembrete", "#/garagem/manutencao"],
-    ["Turno e jornada", "entrega corrida iniciar encerrar horas", "#/jornada"],
-    ["Calcular frete", "distancia km orcamento viagem", "#/frete"]
+    ["Outras despesas do veículo", "pedagio multa ipva documento licenciamento aluguel financiamento", "#/garagem", "formDespesaVeiculo"],
+    ["Atualizar o km do veículo", "hodometro quilometragem", "#/garagem", "formHodometro"],
+    ["Álcool ou gasolina?", "etanol flex compensa", "#/garagem/combustivel", "recFlex"],
+    ["Turno e jornada", "entrega corrida iniciar encerrar horas pausa pausar gps", "#/jornada"],
+    ["Calcular frete", "distancia km orcamento viagem", "#/frete"],
+    ["Excluir a conta", "apagar encerrar", "#/conta", "blocoExcluirConta"]
   ];
-  const SINONIMOS = { assistente: "pergunta duvida ia", ferramentas: "orcamento calculadora conta oficio", clientes: "contato telefone", recebimentos: "fonte pagamento repasse", graficos: "relatorio evolucao", garagem: "carro moto veiculo km", cofrinho: "guardar poupar economia objetivo", recordes: "melhor dia", planos: "pro assinatura", conta: "login senha sair sincronizar perfil profissao entrar", backup: "exportar importar planilha copia restaurar", ajuda: "suporte duvida como", sobre: "versao politica privacidade termos" };
+  const SO_SE_APARECE = ["cardProdutos", "cardComissoes", "blocoExcluirConta"];   // do PRO ou de quem entrou na conta: escondido, não há para onde levar
+  const estaEscondido = (id) => { const b = porId(id); return !b || Boolean(b.closest("[hidden]")); };
+  const SINONIMOS = { assistente: "pergunta duvida ia", ferramentas: "orcamento calculadora conta oficio", clientes: "contato telefone", recebimentos: "fonte pagamento repasse", graficos: "relatorio evolucao", garagem: "carro moto veiculo km placa consumo", cofrinho: "guardar poupar economia objetivo", recordes: "melhor dia", planos: "pro assinatura assinar cancelar", conta: "login senha sair sincronizar perfil profissao entrar modulos", backup: "exportar importar planilha excel copia restaurar", ajuda: "suporte duvida como instalar", sobre: "versao politica privacidade termos" };
   const simples = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   function procurarFuncao() {
     const palavras = simples(porId("buscaMais").value).split(/\s+/).filter(Boolean), caixa = porId("achadosMais"), grade = porId("menuMais").querySelector(".mais-grade");
     grade.hidden = palavras.length > 0; caixa.hidden = !palavras.length; caixa.replaceChildren();
     if (!palavras.length) return;
     const telas = Array.from(grade.querySelectorAll("a[data-rota]")).filter((a) => !a.hidden && !moduloDesligado(a.dataset.rota)).map((a) => [a.textContent.trim(), SINONIMOS[a.dataset.rota] || "", a.getAttribute("href")]);
-    const achadas = telas.concat(FUNCOES.filter((f) => !moduloDesligado(f[2].slice(2).split("/")[0]) && !(f[3] === "recFidelidade" && moduloDesligado("fidelidade"))))
+    const achadas = telas.concat(FUNCOES.filter((f) => !moduloDesligado(f[2].slice(2).split("/")[0]) && !(f[3] === "recFidelidade" && moduloDesligado("fidelidade")) && !(SO_SE_APARECE.includes(f[3]) && estaEscondido(f[3]))))
       .filter((f) => { const alvo = simples(f[0] + " " + f[1]).split(/\s+/); return palavras.every((p) => alvo.some((x) => x.startsWith(p))); });
     const peloNome = (f) => (simples(f[0]).startsWith(palavras.join(" ")) ? 0 : 1);
     achadas.sort((a, b) => peloNome(a) - peloNome(b)).slice(0, 8).forEach(([nome, , href, bloco]) => {

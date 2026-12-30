@@ -161,10 +161,21 @@ function formularioDoMes({ conta, mes, vence }) {
   });
   return f;
 }
+// O primeiro mês sugerido é o atual. Virou o mês com o app aberto: a lista acompanha, menos se a pessoa já começou a preencher
+let mesDaLista = "";
+function preencherPrimeiroMes(atual) {
+  const sel = $("contaInicio");
+  if (atual === mesDaLista || (mesDaLista && (sel.value !== mesDaLista || ["contaNome", "contaValor", "contaDia"].some((id) => $(id).value.trim() !== "")))) return;
+  mesDaLista = atual;
+  sel.innerHTML = "";
+  for (let n = -MESES_ATRAS; n <= 12; n++) { const mes = somarMeses(atual, n), o = el("option", "", nomeDoMes(mes).replace(/^./, (l) => l.toUpperCase())); o.value = mes; sel.append(o); }
+  sel.value = atual;
+}
 function renderizarContas() {
   const aLancar = $("listaContasAbertas");
   if (!aLancar) return;
   const hoje = dataParaTexto(new Date()), atual = hoje.slice(0, 7), abertas = [...contasEmAberto(), ...contasDaVirada()], lista = $("listaContas"), ids = new Set(movimentacoes.map((m) => m.id));
+  preencherPrimeiroMes(atual);
   aLancar.innerHTML = "";
   emPartes(aLancar, abertas, (x) => {
     const { conta, mes, vence } = x, chave = conta.id + "|" + mes, nome = conta.nome + parcelaDe(conta, mes);
@@ -225,9 +236,6 @@ if ($("formConta")) {
     $("contaCategoria").append(og);
   });
   $("contaCategoria").value = "Moradia";
-  const mesAtual = dataParaTexto(new Date()).slice(0, 7);
-  for (let n = -MESES_ATRAS; n <= 12; n++) { const mes = somarMeses(mesAtual, n), o = el("option", "", nomeDoMes(mes).replace(/^./, (l) => l.toUpperCase())); o.value = mes; $("contaInicio").append(o); }
-  $("contaInicio").value = mesAtual;
   $("formConta").addEventListener("submit", aoCadastrarConta);
   window.addEventListener("hashchange", () => { if (location.hash === "#/financeiro") renderizarContas(); });      // o dia pode ter virado
   renderizarContas();

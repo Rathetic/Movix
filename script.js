@@ -1261,8 +1261,8 @@ function importarBackup(arquivo) {
     atualizarTela();
     document.dispatchEvent(new CustomEvent("movix:backup-importado", { detail: { texto: leitor.result, adicionados, ignorados } }));
     mostrarAvisoBackup(
-      adicionados + " movimentações importadas" +
-      (ignorados > 0 ? " (" + ignorados + " ignoradas: repetidas ou inválidas)." : ".") +
+      adicionados + (adicionados === 1 ? " movimentação importada" : " movimentações importadas") +
+      (ignorados > 0 ? " (" + ignorados + (ignorados === 1 ? " ignorada: repetida ou inválida)." : " ignoradas: repetidas ou inválidas).") : ".") +
       (outros > 0 ? " Também " + (outros === 1 ? "entrou 1 registro" : "entraram " + outros + " registros") + " das outras telas (clientes, serviços, garagem, turnos e o que mais havia no arquivo)." : "") +
       (falhaRemuneracao ? " A remuneração não foi importada porque não foi possível gravar a configuração neste aparelho." : ""),
       falhaRemuneracao
@@ -1790,7 +1790,7 @@ async function aoSalvarManutencao(ev) {
   if (!kmConfirmado(km)) return aviso("mensagemManut", "Confira a quilometragem. Nada foi registrado.", true);
 
   const item = { id: gerarId(), tipo, descricao: desc || tipo, valor: arred(valor), km, data, veiculoId: veiculoAtivo };
-  if (isFinite(intervaloKm) && intervaloKm > 0) item.proxKm = km + intervaloKm;
+  if (isFinite(intervaloKm) && intervaloKm > 0) item.proxKm = (km > 0 ? km : kmAtual()) + intervaloKm;      // km 0 = a pessoa não sabia: conta do km atual, senão o aviso já nasceria vencido
   if (proxData) item.proxData = proxData;
 
   const erro = await gravarOuDesfazer(() => {
@@ -1807,6 +1807,8 @@ async function aoSalvarManutencao(ev) {
 
 // Nome nas listas: o tipo escolhido e a descrição ("Pneus: traseiro"). Registros antigos sem descrição têm só o tipo
 const nomeManutencao = (m) => (!m.tipo || m.tipo === "Outra" || m.tipo === m.descricao ? m.descricao : m.tipo + ": " + m.descricao);
+
+const kmDaManutencao = (m) => (m.km > 0 ? formatarNumero(m.km) + " km" : "km não informado");
 
 // Considera só a manutenção mais recente de cada tipo e verifica se o lembrete venceu
 function calcularLembretes() {
@@ -1848,7 +1850,7 @@ function prepararManutencao(m) {
   if (kmAtual() > 0) $("kmManut").value = kmAtual();
   $("dataManut").value = dataParaTexto(new Date());
   // o próximo aviso vem com o mesmo intervalo do anterior: sem isso, registrar "Já fiz" apagava o lembrete
-  const passoKm = arred(m.proxKm - m.km), passoDias = m.proxData && m.data ? Math.round((dataDoTexto(m.proxData) - dataDoTexto(m.data)) / 86400000) : 0;
+  const passoKm = m.km > 0 ? arred(m.proxKm - m.km) : 0, passoDias = m.proxData && m.data ? Math.round((dataDoTexto(m.proxData) - dataDoTexto(m.data)) / 86400000) : 0;
   $("lembreteKm").value = passoKm > 0 ? passoKm : "";
   $("lembreteData").value = passoDias > 0 ? deslocar(dataParaTexto(new Date()), passoDias) : "";
   $("formManutencao").scrollIntoView({ block: "center" });
@@ -1896,7 +1898,7 @@ function renderizarManutencao() {
   const doVeiculo = extras.manutencoes.filter((m) => m.veiculoId === veiculoAtivo);
   if (!doVeiculo.length) return listaVazia(hist, "Nenhuma manutenção deste veículo ainda.");
   emPartes(hist, maisRecentes(doVeiculo), (m) => criarItem(
-    "neutro", nomeManutencao(m), formatarData(m.data) + " • " + formatarNumero(m.km) + " km", formatarMoeda(m.valor),
+    "neutro", nomeManutencao(m), formatarData(m.data) + " • " + kmDaManutencao(m), formatarMoeda(m.valor),
     () => removerExtra("manutencoes", m.id), perguntaExcluirComDespesa("esta manutenção", "manutencao", m.id), () => editarRegistro("manutencoes", m.id)
   ));
 }
@@ -2755,7 +2757,7 @@ function renderizarHistoricoVeiculo() {
     } else {
       const m = i.r;
       return criarItem("neutro hist-manut", nomeManutencao(m) + " • " + formatarData(m.data),
-        "Manutenção • " + formatarNumero(m.km) + " km" + (lancadosManut.has(m.id) ? " • nas despesas" : ""), formatarMoeda(m.valor));
+        "Manutenção • " + kmDaManutencao(m) + (lancadosManut.has(m.id) ? " • nas despesas" : ""), formatarMoeda(m.valor));
     }
   });
 }
@@ -4557,9 +4559,11 @@ function renderizarDesempenho() {
     const [a, m, d] = k.split("-").map(Number), w = new Date(a, m - 1, d).getDay(), l = dias[k].g - dias[k].d;
     porDia[w].s += l; porDia[w].n++; total += l;
   });
+  // dia trabalhado = entrou dinheiro, houve turno ou atendimento. Dia só com uma conta paga entra na soma, não na quantidade de dias
+  const trabalhados = new Set([...chaves.filter((k) => dias[k].g > 0), ...extras.turnos.map((t) => t.data), ...extras.atendimentos.map((a) => a.data)]).size;
   let melhor = -1;
   porDia.forEach((x, i) => { if (x.n && (melhor < 0 || x.s / x.n > porDia[melhor].s / porDia[melhor].n)) melhor = i; });
-  box.append(linhaInfo("Média de lucro por dia trabalhado", moeda(total / chaves.length)),
+  box.append(linhaInfo("Média de lucro por dia trabalhado", trabalhados ? moeda(total / trabalhados) : "sem dados"),
     linhaInfo("Melhor dia da semana (média)", nomes[melhor] + " • " + moeda(porDia[melhor].s / porDia[melhor].n), "l g"));
 }
 
