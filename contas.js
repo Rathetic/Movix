@@ -69,7 +69,7 @@ const numeroOuNada = (v) => (v === "" || Number.isNaN(v) ? undefined : Number(v)
 async function aoCadastrarConta(ev) {
   ev.preventDefault();
   const msg = (t) => aviso("mensagemConta", t, true);
-  const dados = { nome: $("contaNome").value.trim().slice(0, 50), categoria: $("contaCategoria").value, valor: valorCampo("contaValor"), dia: Number($("contaDia").value), vezes: numeroOuNada($("contaVezes").value.trim()) }, pagas = numeroOuNada($("contaPagas").value.trim()) || 0;
+  const dados = { nome: $("contaNome").value.trim().slice(0, 50), categoria: $("contaCategoria").value, valor: valorCampo("contaValor"), dia: Number($("contaDia").value), vezes: numeroOuNada($("contaVezes").value.trim()) }, pagas = numeroInvalido($("contaPagas")) ? -1 : numeroOuNada($("contaPagas").value.trim()) || 0;
   const erro = erroDaConta(dados) || erroDasPagas(pagas, dados.vezes), primeiro = $("contaInicio").value;
   if (erro) return msg(erro);
   if (!RE_MES.test(primeiro)) return msg("Escolha o primeiro mês.");
