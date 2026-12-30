@@ -28,6 +28,9 @@ function acompanharNoFinanceiro(tipo, id, mudancas) {
   salvarDados();
 }
 
+// Fontes que cabem no turno: as ativas da mesma atividade e a que ele já tem, mesmo desativada
+function fontesParaTrocar(t) { const atual = fonteDoTurno(t.id), l = fontesDaAtividade(atividadeDoTurno(t.id)); return atual && !l.includes(atual) ? [atual, ...l] : l; }
+
 /* Cada editor: lista onde está o registro, título, campos(registro), conferir(valores, registro) => texto do erro ou "", gravar(registro, valores).
    gravar roda dentro de gravarOuDesfazer. Os números chegam como Number (NaN = vazio). */
 const EDITORES = {
@@ -91,6 +94,7 @@ const EDITORES = {
       return [entradaData("data", "Data de início", t.data), { nome: "inicio", rotulo: "Início", tipo: "time", valor: t.inicio }, { nome: "fim", rotulo: "Término", tipo: "time", valor: t.fim },
         entradaNumero("ganhos", "Ganhos (R$)", t.ganhos), entradaNumero("entregas", rotuloQuantidade(2, atividadeDoTurno(t.id)).replace(/^./, (l) => l.toUpperCase()), t.entregas, "1"),
         entradaNumero("km", "Km rodados (opcional)", t.km, "0.1"),
+        ...(fontesParaTrocar(t).length ? [{ nome: "fonte", rotulo: "Fonte", tipo: "select", valor: (fonteDoTurno(t.id) || { id: "" }).id, opcoes: [["", "Sem fonte"], ...fontesParaTrocar(t).map((f) => [f.id, f.nome])] }] : []),
         ...(lancado ? [{ nome: "categoria", rotulo: "Categoria do ganho lançado", tipo: "select", valor: lancado.categoria, opcoes: [...new Set([...CATEGORIAS.ganho, lancado.categoria])] }] : [])];
     },
     conferir: (v, t) => (!v.inicio || !v.fim ? "Informe início e término." : v.inicio === v.fim && t.inicio !== t.fim ? "Início e término não podem ser iguais." : !valorOk(v.ganhos) ? "Informe os ganhos do turno." : !Number.isInteger(v.entregas) || v.entregas < 0 ? "Informe a quantidade (número inteiro)."
@@ -104,7 +108,13 @@ const EDITORES = {
       Object.assign(t, { data: v.data, ganhos: arred(v.ganhos), entregas: v.entregas });
       if (Number.isFinite(v.km)) t.km = v.km; else delete t.km;
       salvarExtras("turnos");
-      acompanharNoFinanceiro("turno", t.id, { valor: t.ganhos, data: t.data, ...(v.categoria ? { categoria: v.categoria } : {}) });
+      const lancado = movimentacaoDoTurno(t.id), sugerida = categoriaDoTurno(t.id);
+      let categoria = v.categoria;
+      if (v.fonte !== undefined && v.fonte !== (fonteDoTurno(t.id) || { id: "" }).id) {
+        definirFonteDoTurno(t.id, v.fonte, atividadeDoTurno(t.id));
+        if (lancado && lancado.categoria === sugerida && categoria === sugerida) categoria = categoriaDoTurno(t.id);      // era a da fonte antiga: segue a nova
+      }
+      acompanharNoFinanceiro("turno", t.id, { valor: t.ganhos, data: t.data, ...(categoria ? { categoria } : {}) });
     }
   },
   atendimentos: {
@@ -114,6 +124,7 @@ const EDITORES = {
       ...(a.brinde || !moduloAtivo("clientes") || !extras.clientes.length ? [] : [{ nome: "cliente", rotulo: "Cliente (opcional)", tipo: "select", valor: nomeDoCliente(a.clienteId) ? a.clienteId : "",
         opcoes: [["", "Sem cliente"], ...clientesOrdenados().map((c) => [c.id, c.nome])] }]),       // o brinde foi ganho por aquele cliente: não troca
       ...(a.brinde ? [] : [entradaNumero("valor", "Valor cobrado (R$)", a.valor)]),       // brinde é sempre de valor zero
+      ...(a.brinde || !(a.valor > 0) ? [] : [{ nome: "situacao", rotulo: "O cliente já pagou?", tipo: "select", valor: a.recebido === false ? "receber" : "recebido", opcoes: [["recebido", "Sim, já recebi"], ["receber", "Não, está a receber"]] }]),
       ...(a.brinde || a.recebido === false ? [] : [{ nome: "pagamento", rotulo: "Como o cliente pagou", tipo: "select", valor: pagamentoDe(a), opcoes: [["", "Não informado"], ...Object.entries(FORMAS_PAGAMENTO)] },
         entradaNumero("taxa", "Taxa do cartão (%), se foi no cartão", taxaDe(a) || undefined)]),
       entradaTexto("observacao", "Observação (opcional)", a.observacao, { max: 120 })],
@@ -128,6 +139,7 @@ const EDITORES = {
         if (v.pagamento) a.pagamento = v.pagamento; else delete a.pagamento;
         if (FORMAS_COM_TAXA.includes(v.pagamento) && v.taxa > 0) a.taxa = v.taxa; else delete a.taxa;
       }
+      if (v.situacao === "receber") { a.recebido = false; delete a.pagamento; delete a.taxa; } else if (v.situacao === "recebido") delete a.recebido;
       if (!(a.valor > 0)) delete a.recebido;                    // sem valor, nada a receber
       if (v.observacao) a.observacao = v.observacao; else delete a.observacao;
       salvarExtras("atendimentos");

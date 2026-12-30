@@ -360,7 +360,7 @@ function registrarDoOrcamento(id) {
   if (!o) return;
   if (h && !horarioAtendido(h)) return registrarHorario(h.id);           // já está na agenda: o horário também fica atendido
   const s = servicoDoOrcamento(o), c = clienteDoOrcamento(o);
-  soltarHorario(); liberarAtendimento();
+  soltarHorario(); liberarAtendimento(); limparSobrasDoAtendimento();
   aviso("mensagemAtendimento", "", false);
   $("atendServico").value = s ? s.id : AVULSO; aoEscolherServicoAtendimento();
   if (!s) $("atendNome").value = tituloDoOrcamento(o);

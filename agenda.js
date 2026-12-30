@@ -198,7 +198,7 @@ async function copiarLivres() {
 function registrarHorario(id) {                 // abre o formulário de Serviços já preenchido
   const h = extras.agenda.find((x) => x.id === id);
   if (!h || horarioAtendido(h)) return;
-  liberarAtendimento();
+  liberarAtendimento(); limparSobrasDoAtendimento();
   aviso("mensagemAtendimento", "", false);
   horarioEmRegistro = id;
   const noCatalogo = servicosAtivos().some((s) => s.id === h.servicoId);
