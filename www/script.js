@@ -92,6 +92,44 @@ function formatarData(texto) {
   return `${dia}/${mes}/${ano}`;
 }
 
+// Campos de número. Com type="number" quem lê é o navegador: "1.234,50" virava 1,23 e, com ele em inglês, "25,00" virava 2500.
+// Por isso o app lê o texto. O resultado tem ponto ("1.234,56" -> "1234.56"); vazio continua ""; o que não é número vira "inválido",
+// que nenhuma conta aceita (não é "", para não passar por campo em branco). Um ponto só, seguido de três algarismos, é milhar: "1.234" -> "1234".
+// Exceção: nos campos com tresCasas (litros, km por litro, preço da bomba, medidas), "5.899" continua 5,899.
+function textoParaNumero(texto, tresCasas) {
+  const t = String(texto).replace(/^\s*(R\$)?\s*|\s+$/g, "");
+  if (t === "") return "";
+  let n = t;
+  if (/^-?\d{1,3}(\.\d{3})+,\d*$/.test(t) || /^-?\d{1,3}(\.\d{3}){2,}$/.test(t)) n = t.replace(/\./g, "").replace(",", ".");   // 1.234,56
+  else if (/^-?\d{1,3}(,\d{3})+\.\d*$/.test(t) || /^-?\d{1,3}(,\d{3}){2,}$/.test(t)) n = t.replace(/,/g, "");                  // 1,234.56
+  else if (!tresCasas && /^-?[1-9]\d{0,2}\.\d{3}$/.test(t)) n = t.replace(".", "");                                          // 1.234
+  else n = t.replace(",", ".");
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(n)) return "inválido";
+  return n.replace(/^(-?)\./, "$10.").replace(/\.$/, "");
+}
+const CAMPOS_TRES_CASAS = ["consumo", "precoLitro", "litrosCombDespesa", "fretePrecoKm", "flexAlcool", "flexGasolina", "editar-litros", "fer-litro", "fer-consumo", "fer-tarifa", "fer-largura", "fer-altura", "fer-comprimento", "fer-vaos", "fer-caixa"];
+const valorNativo = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+// O resto do app lê e escreve .value como antes (com ponto); só a tela mostra a vírgula. Campo criado por código: dê o id antes de chamar.
+function campoNumero(campo, tresCasas = CAMPOS_TRES_CASAS.includes(campo.id)) {
+  const inicial = valorNativo.get.call(campo);
+  campo.type = "text"; campo.autocomplete = "off"; campo.dataset.numero = "1";
+  Object.defineProperty(campo, "value", {
+    configurable: true, enumerable: true,
+    get() { return textoParaNumero(valorNativo.get.call(this), tresCasas); },
+    set(v) { const t = v === null || v === undefined ? "" : String(v); valorNativo.set.call(this, /^-?\d+\.\d+$/.test(t) ? t.replace(".", ",") : t); }
+  });
+  campo.value = inicial;
+  return campo;
+}
+const ehCampoNumero = (c) => Boolean(c && c.dataset && c.dataset.numero === "1");
+const numeroInvalido = (c) => ehCampoNumero(c) && c.value === "inválido";
+const NUMERO_INVALIDO = "Confira o número digitado. Exemplo: 1234,56";
+document.querySelectorAll('input[type="number"]').forEach((c) => campoNumero(c));
+document.addEventListener("beforeinput", (e) => {      // como no type="number": tecla que não é de número não entra
+  if (ehCampoNumero(e.target) && e.inputType === "insertText" && e.data && /[^\d.,-]/.test(e.data)) e.preventDefault();
+}, true);
+document.addEventListener("change", (e) => { if (numeroInvalido(e.target)) toast(NUMERO_INVALIDO, true); }, true);
+
 // Gera um identificador único para cada registro
 function gerarId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -2248,7 +2286,7 @@ function renderizarObjetivos() {
     barra.append(cheio);
 
     const campo = el("input");
-    campo.type = "number"; campo.min = "0.01"; campo.step = "0.01"; campo.placeholder = "Valor (R$)"; campo.inputMode = "decimal"; campo.setAttribute("aria-label", "Valor para " + o.nome);
+    campoNumero(campo); campo.placeholder = "Valor (R$)"; campo.inputMode = "decimal"; campo.setAttribute("aria-label", "Valor para " + o.nome);
     const guardar = el("button", "btn-secundario", "+ Guardar");
     const retirar = el("button", "btn-secundario", "− Retirar");
     const excluir = el("button", "btn-excluir", "Excluir"), editar = el("button", "btn-editar", "Editar"), ritmo = el("p", "dica cof-ritmo"), atalhos = el("div", "cof-atalhos");
@@ -3003,7 +3041,7 @@ async function aoAdicionarServico(ev) {
   if (erro) return aviso("mensagemServico", erro, true);
   $("servicoNome").value = ""; $("servicoPreco").value = ""; if ($("servicoDescricao")) $("servicoDescricao").value = "";
   aviso("mensagemServico", "Serviço adicionado!", false);
-  renderizarServicos();
+  atualizarTela();                                // a Fidelidade e os orçamentos também oferecem os serviços
   $("atendServico").value = novo.id; aoEscolherServicoAtendimento();
 }
 async function alternarServico(id) {             // desativar tira da lista de escolha; o histórico continua igual
@@ -3011,7 +3049,7 @@ async function alternarServico(id) {             // desativar tira da lista de e
   if (!x) return;
   const erro = await gravarOuDesfazer(() => { x.ativo = x.ativo === false; salvarExtras("servicos"); });
   if (erro) return toast(erro, true);
-  renderizarServicos();
+  atualizarTela();
 }
 function soltarDaAgenda(campo, id) {              // os horários marcados continuam, sem o vínculo com o que foi excluído
   const ligados = extras.agenda.filter((h) => h[campo] === id);
@@ -3029,7 +3067,7 @@ async function excluirServico(id) {              // sai do catálogo; os atendim
     soltarDaAgenda("servicoId", id);
   });
   if (erro) return toast(erro, true);
-  renderizarServicos();
+  atualizarTela();
   toast("Serviço excluído. Os atendimentos já registrados continuam.");
 }
 
@@ -3091,6 +3129,7 @@ async function registrarAtendimento() {      // devolve true só depois da confi
   if (!nome) return aviso("mensagemAtendimento", "Dê um nome ao serviço avulso.", true);
   if (![precoTabela, desconto, valor].every(valorValido)) return aviso("mensagemAtendimento", "Informe valores válidos (zero ou maiores).", true);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return aviso("mensagemAtendimento", "Informe a data do atendimento.", true);
+  if (typeof incluirMaterialEscolhido === "function" && !incluirMaterialEscolhido()) return;
   const cliente = moduloAtivo("clientes") ? extras.clientes.find((c) => c.id === $("atendCliente").value) : null;
   const brinde = Boolean(cliente && fidelidadeAtiva() && $("atendBrinde").checked);   // etapa 7: brinde = valor zero, sem lançamento
   const progBrinde = brinde ? programasFidelidade().find((p) => p.id === $("atendBrindePrograma").value) : null;
@@ -4825,8 +4864,8 @@ function marcarPreenchidoPeloApp(c, sim) {
 }
 function linhaCalculadora(valor) {
   const linha = el("div", "calc-linha"), q = el("input", "calc-qtd"), x = el("span", "calc-x", "×"), v = el("input", "calc-valor");
-  q.type = "number"; q.min = "0"; q.step = "1"; q.inputMode = "numeric"; q.placeholder = "Qtd."; q.setAttribute("aria-label", "Quantidade de entregas");
-  v.type = "number"; v.min = "0"; v.step = "0.01"; v.inputMode = "decimal"; v.placeholder = "R$ por entrega"; v.setAttribute("aria-label", "Valor por entrega");
+  campoNumero(q); q.inputMode = "numeric"; q.placeholder = "Qtd."; q.setAttribute("aria-label", "Quantidade de entregas");
+  campoNumero(v); v.inputMode = "decimal"; v.placeholder = "R$ por entrega"; v.setAttribute("aria-label", "Valor por entrega");
   if (typeof valor === "number") v.value = valor;
   linha.append(q, x, v);
   return linha;
@@ -5332,7 +5371,7 @@ function adicionarCampoTarifa() {
   const box = $("fonteTarifas");
   if (!box || box.children.length >= 10) return;
   const i = el("input", "fonte-tarifa");
-  i.type = "number"; i.min = "0"; i.step = "0.01"; i.inputMode = "decimal"; i.placeholder = "R$ por entrega";
+  campoNumero(i); i.inputMode = "decimal"; i.placeholder = "R$ por entrega";
   i.setAttribute("aria-label", "Valor por entrega");
   box.append(i);
 }
@@ -5604,9 +5643,10 @@ function perguntaExcluirMovimentacao(m) {
 const NUMERO_MAX = 9999999.99, DATA_MIN = "2000-01-01", ANOS_A_FRENTE = 10;
 function foraDoLimite(raiz) {
   const hoje = new Date(), dataMax = dataParaTexto(new Date(hoje.getFullYear() + ANOS_A_FRENTE, hoje.getMonth(), hoje.getDate()));
-  for (const c of raiz.querySelectorAll("input[type=number], input[type=date]")) {
+  for (const c of raiz.querySelectorAll("input[data-numero], input[type=date]")) {
     if (c.value === "" || c.disabled || c.closest("[hidden]")) continue;
-    if (c.type === "number" && Math.abs(Number(c.value)) > NUMERO_MAX) return { campo: c, texto: "Número alto demais. O máximo é 9.999.999,99." };
+    if (numeroInvalido(c)) return { campo: c, texto: NUMERO_INVALIDO };      // também o opcional: não some calado
+    if (ehCampoNumero(c) && Math.abs(Number(c.value)) > NUMERO_MAX) return { campo: c, texto: "Número alto demais. O máximo é 9.999.999,99." };
     if (c.type === "date" && (c.value.length !== 10 || c.value < DATA_MIN || c.value > dataMax)) return { campo: c, texto: "Confira o ano da data." };
   }
   return null;

@@ -165,7 +165,7 @@ function abrirConta(id) {
   c.campos.forEach(([campo, rotulo, exemplo, op = {}]) => {
     const d = el("div"), r = el("label", "", rotulo + (op.livre ? ", se tiver" : "")), e = el("input");
     e.id = "fer-" + campo; r.htmlFor = e.id;
-    e.type = "number"; e.min = "0"; e.step = op.inteiro ? "1" : "any"; e.inputMode = op.inteiro ? "numeric" : "decimal"; e.dataset.campo = campo;
+    campoNumero(e); e.inputMode = op.inteiro ? "numeric" : "decimal"; e.dataset.campo = campo;
     e.placeholder = /^[\d.]+$/.test(exemplo) ? "Ex.: " + exemplo.replace(".", ",") : exemplo;
     if (op.padrao !== undefined) e.value = op.padrao;
     d.append(r, e); grade.append(d);
@@ -175,7 +175,7 @@ function abrirConta(id) {
 }
 function resultadoDaConta() {
   const v = {};
-  $("ferConta").querySelectorAll("input").forEach((e) => { v[e.dataset.campo] = e.validity && e.validity.badInput ? -1 : e.value.trim() === "" ? undefined : Number(e.value); });
+  $("ferConta").querySelectorAll("input").forEach((e) => { v[e.dataset.campo] = numeroInvalido(e) ? -1 : e.value.trim() === "" ? undefined : Number(e.value); });
   return fazerConta(contaAberta, v);
 }
 function mostrarConta() {
@@ -232,7 +232,7 @@ function novaLinhaDeItem(i = {}) {
     const d = el("div", "or-" + nome), r = el("label", "", rotulo), e = el("input");
     e.type = tipo; e.dataset.item = nome; e.id = "or-" + nome + "-" + numeroDoItem; r.htmlFor = e.id;
     if (valor !== undefined) e.value = valor;
-    if (tipo === "number") { e.min = "0"; e.step = "any"; e.inputMode = "decimal"; }
+    if (tipo === "number") { campoNumero(e); e.inputMode = "decimal"; }
     Object.assign(e, extra); d.append(r, e); li.append(d); return e;
   };
   const nome = campo("nome", "Serviço ou material", "text", i.nome, { maxLength: 60, placeholder: "Ex.: " + ((ofertaDeServicos()[0]) || "Mão de obra") });
@@ -470,11 +470,11 @@ function renderizarProntos() {
   const lista = ofertaDeServicos(), faltam = lista.filter((n) => !jaTenhoServico(n)), box = $("listaProntos");
   $("cardProntos").hidden = !lista.length || !moduloAtivo("servicos");
   if ($("linkProntos")) $("linkProntos").hidden = !faltam.length;
-  const digitado = new Map([...box.querySelectorAll("li")].map((li) => [li.dataset.nome, [li.querySelector("[type=checkbox]").checked, li.querySelector("[type=number]").value]]));
+  const digitado = new Map([...box.querySelectorAll("li")].map((li) => [li.dataset.nome, [li.querySelector("[type=checkbox]").checked, li.querySelector("[data-numero]").value]]));
   box.replaceChildren(...faltam.map((nome, n) => {
     const li = el("li", "pronto"), r = el("label", "check"), c = el("input"), p = el("input"), [marcado, preco] = digitado.get(nome) || [false, ""];
     li.dataset.nome = nome; c.type = "checkbox"; c.id = "pronto" + n; c.checked = marcado;
-    p.type = "number"; p.min = "0"; p.step = "0.01"; p.inputMode = "decimal"; p.placeholder = "Preço (R$)"; p.value = preco; p.setAttribute("aria-label", "Preço de " + nome + ", em reais"); p.hidden = !marcado;
+    campoNumero(p); p.inputMode = "decimal"; p.placeholder = "Preço (R$)"; p.value = preco; p.setAttribute("aria-label", "Preço de " + nome + ", em reais"); p.hidden = !marcado;
     c.addEventListener("change", () => { p.hidden = !c.checked; if (c.checked) p.focus(); });
     r.append(c, " " + nome); li.append(r, p); return li;
   }));
@@ -485,7 +485,7 @@ async function adicionarProntos() {
   const msg = (t) => aviso("mensagemProntos", t, true), novos = [];
   for (const li of $("listaProntos").querySelectorAll("li")) {
     if (!li.querySelector("[type=checkbox]").checked) continue;
-    const nome = li.dataset.nome, texto = li.querySelector("[type=number]").value.trim(), preco = Number(texto);
+    const nome = li.dataset.nome, texto = li.querySelector("[data-numero]").value.trim(), preco = Number(texto);
     if (texto === "" || !valorValido(preco)) return msg("Coloque o seu preço em " + nome + ".");
     if (!jaTenhoServico(nome)) novos.push({ id: gerarId(), nome, preco: arred(preco), ativo: true });
   }
@@ -496,7 +496,7 @@ async function adicionarProntos() {
   const falha = await gravarOuDesfazer(() => { extras.servicos.push(...novos); salvarExtras("servicos"); });
   $("btnAddProntos").disabled = false;
   if (falha) return msg(falha);
-  renderizarServicos();
+  atualizarTela();
   renderizarProntos();
   aviso("mensagemProntos", novos.length === 1 ? novos[0].nome + " está em Meus serviços." : novos.length + " serviços adicionados em Meus serviços.", false);
 }

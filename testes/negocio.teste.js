@@ -81,7 +81,7 @@ test("dois toques seguidos registram uma venda e um pagamento só", async () => 
 test("atendimento: materiais baixam o estoque, comissão fica pendente; editar o valor e excluir acertam tudo", async () => {
   const a = await abrir({ seed: SEED });
   a.por({ atendServico: "s1" }); a.mudar("atendServico"); a.por({ atendData: HOJE, atendProfissional: "f1", atendMaterial: "p1", atendMaterialQtd: "0.5" });
-  a.ev("aoAdicionarMaterial(); $('atendMaterialQtd').value = '1.5'; aoAdicionarMaterial()");
+  a.ev("aoAdicionarMaterial(); $('atendMaterial').value = 'p1'; $('atendMaterialQtd').value = '1.5'; aoAdicionarMaterial()");
   await a.enviar("formAtendimento");
   const at = a.json("extras.atendimentos[0]"); assert.deepEqual(at.materiais, [{ produtoId: "p1", nome: "Pomada", qtd: 2, custo: 10 }]); assert.deepEqual(at.comissao, { profissionalId: "f1", nome: "João", percentual: 40 });
   const c = () => { const x = a.json("calcularComissoes()[0]"); return [x.gerado, x.pago, x.pendente]; };

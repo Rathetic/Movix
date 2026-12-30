@@ -141,11 +141,14 @@ function aoAdicionarMaterial() {
   if (!(qtd > 0) || qtd > 1000000) return aviso("mensagemAtendimento", "Informe uma quantidade maior que zero.", true);
   const ja = materiaisEscolhidos.find((m) => m.produtoId === p.id);
   if (ja) ja.qtd = arredQtd(ja.qtd + qtd); else materiaisEscolhidos.push({ produtoId: p.id, nome: p.nome, qtd, custo: p.custo });
-  $("atendMaterialQtd").value = "";
+  $("atendMaterialQtd").value = ""; $("atendMaterial").value = "";
   aviso("mensagemAtendimento", "", false);
   liberarAtendimento();
   mostrarMateriaisEscolhidos();
+  return true;
 }
+// Escolheu o material e registrou sem tocar em Adicionar: ele entra junto. false = a quantidade não vale, com o aviso na tela
+function incluirMaterialEscolhido() { return !podeUsarMateriais() || !$("atendMaterial").value || aoAdicionarMaterial() === true; }
 // Chamada pelo registrarAtendimento (script.js): o que acrescentar ao atendimento. Guarda nome, custo e porcentagem DESTE momento.
 function dadosProDoAtendimento() {
   const p = podeComissionar() ? extras.profissionais.find((x) => x.id === $("atendProfissional").value) : null;

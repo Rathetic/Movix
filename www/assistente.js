@@ -434,7 +434,7 @@
     const tipo = document.createElement("select"), categoria = document.createElement("select");
     [["ganho", "Ganho"], ["despesa", "Despesa"]].forEach(([v, t]) => tipo.append(new Option(t, v)));
     tipo.value = r.tipo;
-    const valor = entrada("number", r.valor.toFixed(2), { min: "0.01", step: "0.01", inputMode: "decimal" }), data = entrada("date", r.data, {}), descricao = entrada("text", r.descricao, { maxLength: 60 });
+    const valor = campoNumero(entrada("text", r.valor.toFixed(2), { inputMode: "decimal" })), data = entrada("date", r.data, {}), descricao = entrada("text", r.descricao, { maxLength: 60 });
     const blocoDescricao = par("Descrição", descricao), rotulo = blocoDescricao.firstChild, erro = el("p", "erro"), salvar = el("button", "btn-principal", "Salvar"), cancelar = el("button", "btn-secundario", "Cancelar");
     erro.setAttribute("role", "alert"); salvar.type = "submit"; cancelar.type = "button";
     const pintarCategorias = (escolhida) => {

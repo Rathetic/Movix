@@ -36,7 +36,7 @@ document.querySelectorAll("form").forEach((f) => {
 // Tocar num número já preenchido seleciona tudo: digitar troca o valor em vez de emendar
 document.addEventListener("focusin", (ev) => {
   const c = ev.target;
-  if (c instanceof HTMLInputElement && c.type === "number" && c.value && !c.readOnly) setTimeout(() => { if (document.activeElement === c) c.select(); }, 0);
+  if (ehCampoNumero(c) && c.value && !c.readOnly) setTimeout(() => { if (document.activeElement === c) c.select(); }, 0);
 });
 
 /* ---------- 3. Avisos ---------- */
