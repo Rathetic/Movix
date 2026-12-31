@@ -37,6 +37,12 @@ const semTarifa = (v) => !valoresDaTarifa(v).length && !(v.fixo > 0);
 // Fontes que cabem no turno: as ativas da mesma atividade e a que ele já tem, mesmo desativada
 function fontesParaTrocar(t) { const atual = fonteDoTurno(t.id), l = fontesDaAtividade(atividadeDoTurno(t.id)); return atual && !l.includes(atual) ? [atual, ...l] : l; }
 
+// Quem pode ter feito o atendimento: os profissionais ativos e o que já está nele, mesmo desativado ou excluído
+function profissionaisParaTrocar(a) {
+  const c = comissaoDe(a), l = podeComissionar() ? ativosDe("profissionais") : [];
+  return c && l.length && !l.some((p) => p.id === c.profissionalId) ? [{ id: c.profissionalId, nome: c.nome }, ...l] : l;
+}
+
 /* Cada editor: lista onde está o registro, título, campos(registro), conferir(valores, registro) => texto do erro ou "", gravar(registro, valores).
    aoAbrir(registro), se houver, liga um campo a outro depois que o diálogo é montado.
    gravar roda dentro de gravarOuDesfazer. Os números chegam como Number (NaN = vazio). */
@@ -134,6 +140,8 @@ const EDITORES = {
       ...(a.brinde || !(a.valor > 0) ? [] : [{ nome: "situacao", rotulo: "O cliente já pagou?", tipo: "select", valor: a.recebido === false ? "receber" : "recebido", opcoes: [["recebido", "Sim, já recebi"], ["receber", "Não, está a receber"]] }]),
       ...(a.brinde || a.recebido === false ? [] : [{ nome: "pagamento", rotulo: "Como o cliente pagou", tipo: "select", valor: pagamentoDe(a), opcoes: [["", "Não informado"], ...Object.entries(FORMAS_PAGAMENTO)] },
         entradaNumero("taxa", "Taxa do cartão (%), se foi no cartão", taxaDe(a) || undefined)]),
+      ...(profissionaisParaTrocar(a).length ? [{ nome: "profissional", rotulo: "Quem atendeu (comissão)", tipo: "select", valor: (comissaoDe(a) || { profissionalId: "" }).profissionalId,
+        opcoes: [["", "Sem comissão"], ...profissionaisParaTrocar(a).map((p) => [p.id, p.nome])] }] : []),
       entradaTexto("observacao", "Observação (opcional)", a.observacao, { max: 120 })],
     conferir: (v, a) => (!v.nome ? "Informe o serviço." : !a.brinde && !valorOk(v.valor) ? "Informe um valor válido (zero ou maior)."
       : FORMAS_COM_TAXA.includes(v.pagamento) && Number.isFinite(v.taxa) && !(v.taxa >= 0 && v.taxa <= 100) ? "Informe a taxa do cartão entre 0 e 100%." : ""),
@@ -145,6 +153,10 @@ const EDITORES = {
       if (v.pagamento !== undefined) {
         if (v.pagamento) a.pagamento = v.pagamento; else delete a.pagamento;
         if (FORMAS_COM_TAXA.includes(v.pagamento) && v.taxa > 0) a.taxa = v.taxa; else delete a.taxa;
+      }
+      if (v.profissional !== undefined && v.profissional !== (comissaoDe(a) || { profissionalId: "" }).profissionalId) {      // trocou: vale a porcentagem de agora; sem trocar, fica a do dia
+        const p = extras.profissionais.find((x) => x.id === v.profissional);
+        if (p) a.comissao = { profissionalId: p.id, nome: p.nome, percentual: p.percentual }; else delete a.comissao;
       }
       if (v.situacao === "receber") { a.recebido = false; delete a.pagamento; delete a.taxa; } else if (v.situacao === "recebido") delete a.recebido;
       if (!(a.valor > 0)) delete a.recebido;                    // sem valor, nada a receber

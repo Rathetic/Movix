@@ -194,13 +194,36 @@
     for (let m; (m = re.exec(s));) {
       const dinheiro = Boolean((m[1] && m[1][0] === "r") || m[4] || /\bpor $/.test(s.slice(0, m.index)));
       if (m[5] && !dinheiro) continue;
+      const antes = s.slice(0, m.index), depois = s.slice(re.lastIndex);
+      if (!dinheiro && /\bcom $/.test(antes) && /^ (?!reais|real\b)[a-z]{3,}/.test(depois)) continue;      // "ganhei 1500 com 3 faxinas"
       const bruto = /\.\d{3}/.test(m[2]) ? m[2].replace(/\./g, "").replace(",", ".") : m[2].replace(",", ".");
       const valor = arred(Number(bruto) * (m[3] ? 1000 : 1));
-      if (valor > 0 && valor < 1e7) lista.push({ valor, dinheiro });
+      if (valor > 0 && valor < 1e7) lista.push({ valor, dinheiro: dinheiro || (/\be $/.test(antes) && /^ (de|do|da|no|na|em)\b/.test(depois)) });      // "20 reais de gorjeta e 50 de entrega": são dois valores
     }
     const claros = lista.filter((x) => x.dinheiro);
     return (claros.length ? claros : lista).map((x) => x.valor);
   }
+
+  // "3 cortes de 40", "2 bolos a 30 cada": o ganho é a conta feita, e não o preço de um
+  const PRECO_VEZES = new RegExp("\\b(\\d{1,3}|" + Object.keys(QUANTOS).join("|") + ") (?!reais|real|contos?|pilas?|mil\\b)[a-z]{3,}(?: [a-z]{2,}){0,3} (de|a|por) (?:r\\$ ?)?(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?![\\d.,/]*\\d)( ?mil\\b)?(?: (?:reais|conto|contos|pila))?( cada)?(?! ?(?:km|l|litros?|h|horas?|min|minutos?|dias?|%)\\b)");
+  function precoVezesQuantidade(t) {
+    const m = PRECO_VEZES.exec(t);
+    const n = m ? Number(m[1]) || QUANTOS[m[1]] || 0 : 0;
+    if (n < 2 || /r\$ ?$/.test(t.slice(0, m.index)) || (m[2] === "por" && !m[5])) return 0;      // "3 pomadas por 90": 90 é o total
+    if ((t.match(/\d+(?:[.,]\d+)*/g) || []).length > (/^\d/.test(m[1]) ? 2 : 1)) return 0;      // há outro número na frase: não arrisca
+    const preco = /\.\d{3}/.test(m[3]) ? m[3].replace(/\./g, "").replace(",", ".") : m[3].replace(",", ".");
+    return arred(n * Number(preco) * (m[4] ? 1000 : 1));
+  }
+  const raiz = (w) => w.replace(/(?:oes|aes)$/, "ao").replace(/s$/, "");
+  const temNome = (t, nome) => { const na = new Set(t.split(/[^a-z0-9]+/).map(raiz)), dele = limpar(nome).split(/[^a-z0-9]+/).filter((w) => w.length > 2).map(raiz); return dele.length > 0 && dele.every((w) => na.has(w)); };
+  // Comissão paga e produto do estoque têm registro próprio: lançados soltos no Financeiro, sairiam do lucro duas vezes
+  function registroDeServicos(t, tipo) {
+    if (!moduloAtivo("servicos")) return null;
+    if (tipo === "despesa" && /\bcomiss(ao|oes)\b/.test(t) && podePagarComissao()) return { texto: "Pagamento de comissão é registrado em Serviços, na parte Comissões. Assim ele sai do que você deve ao profissional e não desconta do lucro duas vezes.", links: [["Abrir Serviços", "#/servicos"]] };
+    const p = /\b(comprei|compra|vendi|venda)\b/.test(t) && recursoLiberado("produtos") ? ativosDe("produtos").find((x) => temNome(t, x.nome)) : null;
+    return p ? { texto: (tipo === "ganho" ? "A venda" : "A compra") + " de " + p.nome + " é registrada em Serviços, na parte Produtos e materiais. Assim o estoque e o lucro ficam certos.", links: [["Abrir Serviços", "#/servicos"]] } : null;
+  }
+  const podePagarComissao = () => recursoLiberado("comissoes") && calcularComissoes().length > 0;
 
   function lerRegistro(original, hoje) {
     const t = limpar(original), ganho = VERBOS.ganho.exec(t), despesa = VERBOS.despesa.exec(t);
@@ -214,8 +237,12 @@
     const dia = lerDia(t, hoje), valores = lerValores(t, dia), data = dia ? dia.data : dataParaTexto(hoje);
     if (/\b(nao|nunca) (ganhei|recebi|gastei|paguei|comprei|fiz)\b/.test(t)) return null;
     if (tipo === "despesa") { const v = achar(DO_VEICULO, t); if (v && !/\bfinanciamento\b/.test(t)) return { garagem: v, valor: valores[0] || 0 }; }
+    const proprio = ganho && despesa ? null : registroDeServicos(t, tipo);
+    if (proprio) return { proprio };
     if (ganho && despesa && valores.length > 1) return { muitos: true };
     if (!dia && /\bdia \d|\b\d{1,2}\/\d|\b(semana|mes|ano) (passad[ao]|retrasad[ao]|anterior)\b|\b(no|nes[st]e|es[st]e) (fim|final) de semana\b/.test(t.replace(/\bd[oa] (semana|mes|ano) \w+/g, ""))) return { semData: true };      // "a luz do mês passado" pode ter sido paga hoje
+    const conta = tipo === "ganho" ? precoVezesQuantidade(dia ? t.replace(dia.trecho, " ").replace(/\s+/g, " ") : t) : 0;
+    if (conta > 0 && conta < 1e7 && data <= dataParaTexto(hoje)) return { rascunho: { tipo, valor: conta, categoria: achar(PISTAS[tipo], t), descricao: "", data } };
     if (!valores.length) return { semValor: true, tipo };
     if (new Set(valores).size > 1) return { muitos: true };
     if (data > dataParaTexto(hoje)) return { futuro: true };
@@ -364,6 +391,68 @@
     return { texto, linhas };
   }
 
+  // Quantidades: "quantos atendimentos fiz hoje?" pede um número, e não o dinheiro
+  const quantas = (n, um, varios) => formatarNumero(n) + " " + (n === 1 ? um : varios);
+  function responderQuantidade(t, p) {
+    const na = (l) => l.filter((x) => (!p.inicio || x.data >= p.inicio) && (!p.fim || x.data <= p.fim)), m = /\bquant[oa]s (?:eu )?([a-z]+)/.exec(t), tempo = /\bquanto tempo\b/.test(t) && /\b(trabalh|rodei)/.test(t);
+    if (!m && !tempo) return null;
+    const o = m ? m[1] : "horas", turnos = na(extras.turnos), jornada = [["Abrir a Jornada", "#/jornada"]], semTurno = { texto: "Não encontrei turnos " + p.nome + ". As horas, os km e as entregas vêm dos turnos da Jornada.", links: jornada };
+    if (/^(horas?|km|quilometros|entregas|corridas|viagens|turnos)$/.test(o)) {
+      if (!moduloAtivo("jornada")) return { texto: "As horas, os km e as entregas vêm dos turnos da Jornada, que está desligada no seu perfil.", links: [["Abrir o perfil", "#/conta"]] };
+      if (!turnos.length) return semTurno;
+      const em = " " + p.nome + ", em " + quantas(turnos.length, "turno", "turnos") + ".", minutos = turnos.reduce((s, x) => s + (x.minutos > 0 ? x.minutos : 0), 0);
+      if (o === "turnos") return { texto: "Você fez " + quantas(turnos.length, "turno", "turnos") + " " + p.nome + "." };
+      if (/^hora/.test(o)) return { texto: "Você trabalhou " + Math.floor(minutos / 60) + " h" + (minutos % 60 ? " e " + (minutos % 60) + " min" : "") + em };
+      if (/^(km|quil)/.test(o)) { const km = arred(turnos.reduce((s, x) => s + (x.km > 0 ? x.km : 0), 0)); return { texto: km > 0 ? "Você rodou " + formatarNumero(km) + " km" + em : "Os turnos " + p.nome + " não têm km anotado.", ...(km > 0 ? {} : { links: jornada }) }; }
+      const a = o === "entregas" ? "entrega" : "corrida", n = turnos.filter((x) => atividadeDoTurno(x.id) === a).reduce((s, x) => s + x.entregas, 0);
+      return { texto: n ? "Você fez " + quantas(n, ATIVIDADES[a].um, ATIVIDADES[a].varios) + " " + p.nome + "." : "Não encontrei " + ATIVIDADES[a].varios + " nos turnos " + p.nome + "." };
+    }
+    if (o === "dias" && /\btrabalh/.test(t)) {      // a mesma regra da média por dia trabalhado: entrou dinheiro, houve turno ou atendimento
+      const n = new Set([...noPeriodo(p).filter((x) => x.tipo === "ganho"), ...turnos, ...na(extras.atendimentos)].map((x) => x.data)).size;
+      return { texto: n ? "Você trabalhou em " + quantas(n, "dia", "dias") + " " + p.nome + "." : "Não encontrei dias com ganho, turno ou atendimento " + p.nome + "." };
+    }
+    if (!moduloAtivo("servicos")) return null;
+    const feitos = na(extras.atendimentos);
+    if (o === "clientes") {
+      if (/\b(tenho|cadastr\w+)\b/.test(t)) return { texto: "Você tem " + quantas(extras.clientes.length, "cliente cadastrado", "clientes cadastrados") + "." };
+      const n = new Set(feitos.map((a) => a.clienteId).filter((id) => nomeDoCliente(id))).size, sem = feitos.filter((a) => !nomeDoCliente(a.clienteId)).length;
+      return { texto: !feitos.length ? "Não encontrei atendimentos " + p.nome + "." : "Você fez " + quantas(feitos.length, "atendimento", "atendimentos") + " " + p.nome + (n ? ", de " + quantas(n, "cliente diferente", "clientes diferentes") : "") + (sem ? (n ? " e " : ", ") + sem + " sem cliente anotado" : "") + "." };
+    }
+    if (/^(atendimentos|servicos)$/.test(o)) return { texto: feitos.length ? "Você fez " + quantas(feitos.length, "atendimento", "atendimentos") + " " + p.nome + "." : "Não encontrei atendimentos " + p.nome + "." };
+    const doNome = (l) => l.filter((x) => limpar(x.nome).split(/[^a-z0-9]+/).map(raiz).includes(raiz(o))), vendas = /\bvend/.test(t) ? doNome(vendasDe(na(extras.movimentosProduto))) : [], servicos = doNome(feitos);
+    if (vendas.length) return { texto: "Você vendeu " + quantas(arredQtd(vendas.reduce((s, x) => s + x.qtd, 0)), "unidade", "unidades") + " de " + [...new Set(vendas.map((x) => x.nome))].slice(0, 3).join(", ") + " " + p.nome + "." };
+    return servicos.length ? { texto: "Você fez " + quantas(servicos.length, "atendimento", "atendimentos") + " de " + [...new Set(servicos.map((x) => x.nome))].slice(0, 3).join(", ") + " " + p.nome + "." } : null;
+  }
+  function responderComissoes() {
+    const abrir = [["Abrir Serviços", "#/servicos"]], devo = calcularComissoes().filter((c) => c.pendente > 0);
+    if (!devo.length) return { texto: "Você não tem comissão a pagar.", links: abrir };
+    return { texto: "Você tem " + reais(devo.reduce((s, c) => s + c.pendente, 0)) + " de comissão a pagar.", linhas: devo.slice(0, 8).map((c) => linha(c.nome, reais(c.pendente))), links: abrir };
+  }
+  function responderEstoque(t) {
+    const abrir = [["Abrir Serviços", "#/servicos"]], e = calcularEstoques(), todos = ativosDe("produtos"), citados = todos.filter((x) => temNome(t, x.nome)), l = citados.length ? citados : todos;
+    if (!todos.length) return { texto: "Você não tem produtos cadastrados.", links: abrir };
+    return { texto: citados.length === 1 ? "Você tem " + qtdTexto(e.get(citados[0].id) || 0) + " de " + citados[0].nome + " em estoque." : "Este é o seu estoque agora.", ...(citados.length !== 1 ? { linhas: l.slice(0, 8).map((x) => linha(x.nome, qtdTexto(e.get(x.id) || 0))) } : {}), links: abrir };
+  }
+  function responderMaisFeito(p) {
+    const r = resumoDosAtendimentos(p.inicio || "", p.fim || "9999-12-31").ranking;
+    if (!r.length) return { texto: "Não encontrei atendimentos " + p.nome + "." };
+    return { texto: "Seu serviço mais feito " + p.nome + " foi " + r[0].nome + ", " + quantas(r[0].qtd, "vez", "vezes") + ".", linhas: r.slice(1, 4).map((x) => linha(x.nome, quantas(x.qtd, "vez", "vezes"))) };
+  }
+  // "quanto ganhei do João?", "quanto a Maria gastou?": os atendimentos ligados ao cliente, com o que tiver o nome dele na descrição
+  function responderCliente(nome, p) {
+    if (!moduloAtivo("clientes")) return null;
+    const quem = extras.clientes.filter((c) => limpar(c.nome).split(/[^a-z0-9]+/).includes(nome));
+    if (!quem.length) return null;
+    const ids = new Set(quem.map((c) => c.id)), por = new Map(), somaPor = (n, v) => por.set(n, arred((por.get(n) || 0) + v)), no = (x) => (!p.inicio || x.data >= p.inicio) && (!p.fim || x.data <= p.fim);
+    const feitos = extras.atendimentos.filter((a) => ids.has(a.clienteId) && no(a)), contados = new Set(feitos.map((a) => a.id));
+    feitos.forEach((a) => somaPor(nomeDoCliente(a.clienteId), a.valor));
+    const soltos = noPeriodo(p).filter((x) => x.tipo === "ganho" && limpar(x.descricao || "").split(/[^a-z0-9]+/).includes(nome) && !(x.origem && x.origem.tipo === "servico" && contados.has(x.origem.id)));
+    soltos.forEach((x) => somaPor("Outros ganhos com esse nome", x.valor));
+    const chamado = quem.length === 1 ? quem[0].nome : "\"" + nome + "\"";
+    if (!feitos.length && !soltos.length) return { texto: "Não encontrei ganhos com " + chamado + " " + p.nome + "." };
+    return { texto: "Você ganhou " + reais([...por.values()].reduce((s, v) => s + v, 0)) + " com " + chamado + " " + p.nome + (feitos.length ? ", em " + quantas(feitos.length, "atendimento", "atendimentos") : "") + ".", ...(por.size > 1 ? { linhas: [...por].slice(0, 8).map(([n, v]) => linha(n, reais(v))) } : {}) };
+  }
+
   // "quanto recebi do João?": nome que não é categoria nem período é procurado nas descrições, em vez de virar o total
   const COMUNS = /^(mes|meses|semana|semanas|ano|dia|dias|hoje|ontem|anteontem|total|tudo|todo|dinheiro|trabalho|reais|lucro|ganhos?|gastos?|despesas?|ultim[ao]s?|passad[ao]|meu|minha|que|ate|agora|verdade|fato|quanto|domingo|segunda|terca|quarta|quinta|sexta|sabado|comeco|inicio|movix|app|geral|media|hora|pessoal|pessoais|servicos?|fim|final|primeir[ao]|segundo|terceir[ao]|quart[ao]|quinzena|bimestre|trimestre|semestre|retrasado|atras)$/;
   function nomeCitado(t) {
@@ -372,6 +461,8 @@
     return "";
   }
   function responderDescricao(nome, tipo, p) {
+    const doCliente = tipo === "ganho" ? responderCliente(nome, p) : null;
+    if (doCliente) return doCliente;
     const lista = noPeriodo(p).filter((m) => m.tipo === tipo && limpar(m.descricao || "").includes(nome)), palavra = tipo === "ganho" ? "ganhos" : "gastos";
     return lista.length ? { texto: "Encontrei " + reais(lista.reduce((s, m) => s + m.valor, 0)) + " em " + palavra + " com \"" + nome + "\" na descrição " + p.nome + "." }
       : { texto: "Não encontrei " + palavra + " com \"" + nome + "\" na descrição " + p.nome + ".", exemplos: [tipo === "ganho" ? "Quanto ganhei este mês?" : "Quanto gastei este mês?"] };
@@ -394,6 +485,7 @@
     if (/\bpor hora\b/.test(t)) return { texto: "O ganho por hora aparece na Jornada, nos turnos que você registra.", links: [["Abrir a Jornada", "#/jornada"]] };
     const r = periodo ? null : lerRegistro(original, hoje);
     if (r) {
+      if (r.proprio) return r.proprio;
       if (r.garagem) return { texto: "Gasto de " + r.garagem.toLowerCase().replace("ipva", "IPVA") + " é registrado na Garagem, para entrar também nas contas do veículo.", links: [r.garagem === "Combustível" ? ["Registrar abastecimento", "#/garagem/combustivel"] : ["Abrir Manutenção", "#/garagem/manutencao"]] };
       if (r.muitos) return { texto: "Encontrei mais de um valor na frase. Me diga um registro de cada vez, por exemplo: \"Ganhei 120 no iFood\"." };
       if (r.semValor) return { texto: "Qual foi o valor? Escreva a frase com o número, por exemplo: \"" + (r.tipo === "ganho" ? "Ganhei 120 no iFood" : "Gastei 25 no almoço") + "\"." };
@@ -408,9 +500,23 @@
     if (/\b(agenda|agendad[oa]s?|horarios?|compromissos?)\b/.test(t)) return responderAgenda(t, hoje);
     if (/\b(metas?)\b/.test(t)) return responderMetas();
     if (/\b((a|pra|para) receber|me dev(e|em|endo)|fiado|falta receber|devendo)\b/.test(t)) return responderAReceber();
+    const servicos = moduloAtivo("servicos");
+    if (servicos && /\bcomiss(ao|oes)\b/.test(t) && !/\b(paguei|gastei|recebi|ganhei)\b/.test(t) && calcularComissoes().length) return responderComissoes();
+    if (servicos && /\bestoque\b/.test(t) && extras.produtos.length) return responderEstoque(t);
     if (/\b((a|pra|para|falta) pagar|contas?|boletos?|venc(e|em|er|imento|imentos|eu|ida|idas)|atrasad[oa]s?)\b/.test(t) && !/\bconta (do|da|no) /.test(t) && !(/\b(paguei|gastei)\b/.test(t) && (achar(DO_VEICULO, t) || achar(PISTAS.despesa, t)))) return responderContas(hoje);      // "quanto paguei na conta de luz?" é sobre o que já foi pago
     if (/\b(cofrinho|guardei|guardado|objetivos?|economizei|juntei)\b/.test(t)) return responderCofrinho();
     const p = periodo || lerPeriodo(t, hoje);
+    if (servicos && /\bservicos? (que (eu )?)?(mais|que mais) (feit|fac|fiz|saem|sai)/.test(t)) return responderMaisFeito(p);
+    if (moduloAtivo("clientes") && /\bmelhor(es)? clientes?\b|\bclientes? que mais\b/.test(t)) return { texto: "Em Clientes você vê quanto cada um já gastou e quantas vezes veio.", links: [["Abrir Clientes", "#/clientes"]] };
+    if (/\bpor (km|quilometro)\b/.test(t)) return !moduloAtivo("garagem") ? { texto: "O custo por km aparece quando o módulo Garagem está ligado no seu perfil.", links: [["Abrir o perfil", "#/conta"]] } : { texto: "O custo por km aparece na Garagem, com os abastecimentos e as manutenções do veículo.", links: [["Abrir a Garagem", "#/garagem"]] };
+    if (servicos && /\bcomiss(ao|oes)\b/.test(t) && /\b(paguei|gastei)\b/.test(t) && extras.profissionais.length) {
+      const pagos = extras.pagamentosComissao.filter((x) => (!p.inicio || x.data >= p.inicio) && (!p.fim || x.data <= p.fim));
+      return { texto: pagos.length ? "Você pagou " + reais(pagos.reduce((s, x) => s + x.valor, 0)) + " de comissão " + p.nome + "." : "Não encontrei pagamentos de comissão " + p.nome + "." };
+    }
+    const n = /\b(compar\w+|do que|em relacao|media|por dia)\b/.test(t) ? null : responderQuantidade(t, p);
+    if (n) return n;
+    const pagou = /\bquanto (?:o |a )?([a-z]{3,})(?: [a-z]+)? (?:ja )?(?:me )?(?:gastou|pagou)\b/.exec(t), cliente = pagou && responderCliente(pagou[1], p);
+    if (cliente) return cliente;
     if (/\b(compar\w+|(mais|menos|melhor|pior) (do )?que|(mais|menos)( [^ ]+){1,4} do que|em relacao)\b/.test(t)) return responderComparacao(t, hoje);
     if (/\bmelhor(es)? (mes|meses|semanas?)\b/.test(t)) return responderMelhorPeriodo(t, p);
     if (/\bmelhor(es)? dias?\b|\bdia (que|em que) (eu )?mais\b/.test(t)) return responderMelhorDia(p);
