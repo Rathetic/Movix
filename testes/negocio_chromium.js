@@ -57,7 +57,8 @@ const srv = http.createServer((q, r) => { const u = decodeURIComponent(new URL(q
   await foto(p, "#cardPlanilha", "6-planilha"); igual("Backup sem rolagem lateral", await larga(p), true);
 
   // cópia automática: restaurar traz as listas novas de volta
-  await p.evaluate(() => MovixBackup.garantir({ origem: "manual", motivo: "teste" }));
+  // origem de risco: a cópia comum do dia sai quando a da sincronização chega depois, e o teste falhava às vezes
+  await p.evaluate(() => MovixBackup.garantir({ origem: "pre_importacao", motivo: "teste" }));
   await p.evaluate(async () => { await gravarOuDesfazer(() => removerExtraDasListas("movimentosProduto", extras.movimentosProduto.find((m) => m.tipo === "venda").id)); });
   await p.tap("#detalhesCopias summary"); await p.locator("#listaCopias .btn-alternar").last().waitFor(); await p.evaluate(() => mostrarCopias());
   const id = await p.evaluate(async () => (await MovixBackup.listar()).filter((c) => !c.parcial).map((c) => c.id)); let boa = null;
