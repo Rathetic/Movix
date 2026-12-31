@@ -112,7 +112,7 @@ function escolherCliente(campo, id) {
 function acoesDoCliente(c) {
   const caixa = el("div", "acoes-cliente"), numero = String(c.telefone || "").replace(/[^\d+]/g, "");
   const botao = (rotulo, aoTocar) => { const b = el("button", "btn-alternar", rotulo); b.type = "button"; b.addEventListener("click", aoTocar); caixa.append(b); };
-  botao("Marcar horário", () => {
+  if (moduloAtivo("servicos")) botao("Marcar horário", () => {      // a Agenda aparece com o módulo Serviços
     location.hash = "#/agenda";
     setTimeout(() => { escolherCliente("agCliente", c.id); $("formAgenda").scrollIntoView({ block: "start" }); }, 80);
   });

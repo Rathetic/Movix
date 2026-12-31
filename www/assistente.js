@@ -178,7 +178,9 @@
   const DO_VEICULO = [["Combustível", /\b(gasolina|etanol|alcool|diesel|gnv|combustivel|abasteci(mento)?|posto)\b/], ["Manutenção", /\b(manutencao|oleo|pneus?|oficina|mecanico|revisao|freios?|lavagem|corrente da moto)\b/],
     ["Pedágio", /\bpedagios?\b/], ["Multa", /\bmultas?\b/], ["Documentação/IPVA", /\b(ipva|licenciamento|documentacao|seguro (do|da) (carro|moto))\b/], ["Aluguel do veículo", /\baluguel (do|da) (carro|moto|veiculo)\b/]];
   const achar = (lista, t) => (lista.find(([, r]) => r.test(t)) || [""])[0];
-  const categoriasDoCartao = (tipo) => CATEGORIAS[tipo].filter((c) => tipo === "ganho" || !CATEGORIAS_SO_DA_GARAGEM.includes(c));
+  const categoriasDoCartao = (tipo) => CATEGORIAS[tipo].filter((c) => tipo === "ganho" || !soPelaGaragem(c));
+  // Sem a Garagem no perfil, o gasto com o veículo é uma despesa comum
+  const categoriaDaFrase = (tipo, t) => { const v = tipo === "despesa" && !moduloAtivo("garagem") ? achar(DO_VEICULO, t) : ""; return v === "Manutenção" ? "Manutenção veicular" : v || achar(PISTAS[tipo], t); };
 
   /* ---------- 3. Registrar por frase ---------- */
 
@@ -236,17 +238,17 @@
     const tipo = ganho && despesa ? (ganho.index < despesa.index ? "ganho" : "despesa") : ganho ? "ganho" : "despesa";
     const dia = lerDia(t, hoje), valores = lerValores(t, dia), data = dia ? dia.data : dataParaTexto(hoje);
     if (/\b(nao|nunca) (ganhei|recebi|gastei|paguei|comprei|fiz)\b/.test(t)) return null;
-    if (tipo === "despesa") { const v = achar(DO_VEICULO, t); if (v && !/\bfinanciamento\b/.test(t)) return { garagem: v, valor: valores[0] || 0 }; }
+    if (tipo === "despesa" && moduloAtivo("garagem")) { const v = achar(DO_VEICULO, t); if (v && !/\bfinanciamento\b/.test(t)) return { garagem: v, valor: valores[0] || 0 }; }
     const proprio = ganho && despesa ? null : registroDeServicos(t, tipo);
     if (proprio) return { proprio };
     if (ganho && despesa && valores.length > 1) return { muitos: true };
     if (!dia && /\bdia \d|\b\d{1,2}\/\d|\b(semana|mes|ano) (passad[ao]|retrasad[ao]|anterior)\b|\b(no|nes[st]e|es[st]e) (fim|final) de semana\b/.test(t.replace(/\bd[oa] (semana|mes|ano) \w+/g, ""))) return { semData: true };      // "a luz do mês passado" pode ter sido paga hoje
     const conta = tipo === "ganho" ? precoVezesQuantidade(dia ? t.replace(dia.trecho, " ").replace(/\s+/g, " ") : t) : 0;
-    if (conta > 0 && conta < 1e7 && data <= dataParaTexto(hoje)) return { rascunho: { tipo, valor: conta, categoria: achar(PISTAS[tipo], t), descricao: "", data } };
+    if (conta > 0 && conta < 1e7 && data <= dataParaTexto(hoje)) return { rascunho: { tipo, valor: conta, categoria: categoriaDaFrase(tipo, t), descricao: "", data } };
     if (!valores.length) return { semValor: true, tipo };
     if (new Set(valores).size > 1) return { muitos: true };
     if (data > dataParaTexto(hoje)) return { futuro: true };
-    return { rascunho: { tipo, valor: valores[0], categoria: achar(PISTAS[tipo], t), descricao: "", data } };
+    return { rascunho: { tipo, valor: valores[0], categoria: categoriaDaFrase(tipo, t), descricao: "", data } };
   }
 
   /* ---------- 4. Perguntas ---------- */
@@ -482,7 +484,7 @@
     // "e ontem?", "e em novembro?": repete a pergunta de antes com o novo período
     if (anterior && t.split(" ").length <= 5 && !VERBOS.ganho.test(t) && !VERBOS.despesa.test(t) && /^(e|mas) /.test(t)) { const novo = lerPeriodo(t, hoje); if (!novo.padrao) return entender(anterior, hoje, "", novo); }
     if (/^quanto (eu )?tenho( (de dinheiro|na conta|no banco|agora|hoje))?[?. ]*$/.test(t)) return { texto: "Eu não vejo o saldo da sua conta no banco. Posso mostrar quanto sobrou do que você registrou aqui.", exemplos: ["Quanto sobrou este mês?", "Quanto já guardei?"] };
-    if (/\bpor hora\b/.test(t)) return { texto: "O ganho por hora aparece na Jornada, nos turnos que você registra.", links: [["Abrir a Jornada", "#/jornada"]] };
+    if (/\bpor hora\b/.test(t)) return !moduloAtivo("jornada") ? { texto: "O ganho por hora vem dos turnos da Jornada, que está desligada no seu perfil.", links: [["Abrir o perfil", "#/conta"]] } : { texto: "O ganho por hora aparece na Jornada, nos turnos que você registra.", links: [["Abrir a Jornada", "#/jornada"]] };
     const r = periodo ? null : lerRegistro(original, hoje);
     if (r) {
       if (r.proprio) return r.proprio;

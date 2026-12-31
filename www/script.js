@@ -33,6 +33,8 @@ const CATEGORIAS_PESSOAIS = Object.freeze(GRUPOS_DESPESA[2].categorias);
 const CATEGORIAS_VEICULO = Object.freeze(GRUPOS_DESPESA[1].categorias);
 const CATEGORIAS_OUTRAS_VEICULO = Object.freeze(["Aluguel do veículo", "Financiamento do veículo", "Pedágio", "Documentação/IPVA", "Multa"]);
 const CATEGORIAS_SO_DA_GARAGEM = Object.freeze(CATEGORIAS_VEICULO.filter((c) => c !== "Financiamento do veículo"));
+// Com a Garagem desligada no perfil não há outro lugar para esses gastos: o formulário manual os aceita ("Manutenção" é o nome antigo de "Manutenção veicular")
+const soPelaGaragem = (c) => CATEGORIAS_SO_DA_GARAGEM.includes(c) && (moduloAtivo("garagem") || c === "Manutenção");
 // Recebimentos profissionais (MOVIX 2.0, etapa 3): as receitas também se dividem em grupos, e o perfil escolhe quais
 // aparecem no formulário (sem perfil: todos). Toda receita entra no lucro do trabalho; os nomes antigos não mudam.
 const GRUPOS_RECEITA = Object.freeze([
@@ -558,7 +560,7 @@ function validarFormulario() {
   const valor = parseFloat(campoValor.value);
 
   if (descricao === "" && pedeDescricao(campoCategoria.value)) return "Nesta categoria, diga o que foi na descrição.";
-  if (tipoSelecionado() === "despesa" && CATEGORIAS_SO_DA_GARAGEM.includes(campoCategoria.value)) return "Despesas do veículo são registradas na Garagem.";
+  if (tipoSelecionado() === "despesa" && soPelaGaragem(campoCategoria.value)) return "Despesas do veículo são registradas na Garagem.";
   if (!CATEGORIAS[tipoSelecionado()].includes(campoCategoria.value)) return "Escolha uma categoria.";
   if (!isFinite(valor) || !(arred(valor) > 0)) return "Informe um valor maior que zero.";
   if (campoData.value === "" || isNaN(new Date(campoData.value + "T00:00:00"))) return "Informe uma data válida.";
@@ -586,7 +588,7 @@ function atualizarCategorias() {
   if (tipoSelecionado() === "despesa") {
     campoDescricao.placeholder = "Ex.: Almoço na rua";
     GRUPOS_DESPESA.forEach(function (g) {            // grupos Trabalho, Veículo e Pessoal (mesmas categorias de CATEGORIAS.despesa)
-      grupoNoSelect({ nome: g.nome, categorias: g.categorias.filter((c) => !CATEGORIAS_SO_DA_GARAGEM.includes(c)) });   // as outras do veículo, só pela Garagem
+      grupoNoSelect({ nome: g.nome, categorias: g.categorias.filter((c) => !soPelaGaragem(c)) });   // as outras do veículo, só pela Garagem
     });
   } else {
     const visiveis = gruposDeReceitaDoPerfil();      // etapa 3: grupos de receita conforme a profissão
@@ -3038,6 +3040,8 @@ async function aoSalvarPerfil(ev) {
   if (!PROFISSOES[profissao]) return aviso("mensagemPerfil", "Escolha sua profissão.", true);
   const modulos = {};
   Object.keys(MODULOS).forEach((m) => { modulos[m] = Boolean($("modulo-" + m) && $("modulo-" + m).checked); });
+  // a Jornada é a única tela que encerra e registra o turno: desligada, ele ficaria contando sem saída
+  if (!modulos.jornada && moduloAtivo("jornada") && (turnoAtual || turnoEncerrado)) return aviso("mensagemPerfil", turnoAtual ? "Você tem um turno em andamento. Encerre e registre o turno na Jornada antes de desligá-la." : "Você tem um turno encerrado sem registro. Registre o turno na Jornada antes de desligá-la.", true);
   if (!definirPerfil({ profissao, modulos })) return aviso("mensagemPerfil", "Não foi possível salvar neste aparelho.", true);
   if (!await gravacaoConfirmada()) return aviso("mensagemPerfil", ERRO_PENDENTE, true);
   const desligados = Object.keys(MODULOS).filter((m) => !modulos[m]);
@@ -4672,7 +4676,8 @@ function renderizarAlertas() {
     const agora = Date.now(), aberto = (agora - turnoAtual.inicio) / 3600000, h = (agora - turnoAtual.inicio - msPausado(agora)) / 3600000;
     const longo = h > 12, esquecido = aberto > 24;
     itens.push([longo || esquecido ? "vencido" : "ok", "⏱️ Turno " + (emPausa() ? "pausado" : "em andamento"),
-      longo ? "Trabalhado há " + Math.floor(h) + " h (sem pausas). Encerre se já terminou."
+      !moduloAtivo("jornada") ? "A Jornada está desligada neste perfil. Ligue em Conta para encerrar o turno."
+        : longo ? "Trabalhado há " + Math.floor(h) + " h (sem pausas). Encerre se já terminou."
         : esquecido ? "Aberto há " + Math.floor(aberto) + " h (com pausas). Encerre se já terminou." : "Iniciado às " + horaLocal(turnoAtual.inicio)]);
   }
   const semana = calcularTotais(p[1].inicio, p[1].fim), mes = calcularTotais(p[2].inicio, p[2].fim);
@@ -4686,7 +4691,7 @@ function renderizarAlertas() {
   mais.textContent = todosAlertas ? "Mostrar menos" : "Ver mais " + sobra + " avisos";
   mais.setAttribute("aria-expanded", String(todosAlertas));
   itens.forEach(([estado, titulo, detalhe, dia, parte]) => {
-    const li = criarItem(estado, titulo, detalhe, ""), destino = Object.entries(DESTINO_DO_ALERTA).find(([e]) => titulo.startsWith(e));
+    const li = criarItem(estado, titulo, detalhe, ""), destino = titulo.startsWith("⏱️") && !moduloAtivo("jornada") ? ["", ["#/conta", "formPerfil"]] : Object.entries(DESTINO_DO_ALERTA).find(([e]) => titulo.startsWith(e));
     if (destino) {                                   // tocar no aviso leva à tela dele
       const a = el("a", "alerta-link", titulo);
       a.href = destino[1][0]; if (destino[1][1]) a.dataset.irPara = destino[1][1];
@@ -5510,7 +5515,7 @@ function iniciarExtras() {
   iniciarClientes();
   iniciarFidelidade();
   iniciarRecebimentos();
-  document.addEventListener("movix:modulos", () => atualizarExtras());   // etapa 5: alertas, resumo e recordes seguem os módulos
+  document.addEventListener("movix:modulos", () => { atualizarExtras(); renderizarAtalhosMov(); });   // etapa 5: alertas, resumo e recordes seguem os módulos
   $("formCombustivel").addEventListener("submit", aoSalvarCombustivel);
   ["kmInicial", "kmFinal", "consumo", "precoLitro", "dataCombustivel"].forEach((id) => $(id).addEventListener("input", renderizarResultadoCombustivel));
   $("formManutencao").addEventListener("submit", aoSalvarManutencao);
