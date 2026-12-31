@@ -927,12 +927,14 @@ function renderizarAtalhosMov() {
 /* Resumo do período em texto, para mandar ou guardar. Só os números do trabalho: despesa pessoal nunca entra na mensagem. */
 function periodoDoResumo(qual, hoje = new Date()) {
   if (qual === "mespassado") return { nome: "Mês passado", inicio: dataParaTexto(new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1)), fim: dataParaTexto(new Date(hoje.getFullYear(), hoje.getMonth(), 0)) };
+  if (qual === "anopassado") return { nome: "Ano passado", inicio: (hoje.getFullYear() - 1) + "-01-01", fim: (hoje.getFullYear() - 1) + "-12-31" };
+  if (qual === "ano") return { nome: "Este ano", inicio: hoje.getFullYear() + "-01-01", fim: dataParaTexto(hoje) };
   const p = obterPeriodos()[Number(qual)], dia = dataParaTexto(hoje);
   return { ...p, fim: p.fim > dia ? dia : p.fim };
 }
 function mensagemDoResumo(qual) {
   const p = periodoDoResumo(qual), t = calcularTotais(p.inicio, p.fim), curta = (d) => formatarData(d).slice(0, 5), mes = nomeDoMesHistorico(p.inicio.slice(0, 7)).toLowerCase();
-  const titulo = qual === "0" ? "Resumo de hoje, " + formatarData(p.inicio) : qual === "1" ? "Resumo da semana, " + curta(p.inicio) + " a " + curta(p.fim) : "Resumo de " + mes + (qual === "2" ? ", até " + curta(p.fim) : "");
+  const titulo = qual === "0" ? "Resumo de hoje, " + formatarData(p.inicio) : qual === "1" ? "Resumo da semana, " + curta(p.inicio) + " a " + curta(p.fim) : /^ano/.test(qual) ? "Resumo de " + p.inicio.slice(0, 4) + (qual === "ano" ? ", até " + curta(p.fim) : "") : "Resumo de " + mes + (qual === "2" ? ", até " + curta(p.fim) : "");
   const atendimentos = extras.atendimentos.filter((a) => a.data >= p.inicio && a.data <= p.fim).length, turnos = extras.turnos.filter((x) => x.data >= p.inicio && x.data <= p.fim).length;
   return ["*" + titulo + "*", "Ganhos: " + formatarMoeda(t.ganhos), "Despesas do trabalho: " + formatarMoeda(t.despesas), "Lucro: " + formatarMoeda(t.lucro),
     atendimentos ? "Atendimentos: " + atendimentos : "", turnos ? "Turnos: " + turnos : ""].filter(Boolean).join("\n");
@@ -1947,7 +1949,7 @@ function intervaloFiltro() {
   if (periodo === "semana") return p[1];
   if (periodo === "mes") return p[2];
   const hoje = new Date(), dia = dataParaTexto(hoje);
-  if (periodo === "mespassado") return periodoDoResumo("mespassado");
+  if (periodo === "mespassado" || periodo === "anopassado") return periodoDoResumo(periodo);
   if (periodo === "30dias") return { inicio: deslocar(dia, -29), fim: dia };
   if (periodo === "ano") return { inicio: hoje.getFullYear() + "-01-01", fim: hoje.getFullYear() + "-12-31" };
   return { inicio: "", fim: "" };
@@ -1988,11 +1990,12 @@ function agruparMovimentacoes(agrup, intervalo) {
 function dadosGrafico() {
   const agrup = $("filtroAgrupar").value;
   const grupos = agruparMovimentacoes(agrup, intervaloFiltro());
+  const chaves = Object.keys(grupos).sort(), variosAnos = agrup !== "mes" && chaves.length > 1 && chaves[0].slice(0, 4) !== chaves[chaves.length - 1].slice(0, 4);
   let acumulado = 0;
-  return Object.keys(grupos).sort().map((k) => {
+  return chaves.map((k) => {
     const lucro = arred(grupos[k].g - grupos[k].d);
     acumulado = arred(acumulado + lucro);
-    return { rotulo: rotuloGrupo(k, agrup), g: arred(grupos[k].g), d: arred(grupos[k].d), l: lucro, a: acumulado };
+    return { rotulo: rotuloGrupo(k, agrup), nome: rotuloGrupo(k, agrup) + (variosAnos ? "/" + k.slice(0, 4) : ""), g: arred(grupos[k].g), d: arred(grupos[k].d), l: lucro, a: acumulado };
   });
 }
 
@@ -2076,7 +2079,7 @@ function mostrarTooltip(ev) {
   const i = Math.floor((x - L.esq) / L.slot);
   if (i < 0 || i >= L.pts.length) { t.hidden = true; return; }
   const p = L.pts[i];
-  const linhas = [el("strong", "", p.rotulo), el("span", "", "Ganhos: " + formatarMoeda(p.g)), el("span", "", "Despesas: " + formatarMoeda(p.d)), el("span", "", "Lucro: " + formatarMoeda(p.l))];
+  const linhas = [el("strong", "", p.nome), el("span", "", "Ganhos: " + formatarMoeda(p.g)), el("span", "", "Despesas: " + formatarMoeda(p.d)), el("span", "", "Lucro: " + formatarMoeda(p.l))];
   if (tipoGrafico === "evolucao") linhas.push(el("span", "", "Acumulado: " + formatarMoeda(p.a)));
   t.replaceChildren(...linhas);
   t.hidden = false;
