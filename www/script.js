@@ -627,6 +627,20 @@ function mudarInicioDoTrecho(c, km) {
   if (c.distancia !== undefined) c.distancia = arred(c.kmFinal - km);
   if (medida) c.consumo = arred((c.kmFinal - km) / medida.litros);
 }
+// Um abastecimento do meio vai sair: o trecho seguinte volta a começar onde ele começava, senão esses km sumiam do consumo.
+// O primeiro do veículo não entra: o início dele é uma referência digitada, que pode ser o próprio erro
+function seguinteDoExcluido(c) {
+  const doVeiculo = extras.combustivel.filter((x) => x.veiculoId === c.veiculoId && x.id !== c.id);
+  return doVeiculo.some((x) => x.kmFinal === c.kmInicial) && !doVeiculo.some((x) => x.kmFinal === c.kmFinal) ? doVeiculo.find((x) => x.kmInicial === c.kmFinal) || null : null;
+}
+function juntarTrechoSeguinte(id) {
+  const c = extras.combustivel.find((x) => x.id === id), seguinte = c && seguinteDoExcluido(c);
+  if (seguinte) mudarInicioDoTrecho(seguinte, c.kmInicial);
+}
+function avisoDoTrecho(c) {
+  const s = seguinteDoExcluido(c);
+  return s ? " O trecho do abastecimento seguinte, de " + formatarData(s.data) + ", passa a começar em " + formatarNumero(c.kmInicial) + " km." : "";
+}
 function obterKmInicialAbastecimento(kmFinal) {
   const anteriores = extras.combustivel.filter((c) => c.veiculoId === veiculoAtivo && c.kmFinal < kmFinal);
   const seguinte = proximoAbastecimento(veiculoAtivo, kmFinal), base = seguinte && seguinte.kmInicial < kmFinal ? seguinte.kmInicial : null;   // esquecido: cai dentro do trecho seguinte
@@ -1624,6 +1638,7 @@ async function removerExtra(nome, id) {
   toast("Registro excluído.");
 }
 function removerExtraDasListas(nome, id) {
+  if (nome === "combustivel") juntarTrechoSeguinte(id);
   extras[nome] = extras[nome].filter((i) => i.id !== id);
   salvarExtras(nome);
   // apaga SOMENTE o lançamento ligado a este registro (despesa do abastecimento/manutenção ou ganho do turno)
@@ -1640,6 +1655,16 @@ function calcularCombustivel() {
   const distancia = kmFinal - kmInicial;
   const litros = distancia / consumo;
   return { kmInicial, kmFinal, consumo, preco, distancia: arred(distancia), litros: arred(litros), custo: arred(litros * preco) };
+}
+
+// Reaproveita o último abastecimento DO VEÍCULO selecionado para agilizar o próximo cálculo. O preço do litro serve para qualquer um
+function prepararCalculoDeTrajeto() {
+  const ultimo = maisRecentes(doVeiculoAtivo(extras.combustivel))[0], km = kmAtual();
+  $("kmInicial").value = ultimo ? ultimo.kmFinal : km > 0 ? km : "";
+  $("kmFinal").value = "";
+  $("consumo").value = ultimo ? ultimo.consumo : "";
+  if (ultimo) $("precoLitro").value = ultimo.preco;
+  renderizarResultadoCombustivel();
 }
 
 function renderizarResultadoCombustivel() {
@@ -1784,7 +1809,7 @@ function renderizarListaCombustivel() {
       (litros !== null ? formatarNumero(litros) + " L a " : "") + formatarMoeda(c.preco) + "/L • " + formatarNumero(c.consumo) + "\u00a0km/L",
       formatarMoeda(c.custo),
       () => removerExtra("combustivel", c.id),
-      perguntaExcluirComDespesa("este abastecimento", "combustivel", c.id), () => editarRegistro("combustivel", c.id)
+      perguntaExcluirComDespesa("este abastecimento", "combustivel", c.id) + avisoDoTrecho(c), () => editarRegistro("combustivel", c.id)
     );
   });
 }
@@ -1854,7 +1879,7 @@ const kmDaManutencao = (m) => (m.km > 0 ? formatarNumero(m.km) + " km" : "km nã
 function calcularLembretes() {
   const ultimos = {};
   extras.manutencoes.forEach((m) => {
-    const chave = m.veiculoId + "|" + (m.tipo === "Outra" ? m.descricao : m.tipo);
+    const chave = m.veiculoId + "|" + (m.tipo === "Outra" ? semAcento(m.descricao).trim().replace(/\s+/g, " ") : m.tipo);   // "Trocar vela" e "trocar vela" são o mesmo serviço
     const a = ultimos[chave];
     if (!a || m.data > a.data || (m.data === a.data && m.km >= a.km)) ultimos[chave] = m;
   });
@@ -1910,6 +1935,8 @@ function renderizarManutencao() {
     $("hodometroMsg").textContent = "";
     $("hodometroMsg").className = "aviso";
     kmAguardandoConfirmacao = null;
+    ["kmManut", "kmCombDespesa"].forEach((id) => { $(id).value = ""; });
+    prepararCalculoDeTrajeto();
   }
 
   const todos = calcularLembretes(), lembretes = todos.filter((l) => l.m.veiculoId === veiculoAtivo), ul = $("listaLembretes");
@@ -5459,14 +5486,6 @@ function iniciarExtras() {
     const o = el("option", "", t); o.value = t; $("tipoManut").append(o);
   });
 
-  // Reaproveita o último abastecimento para agilizar o próximo cálculo
-  const ultimo = maisRecentes(extras.combustivel)[0];
-  if (ultimo) {
-    $("kmInicial").value = ultimo.kmFinal;
-    $("consumo").value = ultimo.consumo;
-    $("precoLitro").value = ultimo.preco;
-  }
-
   iniciarDocumentos();
   iniciarPerfil();
   iniciarServicos();
@@ -5604,7 +5623,7 @@ async function aoClicarNoHistorico(evento) {
   if (!removida || !confirm(perguntaExcluirMovimentacao(removida))) return;
   const ligado = registroLigado(removida);
   const erro = await gravarOuDesfazer(() => {
-    if (ligado && ligado.sai) { extras[ligado.lista] = extras[ligado.lista].filter((r) => r.id !== removida.origem.id); salvarExtras(ligado.lista); }
+    if (ligado && ligado.sai) { if (ligado.lista === "combustivel") juntarTrechoSeguinte(removida.origem.id); extras[ligado.lista] = extras[ligado.lista].filter((r) => r.id !== removida.origem.id); salvarExtras(ligado.lista); }
     movimentacoes = movimentacoes.filter((m) => m.id !== removida.id);
     salvarDados();
   });
@@ -5643,8 +5662,8 @@ function perguntaExcluirMovimentacao(m) {
   const base = "Excluir esta movimentação?\n\n" + m.descricao + " • " + formatarMoeda(m.valor) + " • " + formatarData(m.data), l = registroLigado(m);
   if (!l) return base;
   const r = l.registro;
-  if (m.origem.tipo === "manutencao") return base + "\n\nTambém será excluída a manutenção ligada a ela: " + nomeManutencao(r) + " (" + formatarNumero(r.km) + " km)" + (r.proxKm !== undefined || r.proxData ? ", com o lembrete da próxima." : ".");
-  if (m.origem.tipo === "combustivel") return base + "\n\nTambém será excluído o abastecimento ligado a ela (km " + formatarNumero(r.kmInicial) + " a " + formatarNumero(r.kmFinal) + "), que sai do histórico e do consumo do veículo.";
+  if (m.origem.tipo === "manutencao") return base + "\n\nTambém será excluída a manutenção ligada a ela: " + nomeManutencao(r) + " (" + kmDaManutencao(r) + ")" + (r.proxKm !== undefined || r.proxData ? ", com o lembrete da próxima." : ".");
+  if (m.origem.tipo === "combustivel") return base + "\n\nTambém será excluído o abastecimento ligado a ela (km " + formatarNumero(r.kmInicial) + " a " + formatarNumero(r.kmFinal) + "), que sai do histórico e do consumo do veículo." + avisoDoTrecho(r);
   if (m.origem.tipo === "servico") return base + "\n\nTambém será excluído o atendimento ligado a ela: " + r.nome + (nomeDoCliente(r.clienteId) ? " de " + nomeDoCliente(r.clienteId) + " (sai do histórico e dos selos do cliente)" : "") + ".";
   if (m.origem.tipo === "turno") { const f = fonteDoTurno(r.id); return base + "\n\nO turno continua registrado na Jornada, sem ganho lançado." + (f ? " O valor deixa de contar no saldo a receber de " + f.nome + "." : ""); }
   if (m.origem.tipo === "produto") return base + "\n\nTambém será excluída a " + (r.tipo === "venda" ? "venda" : "compra") + " ligada a ela, e o estoque de " + r.nome + " muda.";
