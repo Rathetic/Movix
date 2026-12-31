@@ -28,6 +28,12 @@ function acompanharNoFinanceiro(tipo, id, mudancas) {
   salvarDados();
 }
 
+// Tarifa da calculadora no diálogo: o fixo, os valores que já existem e mais dois em branco (até 10). Tudo em branco = sem calculadora
+const temTarifa = (f) => f.tipo === "propria" && f.atividade === "entrega";
+const valoresDaTarifa = (v) => Object.keys(v).filter((k) => /^valor\d+$/.test(k) && Number.isFinite(v[k])).map((k) => arred(v[k]));
+const tarifaDoDialogo = (v) => ({ fixo: Number.isFinite(v.fixo) ? arred(v.fixo) : 0, valores: valoresDaTarifa(v) });
+const semTarifa = (v) => !valoresDaTarifa(v).length && !(v.fixo > 0);
+
 // Fontes que cabem no turno: as ativas da mesma atividade e a que ele já tem, mesmo desativada
 function fontesParaTrocar(t) { const atual = fonteDoTurno(t.id), l = fontesDaAtividade(atividadeDoTurno(t.id)); return atual && !l.includes(atual) ? [atual, ...l] : l; }
 
@@ -170,6 +176,30 @@ const EDITORES = {
     campos: (o) => [entradaTexto("nome", "Objetivo", o.nome, { max: 40 }), entradaNumero("meta", "Valor desejado (R$)", o.meta)],
     conferir: (v) => (!v.nome ? "Dê um nome ao objetivo." : !(v.meta > 0) ? "Informe um valor desejado maior que zero." : ""),
     gravar(o, v) { Object.assign(o, { nome: v.nome, meta: arred(v.meta) }); salvarExtras("objetivos"); }
+  },
+  // Os turnos já registrados guardam o ganho do dia: a tarifa nova vale para os próximos. A data muda o que entra no saldo
+  fontes: {
+    titulo: "Editar fonte de recebimento",
+    campos: (f) => [...(f.codigo ? [] : [entradaTexto("nome", "Nome", f.nome, { max: 40 })]), entradaData("dataInicio", "Começa a contar em", f.dataInicio),
+      ...(temTarifa(f) ? [entradaNumero("fixo", "Fixo por turno (R$, opcional)", f.tarifa && f.tarifa.fixo > 0 ? f.tarifa.fixo : undefined),
+        ...Array.from({ length: Math.min(10, (f.tarifa ? f.tarifa.valores.length : 0) + 2) }, (_, i) => entradaNumero("valor" + i, "Valor por entrega " + (i + 1) + " (R$, opcional)", f.tarifa ? f.tarifa.valores[i] : undefined))] : [])],
+    conferir: (v, f) => (!f.codigo && !v.nome ? "Dê um nome à fonte."
+      : !f.codigo && !mesmoNome(v.nome, f.nome) && extras.fontes.some((x) => x.id !== f.id && mesmoNome(x.nome, v.nome) && (grupoDaFonte(x) === grupoDaFonte(f) || !grupoDaFonte(x) || !grupoDaFonte(f))) ? "Já existe uma fonte com esse nome."
+      : temTarifa(f) && !semTarifa(v) && !tarifaValida(tarifaDoDialogo(v)) ? "Confira a tarifa: informe ao menos um valor por entrega, de R$ 0,01 a R$ 10.000,00." : ""),
+    gravar(f, v) {
+      if (!f.codigo) f.nome = v.nome;
+      f.dataInicio = v.dataInicio;
+      if (temTarifa(f)) { if (semTarifa(v)) delete f.tarifa; else f.tarifa = tarifaDoDialogo(v); }
+      salvarExtras("fontes");
+    }
+  },
+  pagamentosFonte: {
+    titulo: "Editar pagamento da fonte",
+    campos: (p) => [{ nome: "fonte", rotulo: "Fonte", tipo: "select", valor: p.fonteId, opcoes: [...extras.fontes].filter((f) => f.ativa !== false || f.id === p.fonteId).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map((f) => [f.id, f.nome]) },
+      entradaNumero("valor", "Valor recebido (R$)", p.valor), entradaData("data", "Data", p.data), entradaTexto("observacao", "Observação (opcional)", p.observacao, { max: 120 })],
+    conferir: (v) => { const f = fontePorId(v.fonte); return !f ? "Escolha a fonte que fez o pagamento." : !(v.valor > 0) ? "Informe um valor maior que zero."
+      : v.data < f.dataInicio ? "A data é anterior ao início da fonte (" + formatarData(f.dataInicio) + "). Esse pagamento não entraria no saldo." : ""; },
+    gravar(p, v) { Object.assign(p, { fonteId: v.fonte, valor: arred(v.valor), data: v.data }); if (v.observacao) p.observacao = v.observacao; else delete p.observacao; salvarExtras("pagamentosFonte"); }
   },
   clientes: {
     titulo: "Editar cliente",

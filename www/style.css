@@ -2423,3 +2423,5 @@ html:not(.tela-auth) .conta:has(#contaVisitante:not([hidden])) > .jor-cabecalho 
 
 /* Teste contra robôs: só ocupa espaço quando a Cloudflare pede um toque */
 .captcha { max-width: 100%; }
+/* Recebimentos: "recebeu R$ 500,00 a mais" espremia o nome da fonte, letra por letra, em tela estreita */
+#listaSaldosFontes .item { flex-wrap: wrap; } #listaSaldosFontes .item .info { flex: 1 1 150px; } #listaSaldosFontes .item .valor { margin-left: auto; }
