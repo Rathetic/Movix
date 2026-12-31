@@ -4297,6 +4297,7 @@ function abrirResumoTurno() {
 
 async function registrarTurnoEncerrado(lancar) {
   if (!turnoEncerrado) return;
+  if ($("calcResumo") && $("calcResumo").dataset.erro && $("ganhosResumo").value.trim() === "") return aviso("msgResumo", "Confira a calculadora: quantidade inteira e valor por entrega.", true);
   const lerNum = (id) => ($(id).value.trim() === "" ? 0 : num(id));   // vazio = 0
   const ganhos = lerNum("ganhosResumo"), entregas = lerNum("entregasResumo");
   const km = $("kmResumo").value.trim() === "" ? NaN : num("kmResumo");
@@ -4902,6 +4903,7 @@ function textoDicaGanhos(fonte, atividade, idFonte) {
 function marcarPreenchidoPeloApp(c, sim) {
   [c.ganhos, c.qtd].forEach((id) => { if ($(id)) { if (sim) $(id).dataset.auto = "1"; else delete $(id).dataset.auto; } });
 }
+function limparPreenchidoPeloApp(c) { [c.ganhos, c.qtd].forEach((id) => { if ($(id) && $(id).dataset.auto) { $(id).value = ""; delete $(id).dataset.auto; } }); }
 function linhaCalculadora(valor) {
   const linha = el("div", "calc-linha"), q = el("input", "calc-qtd"), x = el("span", "calc-x", "×"), v = el("input", "calc-valor");
   campoNumero(q); q.inputMode = "numeric"; q.placeholder = "Qtd."; q.setAttribute("aria-label", "Quantidade de entregas");
@@ -4919,9 +4921,13 @@ function renderizarCalculadora(idFonte) {
   if (!box) return;
   const usar = fonteComCalculadora(fonte) && atividade === "entrega";
   box.hidden = !usar;
-  if (!usar) { box.innerHTML = ""; delete box.dataset.fonte; return; }
-  if (box.dataset.fonte === fonte.id) return;            // a mesma fonte: mantém o que já foi digitado
-  box.dataset.fonte = fonte.id;
+  if (!usar) { box.innerHTML = ""; delete box.dataset.fonte; delete box.dataset.erro; return; }
+  const tarifa = JSON.stringify(fonte.tarifa);
+  if (box.dataset.fonte === fonte.id) {
+    if (box.dataset.tarifa === tarifa) return;           // a mesma fonte: mantém o que já foi digitado
+    limparPreenchidoPeloApp(c);                          // a tarifa mudou (Editar): a conta antiga não vale mais
+  }
+  box.dataset.fonte = fonte.id; box.dataset.tarifa = tarifa; delete box.dataset.erro;
   box.innerHTML = "";
   box.append(el("p", "calc-titulo", "Calculadora de " + fonte.nome));
   if (fonte.tarifa.fixo > 0) box.append(el("p", "dica", "Fixo do turno: " + formatarMoeda(fonte.tarifa.fixo)));
@@ -4931,7 +4937,6 @@ function renderizarCalculadora(idFonte) {
   mais.type = "button";
   mais.addEventListener("click", () => { if (linhas.children.length < 10) linhas.append(linhaCalculadora()); });
   box.append(linhas, mais, el("p", "calc-total", ""));
-  box.addEventListener("input", (e) => { if (e.target.matches(".calc-qtd, .calc-valor")) calcularPelaCalculadora(idFonte); });
 }
 // total = fixo + Σ quantidade × valor; preenche ganhos e quantidade (os dois continuam editáveis)
 function calcularPelaCalculadora(idFonte) {
@@ -4946,6 +4951,8 @@ function calcularPelaCalculadora(idFonte) {
     algum = true; qtd += q; total += q * v;
   });
   const saida = box.querySelector(".calc-total");
+  if (ok) delete box.dataset.erro; else box.dataset.erro = "1";
+  if (!ok || !algum) limparPreenchidoPeloApp(c);         // o total da conta anterior não pode ficar no campo
   if (!ok) { if (saida) saida.textContent = "Confira: quantidade inteira e valor por entrega."; return null; }
   if (!algum) { if (saida) saida.textContent = ""; return null; }
   total = arred(total);
@@ -4959,7 +4966,7 @@ function calcularPelaCalculadora(idFonte) {
 function aoTrocarFonteDoTurno(idFonte) {
   const c = CALCULADORAS[idFonte];
   if (!c) return;
-  [c.ganhos, c.qtd].forEach((id) => { if ($(id) && $(id).dataset.auto) { $(id).value = ""; delete $(id).dataset.auto; } });   // só o que o app preencheu
+  limparPreenchidoPeloApp(c);
   renderizarCalculadora(idFonte);
   if (idFonte === "fonteResumo") sugerirCategoriaNoResumo();
   if (aplicarRemuneracao(c.ganhos, c.qtd, idFonte)) marcarPreenchidoPeloApp(c, true);
@@ -5080,7 +5087,7 @@ async function aoCriarFonte(ev) {
   const tarifa = querCalc && !pre ? lerTarifaDoFormulario() : null;
   if (querCalc && !pre && !tarifa) return aviso("mensagemFonte", "Informe ao menos um valor por entrega (maior que zero) para a calculadora.", true);
   const igual = fonteComNome(nome, atividade);
-  if (igual && atividadeValida(igual.atividade)) return aviso("mensagemFonte", "Essa fonte já existe em " + ATIVIDADES[atividade].nome.toLowerCase() + ".", true);
+  if (igual && atividadeValida(igual.atividade)) return aviso("mensagemFonte", "Essa fonte já existe em " + ATIVIDADES[atividade].nome.toLowerCase() + (igual.ativa === false ? " e está desativada: ative-a na lista." : ". Para mudar a tarifa ou a data, toque em Editar na lista."), true);
   const dados = pre ? { atividade, tipo: "plataforma", codigo: pre.codigo } : { atividade, tipo: "propria", ...(tarifa ? { tarifa } : {}) };
   if (igual) {                                     // fonte antiga com o mesmo nome: classifica, não duplica
     const erro = await gravarOuDesfazer(() => { classificarFonte(igual, { ...dados, ...(padrao ? { padrao: true } : {}) }); salvarExtras("fontes"); });
@@ -5094,6 +5101,7 @@ async function aoCriarFonte(ev) {
   if (erro) return aviso("mensagemFonte", erro, true);
   $("fonteNome").value = ""; $("fontePadrao").checked = false;
   if ($("fonteCalc")) { $("fonteCalc").checked = false; mostrarCamposCalcFonte(); }
+  if ($("fonteTarifas")) { $("fonteFixo").value = ""; [...$("fonteTarifas").children].forEach((i, n) => { if (n) i.remove(); else i.value = ""; }); }      // a tarifa era daquela fonte
   aviso("mensagemFonte", "Fonte criada!" + (padrao ? " Ela vem escolhida nos próximos turnos de " + ATIVIDADES[atividade].nome.toLowerCase() + "." : "")
     + (pre && querCalc ? " " + pre.nome + " é plataforma: registre o ganho real, sem tarifa fixa." : ""), false);
   atualizarExtras();
@@ -5284,8 +5292,9 @@ function renderizarRecebimentos() {
   const ativas = fontesAtivas();
   if (!ativas.length) listaVazia(saldos, "Cadastre uma fonte para acompanhar o que ela ainda deve repassar.");
   ativas.forEach((f) => {
-    const s = saldoDaFonte(f);
-    saldos.append(criarItem(s.saldo > 0 ? "ganho" : "rec-quitado", f.nome, "Produzido " + formatarMoeda(s.produzido) + " • recebido " + formatarMoeda(s.recebido) + " • desde " + formatarData(f.dataInicio),
+    const s = saldoDaFonte(f), antes = arred(ganhosDeOrigem("turno").filter((m) => m.data < f.dataInicio && extras.turnoFontes.some((x) => x.id === m.origem.id && x.fonteId === f.id)).reduce((t, m) => t + m.valor, 0));
+    saldos.append(criarItem(s.saldo > 0 ? "ganho" : "rec-quitado", f.nome, "Produzido " + formatarMoeda(s.produzido) + " • recebido " + formatarMoeda(s.recebido) + " • desde " + formatarData(f.dataInicio)
+      + (antes > 0 ? " • " + formatarMoeda(antes) + " de turnos anteriores não entram (para contar, edite a data na lista de fontes)" : ""),
       s.saldo > 0 ? formatarMoeda(s.saldo) : s.saldo < 0 ? "recebeu " + formatarMoeda(-s.saldo) + " a mais" : "em dia"));
   });
   $("totalAReceber").textContent = formatarMoeda(totalAReceberDasFontes());
@@ -5302,8 +5311,8 @@ function renderizarRecebimentos() {
   if (!extras.pagamentosFonte.length) listaVazia(pags, "Nenhum pagamento registrado ainda.");
   emPartes(pags, maisRecentes(extras.pagamentosFonte), (x) => {
     const f = fontePorId(x.fonteId);
-    return criarItem("rec-pagamento", f ? f.nome : "Fonte excluída", [formatarData(x.data), x.observacao || ""].filter(Boolean).join(" • "), formatarMoeda(x.valor),
-      () => excluirPagamentoFonte(x.id), "Excluir este pagamento? O valor volta a contar como a receber.");
+    return criarItem("rec-pagamento com-acoes", f ? f.nome : "Fonte excluída", [formatarData(x.data), x.observacao || ""].filter(Boolean).join(" • "), formatarMoeda(x.valor),
+      () => excluirPagamentoFonte(x.id), "Excluir este pagamento? O valor volta a contar como a receber.", () => editarRegistro("pagamentosFonte", x.id));
   });
 
   const ulF = $("listaFontes");
@@ -5312,7 +5321,7 @@ function renderizarRecebimentos() {
   [...extras.fontes].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).forEach((f) => {
     const inativa = f.ativa === false;
     const li = criarItem(inativa ? "serv-item rec-fonte com-acoes serv-inativo" : "serv-item rec-fonte com-acoes", f.nome + (f.padrao ? " (padrão)" : ""),
-      [inativa ? "Desativada" : "Ativa", descricaoDaFonte(f), "desde " + formatarData(f.dataInicio)].filter(Boolean).join(" • "), "", () => excluirFonte(f.id), "Excluir esta fonte?");
+      [inativa ? "Desativada" : "Ativa", descricaoDaFonte(f), "desde " + formatarData(f.dataInicio)].filter(Boolean).join(" • "), "", () => excluirFonte(f.id), "Excluir esta fonte?", () => editarRegistro("fontes", f.id));
     const b = el("button", "btn-alternar", inativa ? "Ativar" : "Desativar");
     b.type = "button";
     b.addEventListener("click", () => alternarFonte(f.id));
@@ -5425,6 +5434,7 @@ function iniciarRecebimentos() {
   if ($("btnMaisTarifa")) $("btnMaisTarifa").addEventListener("click", adicionarCampoTarifa);
   if ($("blocoAtividade")) $("blocoAtividade").addEventListener("click", (e) => { const b = e.target.closest("[data-atividade]"); if (b) escolherAtividadeJornada(b.dataset.atividade); });
   ["fonteTurno", "fonteResumo"].forEach((id) => { if ($(id)) $(id).addEventListener("change", () => { marcarSemFonte(id, $(id).value === ""); aoTrocarFonteDoTurno(id); }); });
+  ["fonteTurno", "fonteResumo"].forEach((id) => { const box = $(CALCULADORAS[id].box); if (box) box.addEventListener("input", (e) => { if (e.target.matches(".calc-qtd, .calc-valor")) calcularPelaCalculadora(id); }); });
   mostrarCamposCalcFonte();
   $("formFonte").addEventListener("submit", aoCriarFonte);
   $("formPagamentoFonte").addEventListener("submit", aoRegistrarPagamentoFonte);
