@@ -267,6 +267,16 @@ EDITORES.agenda = {
       { nome: "cliente", rotulo: "Cliente", tipo: "select", valor: cliente, opcoes: cliente === SEM_CADASTRO ? [[SEM_CADASTRO, (h.quem || "Sem nome") + " (sem cadastro)"], ...clientes] : clientes },
       entradaNumero("preco", "Preço (R$)", h.preco), entradaTexto("observacao", "Observação (opcional)", h.observacao, { max: 120 })];
   },
+  // Outro serviço, outro preço. O que a pessoa digitou fica; voltou ao serviço de antes, volta o preço combinado
+  aoAbrir(h) {
+    let sugerido = h.preco;
+    $("editar-servico").addEventListener("change", (ev) => {
+      const s = extras.servicos.find((x) => x.id === ev.target.value), campo = $("editar-preco");
+      if (campo.value === "" || Number(campo.value) !== sugerido) return;
+      sugerido = s && s.id !== h.servicoId ? s.preco : h.preco;
+      campo.value = sugerido;
+    });
+  },
   conferir: (v, h) => (!RE_HORA.test(v.hora.slice(0, 5)) ? "Informe a hora." : !Number.isFinite(v.preco) || !valorValido(v.preco) ? "Informe um preço válido (zero ou maior)."
     : (v.data !== h.data || v.hora.slice(0, 5) !== h.hora || Number(v.minutos) > h.minutos) && !confirmarEmCima(horarioEmCima(v.data, v.hora.slice(0, 5), Number(v.minutos), h.id)) ? "Escolha outro horário." : ""),
   gravar(h, v) {

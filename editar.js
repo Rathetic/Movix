@@ -38,6 +38,7 @@ const semTarifa = (v) => !valoresDaTarifa(v).length && !(v.fixo > 0);
 function fontesParaTrocar(t) { const atual = fonteDoTurno(t.id), l = fontesDaAtividade(atividadeDoTurno(t.id)); return atual && !l.includes(atual) ? [atual, ...l] : l; }
 
 /* Cada editor: lista onde está o registro, título, campos(registro), conferir(valores, registro) => texto do erro ou "", gravar(registro, valores).
+   aoAbrir(registro), se houver, liga um campo a outro depois que o diálogo é montado.
    gravar roda dentro de gravarOuDesfazer. Os números chegam como Number (NaN = vazio). */
 const EDITORES = {
   movimentacoes: {
@@ -241,6 +242,7 @@ function editarRegistro(nome, id) {
     e.value = c.valor;
     caixa.append(r, e);
   });
+  if (editor.aoAbrir) editor.aoAbrir(registro);
   $("btnEditarSalvar").disabled = false;
   if (!dlg.open) dlg.showModal();
 }

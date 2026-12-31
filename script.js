@@ -3080,9 +3080,13 @@ async function aoAdicionarServico(ev) {
   atualizarTela();                                // a Fidelidade e os orçamentos também oferecem os serviços
   $("atendServico").value = novo.id; aoEscolherServicoAtendimento();
 }
+// Reativar não pode deixar dois ativos com o mesmo nome: na escolha, ninguém saberia qual é qual
+const jaTemAtivo = (lista, x) => x.ativo === false && extras[lista].some((y) => y.id !== x.id && y.ativo !== false && mesmoNome(y.nome, x.nome));
+const avisarNomeRepetido = (x) => toast("Já existe outro ativo com o nome " + x.nome + ". Mude o nome de um dos dois antes de ativar.", true);
 async function alternarServico(id) {             // desativar tira da lista de escolha; o histórico continua igual
   const x = extras.servicos.find((s) => s.id === id);
   if (!x) return;
+  if (jaTemAtivo("servicos", x)) return avisarNomeRepetido(x);
   const erro = await gravarOuDesfazer(() => { x.ativo = x.ativo === false; salvarExtras("servicos"); });
   if (erro) return toast(erro, true);
   atualizarTela();
@@ -5579,8 +5583,9 @@ async function aoEnviarFormulario(evento) {
     data: campoData.value
   };
 
-  const falha = await gravarOuDesfazer(() => { movimentacoes.push(novaMovimentacao); salvarDados(); });
+  const falha = await gravarOuDesfazer(() => { movimentacoes.push(novaMovimentacao); salvarDados(); if (typeof concluirGanhoDoOrcamento === "function") concluirGanhoDoOrcamento(novaMovimentacao); });
   if (falha) { mostrarErro(falha); return; }           // o formulário continua preenchido
+  if (typeof soltarOrcamento === "function") soltarOrcamento();
   mostrarErro("");
   atualizarTela();
 
@@ -5656,6 +5661,7 @@ async function desfazerExclusao(m) {
     salvarDados();
     const conta = extras.contas.find((c) => Object.values(c.feitos).includes(m.id));      // era o lançamento de uma conta que se repete: o mês volta a ficar lançado
     if (conta) { conta.feitos = Object.fromEntries(Object.entries(conta.feitos).map(([mes, id]) => [mes, id === m.id ? volta.id : id])); salvarExtras("contas"); }
+    if (typeof ganhoVoltou === "function") ganhoVoltou(m.id, volta.id);      // era o ganho de um orçamento (ferramentas.js)
   });
   if (erro) return toast(erro, true);
   atualizarTela();
