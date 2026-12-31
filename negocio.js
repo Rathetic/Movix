@@ -414,7 +414,7 @@ Object.assign(EDITORES, {
 });
 
 /* ---------- 6. Relatórios avançados ---------- */
-const PERIODOS_PRO = Object.freeze([["mes", "Este mês"], ["passado", "Mês passado"], ["3", "Últimos 3 meses"], ["6", "Últimos 6 meses"], ["12", "Últimos 12 meses"], ["ano", "Este ano"]]);
+const PERIODOS_PRO = Object.freeze([["mes", "Este mês"], ["passado", "Mês passado"], ["3", "Últimos 3 meses"], ["6", "Últimos 6 meses"], ["12", "Últimos 12 meses"], ["ano", "Este ano"], ["anopassado", "Ano passado"]]);
 const diaLimitado = (ano, mes, dia) => dataParaTexto(new Date(ano, mes, Math.min(dia, new Date(ano, mes + 1, 0).getDate())));   // 31 de um mês curto = último dia dele
 /* Devolve { ini, fim, antesIni, antesFim }. O período anterior tem o mesmo tamanho: meses comparam com o mesmo trecho dos meses anteriores
    (dia 1 a 24 com dia 1 a 24); o ano, com o mesmo trecho do ano anterior; datas escolhidas, com os dias imediatamente antes. */
@@ -427,6 +427,7 @@ function intervaloPro(chave, hoje = new Date(), de = "", ate = "") {
   }
   if (chave === "passado") return { ini: texto(new Date(a, m - 1, 1)), fim: texto(new Date(a, m, 0)), antesIni: texto(new Date(a, m - 2, 1)), antesFim: texto(new Date(a, m - 1, 0)) };
   if (chave === "ano") return { ini: a + "-01-01", fim: texto(hoje), antesIni: (a - 1) + "-01-01", antesFim: diaLimitado(a - 1, m, d) };
+  if (chave === "anopassado") return { ini: (a - 1) + "-01-01", fim: (a - 1) + "-12-31", antesIni: (a - 2) + "-01-01", antesFim: (a - 2) + "-12-31" };
   const n = Number(chave) || 1;
   return { ini: texto(new Date(a, m - n + 1, 1)), fim: texto(hoje), antesIni: texto(new Date(a, m - 2 * n + 1, 1)), antesFim: diaLimitado(a, m - n, d) };
 }
