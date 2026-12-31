@@ -181,6 +181,7 @@ async function aoCadastrarProduto(ev) {
 async function alternarAtivo(lista, id) {
   const x = extras[lista].find((i) => i.id === id);
   if (!x) return;
+  if (jaTemAtivo(lista, x)) return avisarNomeRepetido(x);
   const erro = await gravarOuDesfazer(() => { x.ativo = x.ativo === false; salvarExtras(lista); });
   if (erro) return toast(erro, true);
   atualizarTela();

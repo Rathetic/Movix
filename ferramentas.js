@@ -9,9 +9,9 @@
      • Nada aqui mexe em dinheiro. O ganho só entra quando o atendimento é registrado em Serviços, ou o ganho no Financeiro.
      • O Movix não sugere preço, rendimento nem medida: toda conta usa só os números que a pessoa digita.
      • Orçamento: { id, nome (de quem), clienteId?, data, validade (dias), campos: [[rótulo, texto]], itens: [{ nome, qtd, preco }], deslocamento,
-       desconto, total, observacao?, situacao: "aberto" | "aprovado" | "recusado", horarioId?, atendimentoId? }.
+       desconto, total, observacao?, situacao: "aberto" | "aprovado" | "recusado", horarioId?, atendimentoId?, ganhoId? (sem o módulo Serviços) }.
        Fica em "motograna:orcamentos": neste aparelho e no backup. Não vai para a nuvem.
-     • "Marcado" e "atendido" valem enquanto o horário e o atendimento existirem. Excluiu, o orçamento volta a ficar só aprovado.
+     • "Marcado", "atendido" e "ganho lançado" valem enquanto o horário, o atendimento e a movimentação existirem. Excluiu, o orçamento volta a ficar só aprovado.
    Carregado depois do script.js, do agenda.js, do contas.js e do cobranca.js.
    ===================================================== */
 
@@ -202,12 +202,13 @@ function usarNoOrcamento() {
 
 /* ---------- 3. Orçamento ---------- */
 const MAX_ITENS = 30, SITUACOES = Object.freeze({ aberto: "esperando resposta", aprovado: "aprovado", recusado: "não fechou" });
-let orcamentoEmEdicao = null, orcamentoAberto = null, orcamentoNaAgenda = null, orcamentoNoAtendimento = null;
+let orcamentoEmEdicao = null, orcamentoAberto = null, orcamentoNaAgenda = null, orcamentoNoAtendimento = null, orcamentoNoGanho = null;
 const totalDoItem = (i) => arred(i.qtd * i.preco), somaDosItens = (itens) => arred(itens.reduce((s, i) => s + totalDoItem(i), 0));
 const tituloDoOrcamento = (o) => (o.itens[0].nome + (o.itens.length > 1 ? " e mais " + (o.itens.length - 1) : "")).slice(0, 60).trim();
 function validoAte(o) { const [a, m, d] = o.data.split("-").map(Number); return dataParaTexto(new Date(a, m - 1, d + o.validade)); }
 const horarioDoOrcamento = (o) => (o.horarioId && extras.agenda.find((h) => h.id === o.horarioId && !h.faltou)) || null;
-function orcamentoAtendido(o) { const h = horarioDoOrcamento(o), existe = (id) => Boolean(id) && extras.atendimentos.some((a) => a.id === id); return existe(o.atendimentoId) || Boolean(h && existe(h.atendimentoId)); }
+const ganhoDoOrcamento = (o) => (o.ganhoId && movimentacoes.find((m) => m.id === o.ganhoId)) || null;
+function orcamentoAtendido(o) { const h = horarioDoOrcamento(o), existe = (id) => Boolean(id) && extras.atendimentos.some((a) => a.id === id); return existe(o.atendimentoId) || Boolean(h && existe(h.atendimentoId)) || Boolean(ganhoDoOrcamento(o)); }
 // Quem envia: os mesmos campos do Frete (frete.js guarda). Assim a pessoa preenche uma vez só
 const DE_QUEM_ENVIA = [["orNegocio", "orcNome"], ["orContato", "orcContato"], ["orRecado", "orcRecado"]];
 const lerDeQuemEnvia = () => DE_QUEM_ENVIA.forEach(([aqui, la]) => { $(aqui).value = $(la).value; });
@@ -292,9 +293,11 @@ async function aoSalvarOrcamento(ev) {
   if (erro) return aviso("mensagemOrcamento", erro, true);
   const velho = orcamentoEmEdicao && extras.orcamentos.find((o) => o.id === orcamentoEmEdicao), hoje = dataParaTexto(new Date());
   if (!velho && orcamentoEmEdicao) return aviso("mensagemOrcamento", "Este orçamento foi excluído. Cancele a edição e comece outro.", true);
-  const novo = { id: velho ? velho.id : gerarId(), data: hoje, situacao: velho ? velho.situacao : "aberto", ...dados, ...(velho && velho.horarioId ? { horarioId: velho.horarioId } : {}), ...(velho && velho.atendimentoId ? { atendimentoId: velho.atendimentoId } : {}) };
+  const novo = { id: velho ? velho.id : gerarId(), data: hoje, situacao: velho ? velho.situacao : "aberto", ...dados, ...(velho && velho.horarioId ? { horarioId: velho.horarioId } : {}), ...(velho && velho.atendimentoId ? { atendimentoId: velho.atendimentoId } : {}), ...(velho && velho.ganhoId ? { ganhoId: velho.ganhoId } : {}) };
+  // Já marcado e ainda não atendido: o preço do horário é o que vira ganho, então acompanha o orçamento. Outro preço combinado na agenda fica
+  const marcado = velho && horarioDoOrcamento(velho), acompanha = Boolean(marcado) && horarioAberto(marcado) && marcado.preco === velho.total && novo.total !== velho.total;
   $("btnSalvarOrcamento").disabled = true;
-  const falha = await gravarOuDesfazer(() => { extras.orcamentos = velho ? extras.orcamentos.map((o) => (o.id === velho.id ? novo : o)) : [...extras.orcamentos, novo]; salvarExtras("orcamentos"); });
+  const falha = await gravarOuDesfazer(() => { extras.orcamentos = velho ? extras.orcamentos.map((o) => (o.id === velho.id ? novo : o)) : [...extras.orcamentos, novo]; salvarExtras("orcamentos"); if (acompanha) { marcado.preco = novo.total; salvarExtras("agenda"); } });
   $("btnSalvarOrcamento").disabled = false;
   if (falha) return aviso("mensagemOrcamento", falha, true);
   limparOrcamento();
@@ -302,8 +305,9 @@ async function aoSalvarOrcamento(ev) {
   $("recOrcamento").open = false;
   orcamentoAberto = novo.id;
   renderizarOrcamentos();
+  if (acompanha) renderizarAgenda();
   $("listaOrcamentos").scrollIntoView({ block: "nearest" });
-  toast("Orçamento salvo. Confira o texto e envie.");
+  toast(acompanha ? "Orçamento salvo. O horário marcado também ficou em " + formatarMoeda(novo.total) + "." : "Orçamento salvo. Confira o texto e envie.");
 }
 // O que foi escrito e ainda não foi salvo só sai da tela se a pessoa quiser
 let orcamentoAoAbrir = "";
@@ -380,7 +384,17 @@ function ligarAoOrcamento(ponte, campo, registro) {
 }
 function orcamentoMarcado(horario) { ligarAoOrcamento(orcamentoNaAgenda, "horarioId", horario); }
 function concluirOrcamento(atendimento) { ligarAoOrcamento(orcamentoNoAtendimento, "atendimentoId", atendimento); }
-function soltarOrcamento() { orcamentoNaAgenda = orcamentoNoAtendimento = null; }
+// Sem o módulo Serviços: o ganho registrado pelo formulário do Financeiro (script.js), na mesma gravação. Descrição trocada = já não é o deste orçamento
+function concluirGanhoDoOrcamento(m) { if (m.tipo === "ganho") ligarAoOrcamento(orcamentoNoGanho, "ganhoId", { id: m.id, nome: m.descricao }); }
+function ganhoVoltou(antigo, novo) {               // a pessoa desfez a exclusão: o id mudou
+  const o = extras.orcamentos.find((x) => x.ganhoId === antigo);
+  if (o) { o.ganhoId = novo; salvarExtras("orcamentos"); }
+}
+function lancarGanhoDoOrcamento(o) {
+  prepararGanho({ descricao: tituloDoOrcamento(o), categoria: (PROFISSOES[profissaoAtual()] || {}).grupo === "Transporte e entregas" ? "Corrida particular" : CATEGORIA_SERVICO, valor: o.total });
+  orcamentoNoGanho = { id: o.id, nome: tituloDoOrcamento(o) };
+}
+function soltarOrcamento() { orcamentoNaAgenda = orcamentoNoAtendimento = orcamentoNoGanho = null; }
 
 /* Quem ainda não respondeu: a mensagem curta de lembrete. Nada é enviado sozinho. */
 function mensagemPedindoResposta(o) {
@@ -436,7 +450,7 @@ function renderizarOrcamentos() {
   if (fechou + nao >= 3) $("resumoOrcamentos").textContent += " Dos " + (fechou + nao) + " já respondidos, " + fechou + (fechou === 1 ? " fechou." : " fecharam.");
   ul.replaceChildren(...maisRecentes(extras.orcamentos).slice(0, limiteDeOrcamentos).map((o) => {
     const h = horarioDoOrcamento(o), feito = orcamentoAtendido(o), ate = validoAte(o), aberto = orcamentoAberto === o.id, de = o.nome;
-    const estado = feito ? "atendimento registrado" : h ? "marcado para " + formatarData(h.data).slice(0, 5) + " às " + h.hora : o.situacao === "aberto" ? (ate < hoje ? "venceu em " + formatarData(ate).slice(0, 5) : SITUACOES.aberto + ", vale até " + formatarData(ate).slice(0, 5)) : SITUACOES[o.situacao];
+    const estado = feito ? (ganhoDoOrcamento(o) ? "ganho lançado" : "atendimento registrado") : h ? "marcado para " + formatarData(h.data).slice(0, 5) + " às " + h.hora : o.situacao === "aberto" ? (ate < hoje ? "venceu em " + formatarData(ate).slice(0, 5) : SITUACOES.aberto + ", vale até " + formatarData(ate).slice(0, 5)) : SITUACOES[o.situacao];
     const li = criarItem("neutro com-acoes", de, tituloDoOrcamento(o) + " • " + formatarData(o.data) + " • " + estado, formatarMoeda(o.total), () => excluirOrcamento(o.id), "Excluir o orçamento de " + de + "? O que já foi marcado ou registrado continua.", () => editarOrcamento(o.id));
     const botao = (texto, fn, classe = "btn-alternar") => botaoDaConta(texto, classe, texto + ", orçamento de " + de, fn), antes = li.querySelector(".btn-editar"), por = (...b) => b.forEach((x) => li.insertBefore(x, antes));
     por(botao(aberto ? "Fechar" : "Ver e enviar", () => { orcamentoAberto = aberto ? null : o.id; renderizarOrcamentos(); }, "btn-alternar conta-btn-lancar"));
@@ -444,7 +458,7 @@ function renderizarOrcamentos() {
     if (!feito && o.situacao === "aberto" && o.data < hoje) por(botao("Pedir resposta", () => { const c = clienteDoOrcamento(o); abrirNoWhats(c ? c.telefone : "", mensagemPedindoResposta(o)); }));
     if (!feito && o.situacao === "aprovado") {
       if (comServicos && !h) por(botao("Marcar horário", () => marcarDoOrcamento(o.id)));
-      por(comServicos ? botao("Registrar atendimento", () => registrarDoOrcamento(o.id)) : botao("Lançar como ganho", () => prepararGanho({ descricao: tituloDoOrcamento(o), categoria: (PROFISSOES[profissaoAtual()] || {}).grupo === "Transporte e entregas" ? "Corrida particular" : CATEGORIA_SERVICO, valor: o.total })));
+      por(comServicos ? botao("Registrar atendimento", () => registrarDoOrcamento(o.id)) : botao("Lançar como ganho", () => lancarGanhoDoOrcamento(o)));
     }
     if (!feito && !h && o.situacao !== "aberto") por(botao("Voltar para em aberto", () => mudarSituacao(o.id, "aberto")));
     if (aberto) {
@@ -535,6 +549,7 @@ if ($("sec-ferramentas")) {
   window.addEventListener("hashchange", () => {
     if (orcamentoNaAgenda && location.hash !== "#/agenda" && !cadastrandoCliente()) orcamentoNaAgenda = null;            // saiu do formulário: o próximo já não é deste orçamento
     if (orcamentoNoAtendimento && location.hash !== "#/servicos" && !cadastrandoCliente()) orcamentoNoAtendimento = null;
+    if (orcamentoNoGanho && location.hash !== "#/financeiro") orcamentoNoGanho = null;
     if (location.hash === "#/ferramentas") { lerDeQuemEnvia(); renderizarFerramentas(); }
   });
   document.addEventListener("movix:modulos", renderizarFerramentas);
