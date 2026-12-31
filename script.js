@@ -2443,6 +2443,10 @@ function importarExtras(pacote) {
       const noBackup = new Set(veiculosDoBackup.map((v) => v.id));
       extras.veiculos.forEach((v) => { if (noBackup.has(v.id) && maioresKm.get(v.id) > v.kmAtual) v.kmAtual = maioresKm.get(v.id); });
     }
+    if (nome === "fontes") {                         // uma padrão por atividade: vale a daqui, e a do arquivo entra como fonte comum
+      const comPadrao = new Set();
+      extras.fontes.forEach((f) => { if (f.padrao !== true) return; if (comPadrao.has(grupoDaFonte(f))) delete f.padrao; else comPadrao.add(grupoDaFonte(f)); });
+    }
     salvarExtras(nome);
   });
   const meta = parseFloat(pacote.metaSemanal);
@@ -4615,7 +4619,7 @@ function iniciarOla() {
 const deslocar = (texto, dias) => { const [a, m, d] = texto.split("-").map(Number); const dt = new Date(a, m - 1, d + dias); return dataParaTexto(dt); };
 
 function linhaComparacao(rotulo, atual, anterior) {
-  const variacao = anterior !== 0 ? (atual >= anterior ? " ▲ " : " ▼ ") + Math.abs(Math.round(((atual - anterior) / Math.abs(anterior)) * 100)) + "%" : "";
+  const variacao = atual === anterior ? (atual ? ", igual" : "") : anterior !== 0 ? (atual >= anterior ? " ▲ " : " ▼ ") + Math.abs(Math.round(((atual - anterior) / Math.abs(anterior)) * 100)) + "%" : "";
   return linhaInfo(rotulo, moeda(atual) + " (antes " + moeda(anterior) + ")" + variacao, atual >= anterior ? "g" : "d");
 }
 
@@ -5577,6 +5581,7 @@ async function aoEnviarFormulario(evento) {
 
   const falha = await gravarOuDesfazer(() => { movimentacoes.push(novaMovimentacao); salvarDados(); });
   if (falha) { mostrarErro(falha); return; }           // o formulário continua preenchido
+  mostrarErro("");
   atualizarTela();
 
   // Limpa descrição e valor, mantendo tipo e data para agilizar novos registros
@@ -5702,7 +5707,29 @@ function barrarForaDoLimite(ev, raiz) {
   const a = raiz.querySelector(".aviso[id], .erro[id]"); if (a) { a.textContent = f.texto; if (a.classList.contains("aviso")) a.classList.add("erro-msg"); }
   f.campo.focus();
 }
-document.addEventListener("submit", (ev) => { if (!["formAuth", "formNovaSenha", "formExcluirConta"].includes(ev.target.id)) barrarForaDoLimite(ev, ev.target); }, true);
+const FORMS_DA_CONTA = ["formAuth", "formNovaSenha", "formExcluirConta"];
+/* Toque duplo: a pessoa toca duas vezes e quer uma ação só.
+   • Formulário: o segundo envio, sem nada mudado nele, é ignorado. Sem isso, o "registrado!" virava erro de campo vazio (parecia que não
+     tinha salvado) e a venda de produto, que volta com o valor sugerido, entrava duas vezes.
+   • Botão de lista: a tela é refeita no primeiro toque e o segundo caía no botão que apareceu no mesmo lugar (outro registro, ou o contrário
+     do que se pediu). detail = quantos toques seguidos no mesmo ponto, contados pelo navegador; teclado e leitor de tela ficam em 0. */
+const TOQUE_DUPLO_MS = 700;
+let ultimoEnvio = { form: null, em: 0 }, botaoTocado = null;      // botaoTocado: undefined = mexeu num campo depois do toque, então o próximo toque é outro
+document.addEventListener("submit", (ev) => {
+  const f = ev.target, agora = Date.now();
+  if (!ev.isTrusted || f.id === "formAtendimento" || FORMS_DA_CONTA.includes(f.id)) return;      // o atendimento tem a própria trava, com "Registrar outro"
+  const comErro = [...f.querySelectorAll(".erro, .erro-msg"), ...[...f.parentElement.children].filter((e) => e.matches(".erro-msg"))].some((e) => e.textContent.trim());      // não salvou: pode tentar de novo na hora
+  const repetido = !comErro && ultimoEnvio.form === f && agora - ultimoEnvio.em < TOQUE_DUPLO_MS;
+  ultimoEnvio = { form: f, em: agora };
+  if (repetido) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+}, true);
+["input", "change"].forEach((tipo) => document.addEventListener(tipo, (ev) => { botaoTocado = undefined; if (ev.target.form && ev.target.form === ultimoEnvio.form) ultimoEnvio.form = null; }, true));
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest && ev.target.closest("button");
+  if (ev.detail >= 2 && b && botaoTocado !== undefined && b !== botaoTocado) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
+  if (ev.detail === 1) botaoTocado = b;      // 0 = clique feito pelo próprio app (baixar arquivo): não conta
+}, true);
+document.addEventListener("submit", (ev) => { if (!FORMS_DA_CONTA.includes(ev.target.id)) barrarForaDoLimite(ev, ev.target); }, true);
 document.addEventListener("click", (ev) => { if (ev.target.closest && ev.target.closest("#btnResumoLancar, #btnResumoSemLancar")) barrarForaDoLimite(ev, $("dlgTurno")); }, true);
 
 function iniciar() {

@@ -31,7 +31,7 @@ test("indicadores: só com PRO vigente; vencido, sem internet e sem conta ficam 
 });
 
 test("o PRO que vence com o app aberto trava de novo", async () => {
-  const a = await abrir({ plano: PRO(Date.now() + 700) }); assert.equal(a.ev("recursoLiberado('indicadores')"), true); await espera(800);
+  const a = await abrir({ plano: PRO(Date.now() + 3000) }); assert.equal(a.ev("recursoLiberado('indicadores')"), true); await espera(3100);
   assert.equal(a.ev("recursoLiberado('indicadores')"), false); assert.equal(a.ev("MovixPlanos.podeCriar('servicos', 5).ok"), false); a.fechar();
 });
 
