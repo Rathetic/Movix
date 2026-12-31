@@ -274,7 +274,8 @@ function lerOrcamento() {
   const bruto = arred(somaDosItens(itens) + (valorValido(deslocamento) ? deslocamento : 0)), total = arred(bruto - (valorValido(desconto) ? desconto : 0));
   const erro = !nome ? "Escreva o nome do cliente." : !itens.length ? "Coloque pelo menos um item com preço." : itens.some((i) => !(i.qtd > 0)) ? "Confira as quantidades." : !valorValido(deslocamento) ? "Confira o deslocamento." : !valorValido(desconto) ? "Confira o desconto."
     : total < 0 ? "O desconto é maior que o total." : !valorValido(bruto) ? "O total passou do limite de " + formatarMoeda(1000000) + "." : !Number.isInteger(validade) || validade < 1 || validade > 365 ? "A validade vai de 1 a 365 dias." : "";
-  const cliente = moduloAtivo("clientes") ? extras.clientes.filter((c) => c.nome.trim().toLowerCase() === nome.toLowerCase()) : [];
+  const igual = (t) => t.trim().toLowerCase() === nome.toLowerCase(), daLista = moduloAtivo("clientes") ? opcoesDeCliente().filter(([, t]) => igual(t)).map(([id]) => id) : [];      // com o telefone, quando há dois com o mesmo nome
+  const cliente = !moduloAtivo("clientes") ? [] : extras.clientes.filter((c) => (daLista.length ? daLista.includes(c.id) : igual(c.nome)));
   return { ...(erro ? { erro } : {}), total, nome: (cliente.length === 1 ? cliente[0].nome : nome).slice(0, 60), ...(cliente.length === 1 ? { clienteId: cliente[0].id } : {}), validade, campos, itens, deslocamento: arred(deslocamento), desconto: arred(desconto), ...(observacao ? { observacao: observacao.slice(0, 300) } : {}) };
 }
 function mostrarTotalDoOrcamento() { const o = lerOrcamento(); $("orTotal").textContent = formatarMoeda(Number.isFinite(o.total) ? Math.max(0, o.total) : 0); }
@@ -318,7 +319,8 @@ function editarOrcamento(id) {
   if (!o || !podeTrocarOrcamento()) return;
   limparOrcamento();
   orcamentoEmEdicao = id;
-  $("orCliente").value = o.nome; $("orDeslocamento").value = o.deslocamento || ""; $("orDesconto").value = o.desconto || ""; $("orObs").value = o.observacao || ""; $("orValidade").value = o.validade;
+  const dono = clienteDoOrcamento(o);
+  $("orCliente").value = dono && dono.nome === o.nome ? clienteParaDistinguir(dono.id) : o.nome; $("orDeslocamento").value = o.deslocamento || ""; $("orDesconto").value = o.desconto || ""; $("orObs").value = o.observacao || ""; $("orValidade").value = o.validade;
   camposDoOrcamento(o.campos);
   $("orItens").replaceChildren(); o.itens.forEach(novaLinhaDeItem);
   $("btnSalvarOrcamento").textContent = "Salvar mudanças"; $("btnOrCancelar").hidden = false; $("orResumo").textContent = "Editar orçamento de " + o.nome;
@@ -414,7 +416,7 @@ function usarComoModelo(id) {
 }
 function orcamentoParaCliente(c) {                       // atalho do histórico do cliente (conforto.js)
   location.hash = "#/ferramentas";
-  setTimeout(() => { if (!podeTrocarOrcamento()) return mostrarFormularioDeOrcamento(); limparOrcamento(); $("orCliente").value = c.nome; mostrarFormularioDeOrcamento(); }, 80);
+  setTimeout(() => { if (!podeTrocarOrcamento()) return mostrarFormularioDeOrcamento(); limparOrcamento(); $("orCliente").value = clienteParaDistinguir(c.id) || c.nome; mostrarFormularioDeOrcamento(); }, 80);
 }
 function mostrarFormularioDeOrcamento() {
   aviso("mensagemOrcamento", "", false);
@@ -532,7 +534,7 @@ function renderizarFerramentas() {
   }
   const opcoes = (id, lista) => $(id).replaceChildren(...lista.map((t) => { const o = el("option"); o.value = t; return o; }));
   opcoes("orServicos", [...new Set([...servicosAtivos().map((s) => s.nome), ...ofertaDeServicos()])]);
-  opcoes("orClientes", moduloAtivo("clientes") ? clientesOrdenados().map((c) => c.nome) : []);
+  opcoes("orClientes", moduloAtivo("clientes") ? opcoesDeCliente().map(([, nome]) => nome) : []);
   renderizarProntos();
   renderizarOrcamentos();
 }

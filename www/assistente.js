@@ -281,8 +281,8 @@
   function responderAReceber() {
     const devem = atendimentosAReceber(), fontes = totalAReceberDasFontes(), atend = arred(devem.reduce((s, a) => s + a.valor, 0));
     if (!devem.length && !(fontes > 0)) return { texto: "Não há nada marcado como a receber agora." };
-    const mapa = new Map();
-    devem.forEach((a) => { const c = extras.clientes.find((x) => x.id === a.clienteId), n = c ? c.nome : a.nome; mapa.set(n, arred((mapa.get(n) || 0) + a.valor)); });
+    const mapa = new Map(), donos = new Map(opcoesDeCliente());      // dois clientes com o mesmo nome não se somam
+    devem.forEach((a) => { const n = donos.get(a.clienteId) || a.nome; mapa.set(n, arred((mapa.get(n) || 0) + a.valor)); });
     const nomes = [...mapa].sort((a, b) => b[1] - a[1]), linhas = nomes.slice(0, 6).map(([n, v]) => linha(n, reais(v)));
     if (nomes.length > 6) linhas.push(linha("Outros", reais(nomes.slice(6).reduce((s, x) => s + x[1], 0))));
     if (fontes > 0) linhas.push(linha("Locais e aplicativos", reais(fontes)));
@@ -447,7 +447,8 @@
     if (!quem.length) return null;
     const ids = new Set(quem.map((c) => c.id)), por = new Map(), somaPor = (n, v) => por.set(n, arred((por.get(n) || 0) + v)), no = (x) => (!p.inicio || x.data >= p.inicio) && (!p.fim || x.data <= p.fim);
     const feitos = extras.atendimentos.filter((a) => ids.has(a.clienteId) && no(a)), contados = new Set(feitos.map((a) => a.id));
-    feitos.forEach((a) => somaPor(nomeDoCliente(a.clienteId), a.valor));
+    const nomes = new Map(opcoesDeCliente());
+    feitos.forEach((a) => somaPor(nomes.get(a.clienteId), a.valor));
     const soltos = noPeriodo(p).filter((x) => x.tipo === "ganho" && limpar(x.descricao || "").split(/[^a-z0-9]+/).includes(nome) && !(x.origem && x.origem.tipo === "servico" && contados.has(x.origem.id)));
     soltos.forEach((x) => somaPor("Outros ganhos com esse nome", x.valor));
     const chamado = quem.length === 1 ? quem[0].nome : "\"" + nome + "\"";

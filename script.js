@@ -1589,7 +1589,7 @@ function criarItem(classe, titulo, detalhe, direita, aoExcluir, perguntaExcluir 
     const b = el("button", "btn-excluir", "Excluir");
     b.type = "button";
     b.setAttribute("aria-label", "Excluir " + titulo);
-    b.addEventListener("click", () => { if (confirm(perguntaExcluir)) aoExcluir(); });
+    b.addEventListener("click", () => { if (confirm(typeof perguntaExcluir === "function" ? perguntaExcluir() : perguntaExcluir)) aoExcluir(); });
     li.appendChild(b);
   }
   return li;
@@ -3243,7 +3243,7 @@ function renderizarServicos() {
   const selCli = $("atendCliente"), clienteEscolhido = selCli.value;   // etapa 6: cliente do atendimento (opcional)
   selCli.innerHTML = "";
   const semCliente = el("option", "", "Sem cliente"); semCliente.value = ""; selCli.append(semCliente);
-  clientesOrdenados().forEach((c) => { const o = el("option", "", c.nome); o.value = c.id; selCli.append(o); });
+  opcoesDeCliente().forEach(([id, nome]) => { const o = el("option", "", nome); o.value = id; selCli.append(o); });
   if ([...selCli.options].some((o) => o.value === clienteEscolhido)) selCli.value = clienteEscolhido;
   atualizarBrinde();
 
@@ -3427,6 +3427,13 @@ function iniciarServicos() {
 const DIAS_CLIENTE_SUMIDO = 60;
 const TELEFONE_VALIDO = /^[0-9 ()+-]{0,20}$/;
 const clientesOrdenados = () => [...extras.clientes].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+// Dois clientes podem ter o mesmo nome: onde a pessoa escolhe um ou recebe dele, o telefone (ou a observação) diz quem é quem
+function opcoesDeCliente() {                        // [[id, texto]] em ordem alfabética
+  const lista = clientesOrdenados(), chave = (c) => semAcento(c.nome).trim(), vezes = new Map();
+  lista.forEach((c) => vezes.set(chave(c), (vezes.get(chave(c)) || 0) + 1));
+  return lista.map((c) => [c.id, vezes.get(chave(c)) > 1 ? c.nome + " • " + (telefoneBonito(c.telefone) || (c.observacao || "").slice(0, 30) || "sem telefone") : c.nome]);
+}
+const clienteParaDistinguir = (id) => (opcoesDeCliente().find(([x]) => x === id) || ["", ""])[1];
 const nomeDoCliente = (id) => { const c = id ? extras.clientes.find((x) => x.id === id) : null; return c ? c.nome : ""; };
 let clienteAberto = null, sumidosAbertos = false;
 
@@ -3450,6 +3457,14 @@ async function aoAdicionarCliente(ev) {
   renderizarServicos();
   document.dispatchEvent(new CustomEvent("movix:cliente-novo", { detail: novoId }));
 }
+// O que fica sem dono se o cliente sair do cadastro
+function perguntaExcluirCliente(id) {
+  const deve = arred(atendimentosAReceber().filter((a) => a.clienteId === id).reduce((s, a) => s + a.valor, 0)), hoje = dataParaTexto(new Date());
+  const marcados = typeof horarioAberto === "function" ? extras.agenda.filter((h) => h.clienteId === id && h.data >= hoje && horarioAberto(h)).length : 0;
+  const perde = [deve > 0 ? formatarMoeda(deve) + " a receber" : "", marcados ? marcados + (marcados === 1 ? " horário marcado" : " horários marcados") : ""].filter(Boolean);
+  return "Excluir este cliente? Os atendimentos, os ganhos e os horários marcados dele continuam, só sem o nome do cliente."
+    + (perde.length ? "\n\nAtenção: há " + perde.join(" e ") + " neste nome. Sem o cadastro, você não vai ver de quem é." : "");
+}
 async function excluirCliente(id) {
   const erro = await gravarOuDesfazer(() => {
     extras.clientes = extras.clientes.filter((c) => c.id !== id);
@@ -3460,11 +3475,8 @@ async function excluirCliente(id) {
     soltarDaAgenda("clienteId", id);
   });
   if (erro) return toast(erro, true);
-  if (typeof renderizarAgenda === "function") renderizarAgenda();
   if (clienteAberto === id) clienteAberto = null;
-  renderizarClientes();
-  renderizarServicos();
-  renderizarRecebimentos();
+  atualizarTela();
   toast("Cliente excluído. Os atendimentos continuam.");
 }
 // Números por cliente: atendimentos, total gasto e última visita
@@ -3548,7 +3560,7 @@ function renderizarClientes() {
     const e = est.get(c.id);
     const partes = [telefoneBonito(c.telefone), e.qtd ? e.qtd + (e.qtd === 1 ? " atendimento" : " atendimentos") : "sem atendimentos", e.ultima ? "última visita " + formatarData(e.ultima) : "", naHora(c) ? "na hora de voltar" : "", e.devendo > 0 ? formatarMoeda(e.devendo) + " a receber" : "", textoFidelidade(c.id)].filter(Boolean);
     const li = criarItem("cli-item com-acoes", c.nome, partes.join(" • "), formatarMoeda(e.total), () => excluirCliente(c.id),
-      "Excluir este cliente? Os atendimentos, os ganhos e os horários marcados dele continuam, só sem o nome do cliente.", () => editarRegistro("clientes", c.id));
+      () => perguntaExcluirCliente(c.id), () => editarRegistro("clientes", c.id));
     const b = el("button", "btn-ver-cliente", clienteAberto === c.id ? "Fechar" : "Histórico");
     b.type = "button";
     b.addEventListener("click", () => abrirHistoricoCliente(c.id));
@@ -5199,7 +5211,7 @@ function renderizarReceberTudo(pendentes) {
   if (!varios.length) return box.replaceChildren();
   const ul = el("ul", "historico");
   varios.forEach(([id, l]) => {
-    const nome = nomeDoCliente(id), li = criarItem("ganho com-acoes", nome, l.length + " atendimentos pendentes", formatarMoeda(arred(l.reduce((s, a) => s + a.valor, 0))));
+    const nome = clienteParaDistinguir(id), li = criarItem("ganho com-acoes", nome, l.length + " atendimentos pendentes", formatarMoeda(arred(l.reduce((s, a) => s + a.valor, 0))));
     let sel = null;
     if (typeof preencherFormas === "function") {
       sel = preencherFormas(el("select", "rec-forma"), "Como pagou? (opcional)");
@@ -5217,7 +5229,7 @@ function renderizarReceberTudo(pendentes) {
 }
 async function receberTudoDe(clienteId, forma) {
   const lista = atendimentosAReceber().filter((a) => a.clienteId === clienteId), total = formatarMoeda(arred(lista.reduce((s, a) => s + a.valor, 0)));
-  if (!lista.length || !confirm("Marcar " + lista.length + " atendimentos de " + nomeDoCliente(clienteId) + " como recebidos? Total: " + total + ".")) return;
+  if (!lista.length || !confirm("Marcar " + lista.length + " atendimentos de " + clienteParaDistinguir(clienteId) + " como recebidos? Total: " + total + ".")) return;
   const taxa = FORMAS_COM_TAXA.includes(forma) ? ultimaTaxa(forma) : null;
   const erro = await gravarOuDesfazer(() => { lista.forEach((x) => { const a = extras.atendimentos.find((y) => y.id === x.id); delete a.recebido; if (forma) a.pagamento = forma; if (taxa) a.taxa = taxa; }); salvarExtras("atendimentos"); });
   if (erro) return toast(erro, true);
@@ -5357,9 +5369,10 @@ function renderizarRecebimentos() {
   $("sec-recebimentos").classList.toggle("so-atendimentos", semFontes);
   $("dicaSemFontes").hidden = !semFontes;
   const esperando = (d) => { const n = Math.round((dataDoTexto(dataParaTexto(new Date())) - dataDoTexto(d)) / 86400000); return n > 0 ? "há " + n + (n === 1 ? " dia" : " dias") : "hoje"; };
+  const nomes = new Map(opcoesDeCliente());
   renderizarReceberTudo(pendentes);
   pendentes.forEach((a) => {
-    const li = criarItem("ganho com-acoes", a.nome, [formatarData(a.data), nomeDoCliente(a.clienteId), esperando(a.data)].filter(Boolean).join(" • "), formatarMoeda(a.valor));
+    const li = criarItem("ganho com-acoes", a.nome, [formatarData(a.data), nomes.get(a.clienteId), esperando(a.data)].filter(Boolean).join(" • "), formatarMoeda(a.valor));
     const b = el("button", "btn-lancar", "Marcar como recebido");
     b.type = "button";
     let sel = null;
