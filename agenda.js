@@ -205,12 +205,13 @@ function registrarHorario(id) {                 // abre o formulário de Serviç
   $("atendServico").value = noCatalogo ? h.servicoId : AVULSO;
   aoEscolherServicoAtendimento();
   if (!noCatalogo) $("atendNome").value = h.nome;
-  $("atendCliente").value = nomeDoCliente(h.clienteId) ? h.clienteId : "";
+  const cadastrado = moduloAtivo("clientes") && nomeDoCliente(h.clienteId);
+  $("atendCliente").value = cadastrado ? h.clienteId : "";
   atualizarBrinde();
   $("atendPreco").value = $("atendValor").value = h.preco;
   const hoje = dataParaTexto(new Date());
   $("atendData").value = h.data > hoje ? hoje : h.data;
-  $("atendObs").value = (h.clienteId ? h.observacao || "" : [h.quem, h.observacao].filter(Boolean).join(" • ")).slice(0, 120);
+  $("atendObs").value = (cadastrado ? h.observacao || "" : [nomeDoHorario(h), h.observacao].filter(Boolean).join(" • ")).slice(0, 120);
   mostrarHorarioEmRegistro();
   location.hash = "#/servicos";
   requestAnimationFrame(() => $("avisoHorario").scrollIntoView({ block: "start" }));

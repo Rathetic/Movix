@@ -129,6 +129,8 @@ async function marcarPulado(id, mes, pular) {
   if (falha) return toast(falha, true);
   mesAberto = null;
   atualizarTela();
+  // mês que já passou não tem "Não pular" na lista: o toque errado se desfaz aqui
+  if (pular) toastComBotao(conta.nome + parcelaDe(conta, mes) + ": " + nomeDoMes(mes) + " pulado.", "Desfazer", () => marcarPulado(id, mes, false));
 }
 
 /* ---------- 3. Tela ---------- */

@@ -2209,7 +2209,7 @@ html:not(.tela-auth) .container > [data-pagina] > .jor-cabecalho::before {
 html:not(.tela-auth) .jor-cabecalho .jor-titulo-bloco { max-width: 78%; text-shadow: 0 1px 16px rgba(8, 7, 12, .8); }
 html:not(.tela-auth) .jor-cabecalho h2 { font-size: var(--fs-2xl); line-height: 1; letter-spacing: -.035em; }
 html:not(.tela-auth) .jor-cabecalho .jor-sub { color: #e6e2f0; }
-html:not(.tela-auth) .container > [data-pagina] > .jor-cabecalho ~ * { position: relative; z-index: 1; }
+html:not(.tela-auth) .container > [data-pagina] > .jor-cabecalho ~ :where(:not(.as-escrever)) { position: relative; z-index: 1; }
 
 /* ---- Vidro, camada 1: cartões ---- */
 .painel, .jor-card, .card:not(.card-lucro), .ola-cartao, .ola-recado, .passos, .instalar, .versiculo, .planos .conta-card, .conta .conta-card, .conta #contaVisitante, .conta #formNovaSenha, .gar .gar-abas, .frete .frete-abas, #resumoTurnos > p:not(.dica), .rec .stat {
