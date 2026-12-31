@@ -135,7 +135,7 @@ const EDITORES = {
     campos: (a) => [
       entradaTexto("nome", "Serviço", a.nome), entradaData("data", "Data", a.data),
       ...(a.brinde || !moduloAtivo("clientes") || !extras.clientes.length ? [] : [{ nome: "cliente", rotulo: "Cliente (opcional)", tipo: "select", valor: nomeDoCliente(a.clienteId) ? a.clienteId : "",
-        opcoes: [["", "Sem cliente"], ...clientesOrdenados().map((c) => [c.id, c.nome])] }]),       // o brinde foi ganho por aquele cliente: não troca
+        opcoes: [["", "Sem cliente"], ...opcoesDeCliente()] }]),       // o brinde foi ganho por aquele cliente: não troca
       ...(a.brinde ? [] : [entradaNumero("valor", "Valor cobrado (R$)", a.valor)]),       // brinde é sempre de valor zero
       ...(a.brinde || !(a.valor > 0) ? [] : [{ nome: "situacao", rotulo: "O cliente já pagou?", tipo: "select", valor: a.recebido === false ? "receber" : "recebido", opcoes: [["recebido", "Sim, já recebi"], ["receber", "Não, está a receber"]] }]),
       ...(a.brinde || a.recebido === false ? [] : [{ nome: "pagamento", rotulo: "Como o cliente pagou", tipo: "select", valor: pagamentoDe(a), opcoes: [["", "Não informado"], ...Object.entries(FORMAS_PAGAMENTO)] },

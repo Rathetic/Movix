@@ -49,7 +49,7 @@ function preencherEscolhas() {
     return sel.value !== estava;
   };
   const trocou = troca("agServico", [...servicosAtivos().map((s) => [s.id, s.nome + " • " + formatarMoeda(s.preco)]), [AVULSO, "Outro serviço (fora da lista)"]]);
-  troca("agCliente", [...(moduloAtivo("clientes") ? clientesOrdenados().map((c) => [c.id, c.nome]) : []), [SEM_CADASTRO, "Sem cadastro (só o nome)"]]);
+  troca("agCliente", [...(moduloAtivo("clientes") ? opcoesDeCliente() : []), [SEM_CADASTRO, "Sem cadastro (só o nome)"]]);
   if (trocou) aoEscolherServicoAgenda();
   else {                                         // o preço mudou no catálogo: acompanha, se a pessoa não digitou outro nem veio de um orçamento
     const s = precoNaAgenda && extras.servicos.find((x) => x.id === precoNaAgenda.id);
@@ -233,6 +233,22 @@ function concluirHorario(atendimento) {
   delete h.faltou;
   salvarExtras("agenda");
 }
+// Os que foram marcados junto com este ("Repetir"): mesma pessoa, serviço, hora e dia da semana, daqui para a frente
+function iguaisDepois(h) {
+  const quem = nomeDoHorario(h), dia = dataDe(h.data).getDay();
+  return !quem ? [] : extras.agenda.filter((x) => x.id !== h.id && x.data > h.data && x.hora === h.hora && x.nome === h.nome && (x.clienteId || "") === (h.clienteId || "") && nomeDoHorario(x) === quem && dataDe(x.data).getDay() === dia && horarioAberto(x))
+    .sort((a, b) => a.data.localeCompare(b.data));
+}
+async function desmarcarHorario(id) {
+  const h = extras.agenda.find((x) => x.id === id), iguais = h ? iguaisDepois(h) : [], n = iguais.length;
+  if (!h) return;
+  if (!n || !confirm(nomeDoHorario(h) + " tem mais " + n + (n === 1 ? " horário igual a este, em " + formatarData(iguais[0].data) : " horários iguais a este, até " + formatarData(iguais[n - 1].data)) + ". Desmarcar também?\n\nOK: desmarcar " + (n === 1 ? "os dois." : "todos.") + "\nCancelar: desmarcar só o de " + formatarData(h.data) + ".")) return removerExtra("agenda", id);
+  const fora = new Set([id, ...iguais.map((x) => x.id)]);
+  const erro = await gravarOuDesfazer(() => { extras.agenda = extras.agenda.filter((x) => !fora.has(x.id)); salvarExtras("agenda"); });
+  if (erro) return toast(erro, true);
+  atualizarTela();
+  toast(fora.size + " horários desmarcados.");
+}
 async function alternarFalta(id) {
   const h = extras.agenda.find((x) => x.id === id);
   if (!h) return;
@@ -261,7 +277,7 @@ EDITORES.agenda = {
   titulo: "Editar horário",
   campos: (h) => {
     const servicos = servicosAtivos().map((s) => [s.id, s.nome]), atual = servicos.some(([id]) => id === h.servicoId) ? h.servicoId : AVULSO;
-    const clientes = clientesOrdenados().map((c) => [c.id, c.nome]), cliente = nomeDoCliente(h.clienteId) ? h.clienteId : SEM_CADASTRO;
+    const clientes = opcoesDeCliente(), cliente = nomeDoCliente(h.clienteId) ? h.clienteId : SEM_CADASTRO;
     return [entradaData("data", "Data", h.data), { nome: "hora", rotulo: "Hora", tipo: "time", valor: h.hora },
       { nome: "minutos", rotulo: "Duração", tipo: "select", valor: String(h.minutos), opcoes: [...new Set([...DURACOES, h.minutos])].sort((a, b) => a - b).map((m) => [String(m), textoDuracao(m)]) },
       { nome: "servico", rotulo: "Serviço", tipo: "select", valor: atual, opcoes: atual === AVULSO ? [[AVULSO, h.nome], ...servicos] : servicos },
@@ -330,7 +346,7 @@ function renderizarAgenda() {
     const estado = atendido ? "Atendido" : h.faltou ? "Faltou" : emCurso ? "Agora" : passou ? "Sem registro" : "";
     const li = criarItem("ag-item com-acoes" + (atendido ? " ag-feito" : h.faltou ? " ag-faltou" : ""), h.hora + " • " + (nomeDoHorario(h) || "Sem nome"),
       [h.nome, textoDuracao(h.minutos) + ", até " + horaDoFim(h), formatarMoeda(h.preco), h.observacao || ""].filter(Boolean).join(" • "), estado,
-      () => removerExtra("agenda", h.id), atendido ? "Excluir este horário da agenda? O atendimento e o ganho continuam." : "Desmarcar este horário?", () => editarRegistro("agenda", h.id));
+      () => (atendido ? removerExtra("agenda", h.id) : desmarcarHorario(h.id)), atendido ? "Excluir este horário da agenda? O atendimento e o ganho continuam." : "Desmarcar este horário?", () => editarRegistro("agenda", h.id));
     const botao = (texto, classe, fn) => { const b = el("button", classe, texto); b.type = "button"; b.setAttribute("aria-label", texto + ": " + h.hora + ", " + (nomeDoHorario(h) || h.nome)); b.addEventListener("click", fn); li.insertBefore(b, li.querySelector(".btn-editar")); };
     if (!atendido && !h.faltou) {
       botao("Registrar atendimento", "btn-alternar ag-atender", () => registrarHorario(h.id));
