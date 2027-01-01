@@ -400,7 +400,7 @@ function soltarOrcamento() { orcamentoNaAgenda = orcamentoNoAtendimento = orcame
 
 /* Quem ainda não respondeu: a mensagem curta de lembrete. Nada é enviado sozinho. */
 function mensagemPedindoResposta(o) {
-  const nome = o.nome.trim().split(/\s+/)[0], ate = validoAte(o), hoje = dataParaTexto(new Date());
+  const nome = nomeParaChamar(o.nome), ate = validoAte(o), hoje = dataParaTexto(new Date());
   return "Oi, " + nome + "! Conseguiu ver o orçamento de " + tituloDoOrcamento(o) + ", no valor de " + formatarMoeda(o.total) + "? "
     + (ate < hoje ? "Ele valia até " + formatarData(ate).slice(0, 5) + ". Se ainda tiver interesse, me avise que eu confirmo o valor." : "Ele vale até " + formatarData(ate).slice(0, 5) + ". Qualquer dúvida, é só me chamar.");
 }

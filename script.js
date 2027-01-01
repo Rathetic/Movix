@@ -77,7 +77,14 @@ const areaRelatorio = document.getElementById("relatorio");
 
 // Formata número como moeda brasileira: 1234.5 -> "R$ 1.234,50"
 function formatarMoeda(numero) {
-  return numero.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return numero.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace("-", "−");   // sinal de menos: com hífen, a linha quebrava entre ele e o número
+}
+
+// Como chamar a pessoa numa mensagem: o primeiro nome. "Dona Maria" e "Dr. João" levam o nome junto ("Oi, Dona!" não serve)
+const TRATAMENTO = /^(sr|sra|srta|senhor|senhora|seu|dona|d|dr|dra|doutor|doutora|prof|profa|professor|professora|tio|tia|pastor|pastora|padre)\.?$/i;
+function nomeParaChamar(nome) {
+  const p = String(nome || "").trim().split(/\s+/);
+  return p.length > 1 && TRATAMENTO.test(p[0]) ? p[0] + " " + p[1] : p[0];
 }
 
 // Converte um objeto Date em texto "AAAA-MM-DD" usando o fuso local
@@ -87,6 +94,9 @@ function dataParaTexto(data) {
   const dia = String(data.getDate()).padStart(2, "0");
   return `${ano}-${mes}-${dia}`;
 }
+
+// A data fica no formulário para o próximo registro: quando não é a de hoje, a confirmação diz em que dia entrou
+const emOutroDia = (data) => (data === dataParaTexto(new Date()) ? "" : " em " + formatarData(data));
 
 // Converte "AAAA-MM-DD" para "DD/MM/AAAA" (sem mexer em fuso horário)
 function formatarData(texto) {
@@ -3137,6 +3147,7 @@ function acompanharPrecoDoCatalogo() {
   if (atendimentoFeito !== null) liberarAtendimento();
 }
 function recalcularValorAtendimento() {    // preço - desconto (o usuário ainda pode digitar outro valor cobrado)
+  if ($("atendBrinde") && $("atendBrinde").checked) { $("atendValor").value = 0; return; }      // brinde não é cobrado, mesmo mexendo no preço
   const preco = valorCampo("atendPreco"), desconto = valorCampo("atendDesconto");
   if (valorValido(preco) && valorValido(desconto)) $("atendValor").value = arred(Math.max(0, preco - desconto));
 }
@@ -3203,7 +3214,7 @@ async function registrarAtendimento() {      // devolve true só depois da confi
   aoEscolherServicoAtendimento();
   const depois = brinde ? [] : ganhosDe(), ganhou = programasFidelidade().filter((p, i) => depois[i] > antes[i]).map((p) => p.recompensa);
   aviso("mensagemAtendimento", (brinde ? "Brinde de fidelidade registrado (nada lançado no Financeiro)."
-    : r === "criado" ? "Atendimento registrado! " + formatarMoeda(at.valor) + " lançados no Financeiro" + (at.recebido === false ? " (a receber: acompanhe em Recebimentos)." : ".") : "Atendimento registrado (sem valor, nada lançado no Financeiro).")
+    : r === "criado" ? "Atendimento registrado" + emOutroDia(at.data) + "! " + formatarMoeda(at.valor) + " lançados no Financeiro" + (at.recebido === false ? " (a receber: acompanhe em Recebimentos)." : ".") : "Atendimento registrado (sem valor, nada lançado no Financeiro).")
     + (typeof textoDescontosDoAtendimento === "function" ? textoDescontosDoAtendimento(at) : "")
     + (ganhou.length ? " 🎁 " + cliente.nome + " completou os selos e ganhou: " + ganhou.join(" e ") + "." : ""), false);
   atualizarTela();
@@ -5610,7 +5621,7 @@ async function aoEnviarFormulario(evento) {
   // Limpa descrição e valor, mantendo tipo e data para agilizar novos registros
   campoDescricao.value = "";
   campoValor.value = "";
-  toast("Movimentação registrada!");
+  toast("Movimentação registrada" + emOutroDia(novaMovimentacao.data) + "!");
   if ($("dlgRegistrar").open) $("dlgRegistrar").close(); else campoDescricao.focus();
 }
 
@@ -5628,6 +5639,7 @@ function iniciarRegistroRapido() {
   [["btnRegistrarAqui", "ganho"], ["btnRegistrarDespesa", "despesa"]].forEach(([id, tipo]) => $(id).addEventListener("click", (ev) => {
     form.querySelector('input[name="tipo"][value="' + tipo + '"]').checked = true;
     atualizarCategorias(); renderizarAtalhosMov();
+    if (campoDescricao.value.trim() === "" && campoValor.value.trim() === "") campoData.value = dataParaTexto(new Date());      // nada começado: a data do registro anterior não vale para este
     abrirRegistro(ev);
   }));
   $("btnRegistrarFechar").addEventListener("click", fechar);

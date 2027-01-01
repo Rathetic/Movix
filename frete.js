@@ -67,7 +67,7 @@
     };
   }
 
-  const moeda = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const moeda = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace("-", "−");
   const km1 = (n) => n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " km";
 
   // Personalização do orçamento: textos de quem envia e quais linhas o cliente vê. Sem nada escolhido, a mensagem é a de sempre.
@@ -352,6 +352,7 @@
         estado.distancia = null;
         const motivo = erro && erro.codigo ? erro.message : "Algo deu errado ao calcular a rota.";
         const falhaDeServico = ["sem-chave", "offline", "rede", "chave", "limite", "servico", "resposta"].includes(erro && erro.codigo);
+        if (falhaDeServico) campos.manual.value = "";  // a distância de outro trajeto não vale para estes endereços
         if (falhaDeServico) definirModo("manual");   // antes do aviso, para o aviso não ser apagado
         status(motivo + (falhaDeServico ? " Você pode informar a distância manualmente." : ""), true);
         toast(motivo, true);
