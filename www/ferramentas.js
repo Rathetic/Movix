@@ -487,13 +487,14 @@ function renderizarProntos() {
   $("cardProntos").hidden = !lista.length || !moduloAtivo("servicos");
   if ($("linkProntos")) $("linkProntos").hidden = !faltam.length;
   const digitado = new Map([...box.querySelectorAll("li")].map((li) => [li.dataset.nome, [li.querySelector("[type=checkbox]").checked, li.querySelector("[data-numero]").value]]));
-  box.replaceChildren(...faltam.map((nome, n) => {
+  manterDigitado(box, () => box.replaceChildren(...faltam.map((nome, n) => {
     const li = el("li", "pronto"), r = el("label", "check"), c = el("input"), p = el("input"), [marcado, preco] = digitado.get(nome) || [false, ""];
     li.dataset.nome = nome; c.type = "checkbox"; c.id = "pronto" + n; c.checked = marcado;
     campoNumero(p); p.inputMode = "decimal"; p.placeholder = "Preço (R$)"; p.value = preco; p.setAttribute("aria-label", "Preço de " + nome + ", em reais"); p.hidden = !marcado;
     c.addEventListener("change", () => { p.hidden = !c.checked; if (c.checked) p.focus(); });
+    c.dataset.rascunho = "marcado:" + nome; p.dataset.rascunho = "preco:" + nome;
     r.append(c, " " + nome); li.append(r, p); return li;
-  }));
+  })));
   $("textoProntos").textContent = faltam.length ? "Marque o que você faz, coloque o seu preço e adicione em Meus serviços." : "Tudo daqui já está em Meus serviços. 👍";
   $("btnAddProntos").hidden = !faltam.length;
 }
