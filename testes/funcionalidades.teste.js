@@ -144,7 +144,7 @@ test("descrição: só é pedida quando a categoria não diz o que foi (Outros, 
     await lancar("despesa", "Outros", "Cartão de visita"); assert.equal(fim().length, 3);
     // editar: trocar a categoria leva o nome junto; Outros continua pedindo
     const editor = (v) => app.json(`(() => { const m = movimentacoes[${n}], v = ${JSON.stringify({ valor: 10, data: "2026-11-02", ...v })}; const e = EDITORES.movimentacoes.conferir(v, m); if (!e) EDITORES.movimentacoes.gravar(m, v); return [e, m.descricao]; })()`);
-    assert.equal(app.json(`EDITORES.movimentacoes.campos(movimentacoes[${n}])[0].valor`), ""); assert.deepEqual(editor({ descricao: "", categoria: "Uber" }), ["", "Uber"]); assert.match(editor({ descricao: "", categoria: "Outros" })[0], /diga o que foi/);
+    assert.equal(app.json(`EDITORES.movimentacoes.campos(movimentacoes[${n}]).find((c) => c.nome === 'descricao').valor`), ""); assert.deepEqual(editor({ descricao: "", categoria: "Uber" }), ["", "Uber"]); assert.match(editor({ descricao: "", categoria: "Outros" })[0], /diga o que foi/);
     await app.quieto();
   } finally { app.fechar(); }
 });

@@ -1886,13 +1886,19 @@ const nomeManutencao = (m) => (!m.tipo || m.tipo === "Outra" || m.tipo === m.des
 
 const kmDaManutencao = (m) => (m.km > 0 ? formatarNumero(m.km) + " km" : "km não informado");
 
-// Considera só a manutenção mais recente de cada tipo e verifica se o lembrete venceu
+// Peça que existe na frente e atrás (pneu, freio, suspensão): "dianteiro" e "traseiro" são serviços diferentes do mesmo tipo
+function ladoDaManutencao(m) {
+  const t = semAcento(m.descricao), frente = /diant|(^|\W)frente/.test(t), tras = /trasei|(^|\W)tras(\W|$)/.test(t);
+  return frente === tras ? "" : frente ? "frente" : "tras";      // os dois, ou nenhum dito: vale para o tipo todo
+}
+// Considera só a manutenção mais recente de cada tipo (e lado) e verifica se o lembrete venceu
 function calcularLembretes() {
   const ultimos = {};
-  extras.manutencoes.forEach((m) => {
+  [...extras.manutencoes].sort((a, b) => a.data.localeCompare(b.data) || a.km - b.km).forEach((m) => {
     const chave = m.veiculoId + "|" + (m.tipo === "Outra" ? semAcento(m.descricao).trim().replace(/\s+/g, " ") : m.tipo);   // "Trocar vela" e "trocar vela" são o mesmo serviço
-    const a = ultimos[chave];
-    if (!a || m.data > a.data || (m.data === a.data && m.km >= a.km)) ultimos[chave] = m;
+    const lado = m.tipo === "Outra" ? "" : ladoDaManutencao(m);
+    // sem lado dito, encerra o aviso dos dois; um lado encerra o dele e o aviso sem lado, nunca o do outro
+    ultimos[chave] = lado ? { ...ultimos[chave], "": undefined, [lado]: m } : { "": m };
   });
   const hoje = dataParaTexto(new Date());
   const limite = new Date();
@@ -1900,7 +1906,7 @@ function calcularLembretes() {
   const em7dias = dataParaTexto(limite);
   const ordem = { vencido: 0, breve: 1, ok: 2 };
 
-  return Object.values(ultimos)
+  return Object.values(ultimos).flatMap((lados) => Object.values(lados).filter(Boolean))
     .filter((m) => m.proxKm !== undefined || m.proxData)
     .map((m) => {
       let estado = "ok";
@@ -2663,7 +2669,7 @@ async function aoExcluirVeiculo() {
     return toast("Encerre e registre o turno deste veículo antes de excluí-lo.", true);
   }
   const vinculados = extras.turnos.filter((t) => t.veiculoId === id).length;
-  if (!confirm("Excluir o veículo " + nomeVeiculo() + "?" + (vinculados ? " Os " + vinculados + " turno(s) registrados com ele continuam salvos, só ficam sem veículo." : ""))) return;
+  if (!confirm("Excluir o veículo " + nomeVeiculo() + "?" + (vinculados === 1 ? " O turno registrado com ele continua salvo, só fica sem veículo." : vinculados ? " Os " + vinculados + " turnos registrados com ele continuam salvos, só ficam sem veículo." : ""))) return;
   const erro = await gravarOuDesfazer(() => {
     if (vinculados) {                                // o histórico de turnos é preservado; só o vínculo é solto
       extras.turnos.forEach((t) => { if (t.veiculoId === id) t.veiculoId = null; });
