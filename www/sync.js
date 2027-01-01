@@ -552,7 +552,22 @@ function acertarAtendimentos(ganhos) {
   if (mudou && !salvarExtras("atendimentos", true)) throw erroSemEspaco();
 }
 
-// O mesmo para vendas e compras de produto e pagamentos de comissão (negocio.js): valor e data acompanham o lançamento
+// O banco refaz o valor do abastecimento com o preço do litro arredondado e volta com centavos de diferença: vale o que foi pago, que está no
+// lançamento ligado a ele. Só acerta diferença de arredondamento, e o valor não faz parte do que é enviado. Devolve true se mudou algo.
+function acertarAbastecimentos() {
+  const pagos = new Map(movimentacoes.filter((m) => m.origem && m.origem.tipo === "combustivel").map((m) => [m.origem.id, m.valor])), novos = new Map();
+  extras.combustivel.forEach((c) => {
+    const pago = pagos.get(c.id), medida = medidaCombustivel(c), dif = pago === undefined ? 0 : Math.abs(pago - c.custo);
+    if (medida && dif >= 0.005 && dif <= medida.litros * 0.005 + pago * 0.005 / c.consumo + 0.02) novos.set(c.id, pago);
+  });
+  if (!novos.size) return false;
+  extras.combustivel.forEach((c) => { if (novos.has(c.id)) c.custo = novos.get(c.id); });
+  aplicandoRemoto = true;
+  try { if (!salvarExtras("combustivel", true)) throw erroSemEspaco(); } finally { aplicandoRemoto = false; }
+  return true;
+}
+
+// O mesmo dos atendimentos para vendas e compras de produto e pagamentos de comissão (negocio.js): valor e data acompanham o lançamento
 function acertarNegocio(ganhos) {
   [["produto", "movimentosProduto"], ["comissao", "pagamentosComissao"]].forEach(([tipo, nome]) => {
     const l = ganhos.filter(([antes, depois]) => depois.origem.tipo === tipo && (depois.valor !== antes.valor || depois.data !== antes.data));
@@ -765,6 +780,7 @@ async function executarCiclo() {
     for (const t of tabelasEmUso()) mudou = (await receberTabela(t, E)) || mudou;
     checar(); mudou = (await receberConfig(E)) || mudou;
     checar(); if (removerVeiculoPadraoVazio()) mudou = true;
+    if (acertarAbastecimentos()) mudou = true;
     await confirmarNoAparelho();
     E.ultimaSync = Date.now();
     if (mudou) { prepararVeiculos(); atualizarTela(); }
