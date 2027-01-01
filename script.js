@@ -4694,6 +4694,12 @@ function linhaComparacao(rotulo, atual, anterior) {
   return linhaInfo(rotulo, moeda(atual) + " (antes " + moeda(anterior) + ")" + variacao, atual >= anterior ? "g" : "d");
 }
 
+// Soma do lucro (s) e quantidade de dias com registro (n) de cada dia da semana, de domingo a sábado
+function mediaPorDiaDaSemana(dias = agruparMovimentacoes("dia")) {
+  const porDia = Array.from({ length: 7 }, () => ({ s: 0, n: 0 }));
+  Object.keys(dias).forEach((k) => { const x = porDia[dataDoTexto(k).getDay()]; x.s += dias[k].g - dias[k].d; x.n++; });
+  return porDia;
+}
 function renderizarDesempenho() {
   const box = $("blocoDesempenho"), p = obterPeriodos(), hoje = dataParaTexto(new Date());
   box.innerHTML = "";
@@ -4707,12 +4713,7 @@ function renderizarDesempenho() {
   );
   const dias = agruparMovimentacoes("dia"), chaves = Object.keys(dias);
   if (!chaves.length) return box.append(el("p", "dica", "Registre movimentações para ver médias e o melhor dia da semana."));
-  const nomes = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"], porDia = nomes.map(() => ({ s: 0, n: 0 }));
-  let total = 0;
-  chaves.forEach((k) => {
-    const [a, m, d] = k.split("-").map(Number), w = new Date(a, m - 1, d).getDay(), l = dias[k].g - dias[k].d;
-    porDia[w].s += l; porDia[w].n++; total += l;
-  });
+  const nomes = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"], porDia = mediaPorDiaDaSemana(dias), total = porDia.reduce((s, x) => s + x.s, 0);
   // dia trabalhado = entrou dinheiro, houve turno ou atendimento. Dia só com uma conta paga entra na soma, não na quantidade de dias
   const trabalhados = new Set([...chaves.filter((k) => dias[k].g > 0), ...extras.turnos.map((t) => t.data), ...extras.atendimentos.map((a) => a.data)]).size;
   let melhor = -1;
