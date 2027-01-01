@@ -1772,7 +1772,7 @@ async function aoRegistrarAbastecimento(ev) {
   });
   if (falha) return aviso("mensagemAbastecimento", falha, true);
   ["kmCombDespesa", "litrosCombDespesa", "valorAbastecimento"].forEach((c) => { $(c).value = ""; });
-  aviso("mensagemAbastecimento", "Abastecimento registrado! " + formatarMoeda(valor) + " lançados no Financeiro.", false);
+  aviso("mensagemAbastecimento", "Abastecimento registrado" + emOutroDia(data) + "! " + formatarMoeda(valor) + " lançados no Financeiro.", false);
   atualizarTela();
 }
 // Outras despesas do veículo (aluguel, financiamento, pedágio, documentação/IPVA, multa): lançamento simples no Financeiro
@@ -1786,7 +1786,7 @@ async function aoRegistrarDespesaVeiculo(ev) {
   const erro = await gravarOuDesfazer(() => lancarDespesa(descricao, categoria, valor, data));
   if (erro) return aviso("mensagemDespesaVeiculo", erro, true);
   $("despVeicValor").value = ""; $("despVeicDescricao").value = "";
-  aviso("mensagemDespesaVeiculo", "Despesa registrada! " + formatarMoeda(arred(valor)) + " lançados no Financeiro.", false);
+  aviso("mensagemDespesaVeiculo", "Despesa registrada" + emOutroDia(data) + "! " + formatarMoeda(arred(valor)) + " lançados no Financeiro.", false);
   atualizarTela();
 }
 function renderizarDespesasVeiculo() {
@@ -1877,7 +1877,7 @@ async function aoSalvarManutencao(ev) {
   if (erro) return aviso("mensagemManut", erro, true);
 
   ["descManut", "valorManut", "lembreteKm", "lembreteData"].forEach((id) => { $(id).value = ""; });
-  aviso("mensagemManut", "Manutenção registrada!", false);
+  aviso("mensagemManut", "Manutenção registrada" + emOutroDia(data) + "!", false);
   atualizarTela();
 }
 
@@ -2225,7 +2225,7 @@ async function aoSalvarTurno(ev) {
   marcarPreenchidoPeloApp(CALCULADORAS.fonteTurno, false);
   soltarFormularioDoTurno();
   if (turnoEncerrado && turnoEncerrado.id === novoTurno.id) { turnoEncerrado = null; salvarTurnoEncerrado(); }   // só agora ele deixa de estar guardado
-  aviso("mensagemTurno", "Turno registrado!", false);
+  aviso("mensagemTurno", "Turno registrado" + emOutroDia(data) + "!", false);
   atualizarTela();
   renderizarCalculadora("fonteTurno");
 }
@@ -5737,11 +5737,29 @@ function foraDoLimite(raiz) {
   return null;
 }
 function barrarForaDoLimite(ev, raiz) {
-  const f = foraDoLimite(raiz); if (!f) return;
+  const f = foraDoLimite(raiz); if (f) recusarEnvio(ev, raiz, f.texto, f.campo);
+}
+function recusarEnvio(ev, raiz, texto, campo) {
   ev.preventDefault(); ev.stopImmediatePropagation();
-  toast(f.texto, true);
-  const a = raiz.querySelector(".aviso[id], .erro[id]"); if (a) { a.textContent = f.texto; if (a.classList.contains("aviso")) a.classList.add("erro-msg"); }
-  f.campo.focus();
+  toast(texto, true);
+  const a = raiz.querySelector(".aviso[id], .erro[id]"); if (a) { a.textContent = texto; if (a.classList.contains("aviso")) a.classList.add("erro-msg"); }
+  campo.focus();
+}
+/* O que já aconteceu com data que ainda não chegou: quase sempre é o ano errado (em janeiro, "30/12" com o ano novo). Sem perguntar, o registro
+   sumia das telas do mês e, na Garagem, virava o "último" do veículo. Só pergunta: lançar adiantado continua podendo. Agenda, lembretes e
+   filtros ficam de fora. A mesma data já confirmada no campo não é perguntada de novo. */
+const DATAS_DO_QUE_JA_FOI = ["data", "atendData", "pagComData", "movProdData", "despVeicData", "dataAbastecimento", "dataCombustivel", "dataManut", "dataTurno", "pagData"];
+function dataQueNaoChegou(raiz) {
+  const hoje = dataParaTexto(new Date()), noDialogo = raiz.id === "formEditar";
+  if (noDialogo && (!emEdicao || emEdicao.nome === "agenda")) return null;
+  const c = [...raiz.querySelectorAll("input[type=date]")].find((x) => (noDialogo ? x.id === "editar-data" : DATAS_DO_QUE_JA_FOI.includes(x.id) || x.closest(".as-cartao")));
+  return !c || !(c.value > hoje) || c.dataset.confirmada === c.value || (noDialogo && JSON.parse(emEdicao.antes).data === c.value) ? null : c;
+}
+function perguntarDataFutura(ev, raiz) {
+  const c = dataQueNaoChegou(raiz); if (!c) return;
+  const anoAntes = Number(c.value.slice(0, 4)) - 1, umAnoAntes = anoAntes + c.value.slice(4), anoErrado = umAnoAntes <= dataParaTexto(new Date()) && !umAnoAntes.endsWith("-02-29");
+  if (confirm(formatarData(c.value) + " ainda não chegou. Salvar com essa data mesmo assim?" + (anoErrado ? "\n\nSe foi em " + formatarData(umAnoAntes) + ", toque em Cancelar e troque o ano para " + anoAntes + "." : ""))) { c.dataset.confirmada = c.value; return; }
+  recusarEnvio(ev, raiz, "Confira a data. Nada foi salvo.", c);
 }
 const FORMS_DA_CONTA = ["formAuth", "formNovaSenha", "formExcluirConta"];
 /* Toque duplo: a pessoa toca duas vezes e quer uma ação só.
@@ -5766,6 +5784,7 @@ document.addEventListener("click", (ev) => {
   if (ev.detail === 1) botaoTocado = b;      // 0 = clique feito pelo próprio app (baixar arquivo): não conta
 }, true);
 document.addEventListener("submit", (ev) => { if (!FORMS_DA_CONTA.includes(ev.target.id)) barrarForaDoLimite(ev, ev.target); }, true);
+document.addEventListener("submit", (ev) => { if (!FORMS_DA_CONTA.includes(ev.target.id)) perguntarDataFutura(ev, ev.target); }, true);
 document.addEventListener("click", (ev) => { if (ev.target.closest && ev.target.closest("#btnResumoLancar, #btnResumoSemLancar")) barrarForaDoLimite(ev, $("dlgTurno")); }, true);
 
 function iniciar() {
