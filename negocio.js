@@ -32,7 +32,7 @@ const valorDaComissao = (a) => { const c = comissaoDe(a); return c ? arred(a.val
 /* Forma de pagamento do atendimento: { pagamento, taxa? }. A taxa (%) fica fixada no registro, como a comissão; a comissão continua sobre o valor cobrado */
 const FORMAS_PAGAMENTO = Object.freeze({ pix: "Pix", dinheiro: "Dinheiro", debito: "Cartão de débito", credito: "Cartão de crédito" });
 const FORMAS_COM_TAXA = Object.freeze(["debito", "credito"]);
-const pagamentoDe = (a) => (a.recebido !== false && typeof a.pagamento === "string" && Object.hasOwn(FORMAS_PAGAMENTO, a.pagamento) ? a.pagamento : "");
+const pagamentoDe = (a) => (a.recebido !== false && typeof a.pagamento === "string" && Object.prototype.hasOwnProperty.call(FORMAS_PAGAMENTO, a.pagamento) ? a.pagamento : "");
 const taxaDe = (a) => (FORMAS_COM_TAXA.includes(pagamentoDe(a)) && ehNumero(a.taxa) && a.taxa > 0 && a.taxa <= 100 ? a.taxa : 0);
 const valorDaTaxa = (a) => arred(a.valor * taxaDe(a) / 100);
 // Sugestão: a taxa do atendimento mais recente nessa forma (null = nunca informada)
