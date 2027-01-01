@@ -7,7 +7,7 @@
 "use strict";
 
 /* ---------- 1. Datas: Hoje e Ontem com um toque ---------- */
-const DATAS_COM_ATALHO = ["data", "atendData", "movProdData", "despVeicData", "dataAbastecimento", "dataManut", "dataTurno", "pagData"];
+const DATAS_COM_ATALHO = ["data", "atendData", "movProdData", "despVeicData", "dataAbastecimento", "dataCombustivel", "dataManut", "dataTurno", "pagData", "pagComData"];
 DATAS_COM_ATALHO.forEach((id) => {
   const campo = $(id);
   if (!campo) return;

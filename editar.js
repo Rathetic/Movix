@@ -46,16 +46,30 @@ function profissionaisParaTrocar(a) {
 /* Cada editor: lista onde está o registro, título, campos(registro), conferir(valores, registro) => texto do erro ou "", gravar(registro, valores).
    aoAbrir(registro), se houver, liga um campo a outro depois que o diálogo é montado.
    gravar roda dentro de gravarOuDesfazer. Os números chegam como Number (NaN = vazio). */
+// Ganho lançado como despesa (ou o contrário): só no que foi registrado à mão. O de uma conta que se repete ou de um orçamento é sempre do mesmo tipo
+const podeTrocarTipo = (m) => !m.origem && !extras.contas.some((c) => Object.values(c.feitos).includes(m.id) || m.id.startsWith(c.id.slice(0, 50) + "-")) && !extras.orcamentos.some((o) => o.ganhoId === m.id);
+const categoriasParaEditar = (tipo) => CATEGORIAS[tipo].filter((c) => tipo !== "despesa" || !soPelaGaragem(c));
 const EDITORES = {
   movimentacoes: {
     titulo: "Editar movimentação",
     campos: (m) => [
+      ...(podeTrocarTipo(m) ? [{ nome: "tipo", rotulo: "Ganho ou despesa", tipo: "select", valor: m.tipo, opcoes: [["ganho", "Ganho (entrou)"], ["despesa", "Despesa (saiu)"]] }] : []),
       entradaTexto("descricao", "Descrição (opcional, menos em Outros)", m.descricao === m.categoria ? "" : m.descricao),
       { nome: "categoria", rotulo: "Categoria", tipo: "select", valor: m.categoria,
-        opcoes: [...new Set([...CATEGORIAS[m.tipo].filter((c) => m.tipo !== "despesa" || !soPelaGaragem(c)), m.categoria])] },
+        opcoes: [...new Set([...categoriasParaEditar(m.tipo), m.categoria])] },
       entradaNumero("valor", "Valor (R$)", m.valor), entradaData("data", "Data", m.data)],
-    conferir: (v) => (!v.descricao && pedeDescricao(v.categoria) ? "Nesta categoria, diga o que foi na descrição." : !(v.valor > 0) ? "Informe um valor maior que zero." : ""),
-    gravar: (m, v) => { Object.assign(m, { descricao: v.descricao || v.categoria, categoria: v.categoria, valor: arred(v.valor), data: v.data }); salvarDados(); }
+    // Trocou o tipo: as categorias são as do outro tipo, e quem escolhe é a pessoa. Voltou, volta a categoria de antes
+    aoAbrir(m) {
+      const tipo = $("editar-tipo"), categoria = $("editar-categoria");
+      if (!tipo) return;
+      tipo.addEventListener("change", () => {
+        const mesmo = tipo.value === m.tipo, lista = [...new Set([...categoriasParaEditar(tipo.value), ...(mesmo ? [m.categoria] : [])])];
+        categoria.replaceChildren(...[["", "Escolha a categoria"], ...lista.map((c) => [c, c])].slice(mesmo ? 1 : 0).map(([valor, texto]) => { const o = el("option", "", texto); o.value = valor; return o; }));
+        categoria.value = mesmo ? m.categoria : "";
+      });
+    },
+    conferir: (v) => (!v.categoria ? "Escolha a categoria." : !v.descricao && pedeDescricao(v.categoria) ? "Nesta categoria, diga o que foi na descrição." : !(v.valor > 0) ? "Informe um valor maior que zero." : ""),
+    gravar: (m, v) => { Object.assign(m, { ...(v.tipo ? { tipo: v.tipo } : {}), descricao: v.descricao || v.categoria, categoria: v.categoria, valor: arred(v.valor), data: v.data }); salvarDados(); }
   },
   combustivel: {
     titulo: "Editar abastecimento",
@@ -84,14 +98,15 @@ const EDITORES = {
   manutencoes: {
     titulo: "Editar manutenção",
     campos: (m) => [
-      entradaTexto("descricao", rotuloDescricao(m.tipo), m.descricao === m.tipo && !pedeDescricao(m.tipo) ? "" : m.descricao), entradaNumero("valor", "Valor (R$)", m.valor), entradaNumero("km", "Quilometragem", m.km, "0.1"), entradaData("data", "Data", m.data),
+      { nome: "tipo", rotulo: "Tipo", tipo: "select", valor: m.tipo || "Outra", opcoes: [...new Set([...TIPOS_MANUTENCAO, m.tipo || "Outra"])] },
+      entradaTexto("descricao", "Descrição (opcional, menos em Outra)", m.descricao === m.tipo && !pedeDescricao(m.tipo) ? "" : m.descricao), entradaNumero("valor", "Valor (R$)", m.valor), entradaNumero("km", "Quilometragem", m.km, "0.1"), entradaData("data", "Data", m.data),
       entradaNumero("proxKm", "Próxima com quantos km (opcional)", m.proxKm, "0.1"), { ...entradaData("proxData", "Próxima em (opcional)", m.proxData), opcional: true }],
-    conferir: (v, m) => (!v.descricao && pedeDescricao(m.tipo) ? "Informe uma descrição." : !valorOk(v.valor) ? "Informe o valor (pode ser 0)." : !valorOk(v.km) ? "Informe a quilometragem."
+    conferir: (v, m) => (!v.descricao && pedeDescricao(v.tipo) ? "No tipo Outra, diga o que foi na descrição." : !valorOk(v.valor) ? "Informe o valor (pode ser 0)." : !valorOk(v.km) ? "Informe a quilometragem."
       : Number.isFinite(v.proxKm) && !(v.proxKm > v.km) ? "A próxima manutenção deve ter mais km que esta."
       : v.km === m.km || kmConfirmado(v.km, m.veiculoId) ? "" : KM_A_CONFERIR),
     gravar(m, v) {
-      const nome = v.descricao || m.tipo, antes = m.valor, trocouNome = nome !== m.descricao;
-      Object.assign(m, { descricao: nome, valor: arred(v.valor), km: v.km, data: v.data });
+      const nome = v.descricao || v.tipo, antes = m.valor, trocouNome = nome !== m.descricao || v.tipo !== m.tipo;
+      Object.assign(m, { tipo: v.tipo, descricao: nome, valor: arred(v.valor), km: v.km, data: v.data });
       if (Number.isFinite(v.proxKm)) m.proxKm = v.proxKm; else delete m.proxKm;
       if (v.proxData) m.proxData = v.proxData; else delete m.proxData;
       salvarExtras("manutencoes");
