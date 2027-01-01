@@ -149,6 +149,8 @@ function aoAdicionarMaterial() {
 }
 // Escolheu o material e registrou sem tocar em Adicionar: ele entra junto. false = a quantidade não vale, com o aviso na tela
 function incluirMaterialEscolhido() { return !podeUsarMateriais() || !$("atendMaterial").value || aoAdicionarMaterial() === true; }
+// Repetir um atendimento (script.js): o mesmo profissional, se ainda estiver ativo
+function escolherQuemAtendeu(a) { const c = comissaoDe(a); $("atendProfissional").value = c && ativosDe("profissionais").some((p) => p.id === c.profissionalId) ? c.profissionalId : ""; }
 // Chamada pelo registrarAtendimento (script.js): o que acrescentar ao atendimento. Guarda nome, custo e porcentagem DESTE momento.
 function dadosProDoAtendimento() {
   const p = podeComissionar() ? extras.profissionais.find((x) => x.id === $("atendProfissional").value) : null;

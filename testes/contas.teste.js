@@ -11,6 +11,7 @@ function preparar(a) {
   a.toque = async (id, texto, n = 0) => { [...a.$(id).querySelectorAll("button")].filter((b) => b.textContent === texto)[n].click(); await espera(10); await a.quieto(); await espera(10); };
   // o relógio do app anda sempre a partir do dia 15 deste mês: nos últimos dias, a conta do mês que vem também aparece (busca-29-12-b.teste.js)
   a.ev("{ const Real = Date, d = new Real(), salto = new Real(d.getFullYear(), d.getMonth(), 15, 12).getTime() - d.getTime(); Date = class extends Real { constructor(...x) { if (x.length) super(...x); else super(Real.now() + salto); } static now() { return Real.now() + salto; } }; }");
+  a.ev("if (typeof sessao !== 'undefined' && sessao) sessao.expires_at += 40 * 86400");      // a sessão acompanha o salto: no começo do mês ela venceria no meio do teste
   a.mes = a.json("dataParaTexto(new Date()).slice(0, 7)"); a.hoje = a.json("dataParaTexto(new Date())"); a.mais = (n) => a.json("somarMeses(" + JSON.stringify(a.mes) + "," + n + ")");
   a.guardar = async (l) => { a.ev("extras.contas = " + JSON.stringify(l) + "; salvarExtras('contas'); atualizarTela()"); await a.quieto(); };
   return a;
