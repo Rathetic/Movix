@@ -49,7 +49,8 @@ const srv = https.createServer({ key: fs.readFileSync(dir + "/k"), cert: fs.read
   // limites
   await p.evaluate(() => { location.hash = "#/financeiro"; });
   igual("valor gigante", await reg(p, "x", "99999999999"), [0, "Número alto demais. O máximo é 9.999.999,99."]); igual("ano 9999", await reg(p, "x", "5", "9999-12-31"), [0, "Confira o ano da data."]); igual("ano 0226", await reg(p, "x", "5", "0226-12-24"), [0, "Confira o ano da data."]);
-  igual("valor no limite e data futura próxima passam", [await reg(p, "x", "9999999.99"), await reg(p, "y", "5", "2027-06-01")], [[1, ""], [1, ""]]);
+  igual("data que ainda não chegou pergunta; sem confirmar, nada é salvo", await reg(p, "y", "5", "2027-06-01"), [0, "Confira a data. Nada foi salvo."]); p.once("dialog", (d) => d.accept());      // a pergunta veio com o PR 82
+  igual("valor no limite e data futura confirmada passam", [await reg(p, "x", "9999999.99"), await reg(p, "y", "5", "2027-06-01")], [[1, ""], [1, ""]]);
   igual("data de nascimento do cadastro não é barrada", await p.evaluate(() => { const f = document.getElementById("formAuth"), d = document.getElementById("authNascimento"); d.value = "1980-01-01"; let chegou = false; f.addEventListener("submit", (e) => { chegou = true; e.preventDefault(); e.stopImmediatePropagation(); }, { capture: true, once: true }); f.requestSubmit(); return chegou; }), true);
   const n = await novo(); await n.addInitScript(() => { window.Capacitor = { isNativePlatform: () => true, getPlatform: () => "android" }; }); const a = await n.newPage(); await a.goto(base); await a.waitForTimeout(3000); igual("no app Android não registra nada", await a.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 0);
   igual("sem erros de página", erros, []); console.log(`\n${certos} certos, ${falhas} falhas`); await nav.close(); srv.close(); px.close(); fs.rmSync(dir, { recursive: true }); process.exit(falhas ? 1 : 0);
