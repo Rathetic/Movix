@@ -431,6 +431,7 @@ function atualizarPreferencia(chave) {
   else if (chave === CHAVE_META_MENSAL) { carregarMetaMensal(); campo("campoMetaMensal", metaMensal); }
   else if (chave === CHAVE_REMUNERACAO) { carregarRemuneracao(); campo("ganhoFixoTurno", remuneracao.fixo); campo("valorEntregaTurno", remuneracao.porEntrega); }
   else if (chave === CHAVE_PERFIL) { carregarPerfil(); aplicarModulos(); }
+  else if (chave === CHAVE_FIDELIDADE) { programaFidelidade = programaGravado(); programaSalvo = lerChave(chave) !== null; }
   else if (chave === CHAVE_TURNO || chave === CHAVE_TURNO_ENCERRADO) { acompanharTurnoDeOutraJanela(chave); return false; }   // redesenha só o turno: muda a cada 15 s
   else return false;
   return true;
@@ -753,6 +754,37 @@ function emPartes(ul, itens, criar, inicio = LISTA_INICIO) {
     if (primeiro) primeiro.focus();
   });
   mostrarAte(listaVisivel.get(ul) || inicio);
+}
+
+/* Listas com campo dentro (Cofrinho, Recebimentos, serviços prontos) são refeitas quando chega algo da nuvem ou de outra janela, muitas vezes com a
+   pessoa no meio da digitação. O campo com data-rascunho (um nome por registro) volta com o que já tinha, o cursor no mesmo lugar e o teclado aberto. */
+const textoCru = (c) => (c.tagName === "INPUT" ? valorNativo.get.call(c) : c.value);      // como está na tela: "12," ainda não é um número
+const camposComRascunho = (box) => [...box.querySelectorAll("[data-rascunho]")];
+function manterDigitado(box, desenhar) {
+  const ativo = document.activeElement, antes = camposComRascunho(box).map((c) => ({ c, chave: c.dataset.rascunho, texto: textoCru(c), foco: c === ativo, de: c.type === "text" ? c.selectionStart : null, ate: c.type === "text" ? c.selectionEnd : null }));
+  desenhar();
+  if (!antes.length) return;
+  const agora = new Map(camposComRascunho(box).map((c) => [c.dataset.rascunho, c]));
+  antes.forEach(({ c, chave, texto, foco, de, ate }) => {
+    const novo = agora.get(chave);
+    if (!novo || novo === c) return;
+    if (c.type === "checkbox") novo.checked = c.checked;
+    else if (texto !== "" && (novo.tagName !== "SELECT" || [...novo.options].some((o) => o.value === texto))) {
+      if (novo.tagName === "INPUT") valorNativo.set.call(novo, texto); else novo.value = texto;
+      if (typeof novo.aoVoltar === "function") novo.aoVoltar();
+    }
+    if (!foco) return;
+    novo.dataset.voltou = "1";                         // conforto.js não seleciona tudo: a próxima tecla apagaria o que já foi digitado
+    novo.focus({ preventScroll: true });
+    delete novo.dataset.voltou;
+    if (de !== null) novo.setSelectionRange(de, ate);
+  });
+}
+// Campo que mostra uma configuração gravada: só acompanha a gravação enquanto a pessoa não mexeu nele
+function acompanharGravado(campo, valor) {
+  const v = String(valor), intocado = campo.dataset.posto === undefined || campo.value === campo.dataset.posto;
+  if (campo !== document.activeElement && intocado) campo.value = v;
+  if (campo.value.trim() === v) campo.dataset.posto = campo.value;
 }
 
 /* Procurar no histórico: texto, ganho ou despesa e mês. Vale só enquanto o app está aberto e não muda nenhum registro nem total. */
@@ -2316,11 +2348,13 @@ async function movimentarObjetivo(id, sinal, valor) {
   const erro = await gravarOuDesfazer(() => { o.guardado = arred(o.guardado + sinal * valor); salvarExtras("objetivos"); });
   if (erro) return aviso("mensagemCofrinho", erro, true);
   aviso("mensagemCofrinho", "", false);
+  camposComRascunho($("listaObjetivos")).filter((c) => c.dataset.rascunho === "objetivo:" + id).forEach((c) => { c.value = ""; });      // este valor já foi usado
   toast(sinal > 0 ? "Valor guardado no cofrinho!" : "Valor retirado do cofrinho.");
   atualizarExtras();
 }
 
-function renderizarObjetivos() {
+function renderizarObjetivos() { manterDigitado($("listaObjetivos"), desenharObjetivos); }
+function desenharObjetivos() {
   const somaObj = (k) => formatarMoeda(arred(extras.objetivos.reduce((s, o) => s + o[k], 0)));
   $("cofTotal").hidden = extras.objetivos.length < 2;
   $("cofTotal").textContent = "Guardado nos " + extras.objetivos.length + " objetivos: " + somaObj("guardado") + " de " + somaObj("meta");
@@ -2334,14 +2368,14 @@ function renderizarObjetivos() {
     barra.append(cheio);
 
     const campo = el("input");
-    campoNumero(campo); campo.placeholder = "Valor (R$)"; campo.inputMode = "decimal"; campo.setAttribute("aria-label", "Valor para " + o.nome);
+    campoNumero(campo); campo.placeholder = "Valor (R$)"; campo.inputMode = "decimal"; campo.dataset.rascunho = "objetivo:" + o.id; campo.setAttribute("aria-label", "Valor para " + o.nome);
     const guardar = el("button", "btn-secundario", "+ Guardar");
     const retirar = el("button", "btn-secundario", "− Retirar");
     const excluir = el("button", "btn-excluir", "Excluir"), editar = el("button", "btn-editar", "Editar"), ritmo = el("p", "dica cof-ritmo"), atalhos = el("div", "cof-atalhos");
     excluir.setAttribute("aria-label", "Excluir " + o.nome); editar.setAttribute("aria-label", "Editar " + o.nome); ritmo.setAttribute("role", "status");
     [10, 50, 100].forEach((n) => { const b = el("button", "btn-alternar", "+ R$ " + n); b.type = "button"; b.setAttribute("aria-label", "+ R$ " + n + " no valor de " + o.nome); b.onclick = () => { campo.value = arred((parseFloat(campo.value) || 0) + n); mostrarRitmo(); }; atalhos.append(b); });
     const mostrarRitmo = () => { const v = parseFloat(campo.value), meses = v > 0 && falta > 0 ? Math.ceil(arred(falta / v)) : 0; ritmo.textContent = meses ? "Guardando " + formatarMoeda(arred(v)) + " por mês, " + (meses === 1 ? "falta 1 mês." : "faltam " + formatarNumero(meses) + " meses.") : ""; };
-    campo.addEventListener("input", mostrarRitmo);
+    campo.addEventListener("input", mostrarRitmo); campo.aoVoltar = mostrarRitmo;
     editar.onclick = () => editarRegistro("objetivos", o.id);
     [guardar, retirar, excluir, editar].forEach((b) => { b.type = "button"; });
     guardar.onclick = () => movimentarObjetivo(o.id, 1, parseFloat(campo.value));
@@ -3780,8 +3814,8 @@ function preencherServicosDoPrograma(escolhido) {
 }
 function renderizarFidelidade() {
   if (!$("formFidelidade")) return;
-  if (document.activeElement !== $("fidMeta")) $("fidMeta").value = programaFidelidade.meta;
-  if (document.activeElement !== $("fidRecompensa")) $("fidRecompensa").value = programaFidelidade.recompensa;
+  acompanharGravado($("fidMeta"), programaFidelidade.meta);
+  acompanharGravado($("fidRecompensa"), programaFidelidade.recompensa);
   const ul = $("listaProgramasFidelidade");
   ul.innerHTML = "";
   extrasDoPrograma(programaFidelidade).forEach((p) => ul.append(criarItem("com-acoes", p.recompensa, "A cada " + p.meta + " atendimentos • " + nomeDoServicoDoPrograma(p), "", () => excluirProgramaExtra(p.id),
@@ -5220,7 +5254,8 @@ async function marcarAtendimentoRecebido(id, forma = "") {     // só muda a sit
 }
 
 // Quem tem dois ou mais atendimentos pendentes paga tudo de uma vez: um toque, uma forma de pagamento
-function renderizarReceberTudo(pendentes) {
+function renderizarReceberTudo(pendentes) { manterDigitado($("receberTudo"), () => desenharReceberTudo(pendentes)); }
+function desenharReceberTudo(pendentes) {
   const box = $("receberTudo"), grupos = new Map();
   pendentes.forEach((a) => { if (nomeDoCliente(a.clienteId)) grupos.set(a.clienteId, [...(grupos.get(a.clienteId) || []), a]); });
   const varios = [...grupos].filter(([, l]) => l.length > 1).sort((a, b) => nomeDoCliente(a[0]).localeCompare(nomeDoCliente(b[0]), "pt-BR"));
@@ -5232,7 +5267,7 @@ function renderizarReceberTudo(pendentes) {
     let sel = null;
     if (typeof preencherFormas === "function") {
       sel = preencherFormas(el("select", "rec-forma"), "Como pagou? (opcional)");
-      sel.setAttribute("aria-label", "Como o cliente pagou tudo: " + nome);
+      sel.dataset.rascunho = "tudo:" + id; sel.setAttribute("aria-label", "Como o cliente pagou tudo: " + nome);
       li.append(sel);
     }
     const b = el("button", "btn-lancar", "Receber tudo");
@@ -5379,30 +5414,28 @@ function renderizarRecebimentos() {
   });
 
   const ulA = $("listaAtendAReceber");
-  ulA.innerHTML = "";
   const pendentes = maisRecentes(atendimentosAReceber());
-  if (!pendentes.length) listaVazia(ulA, "Nenhum atendimento a receber.");
   $("totalAtendAReceber").textContent = pendentes.length ? pendentes.length + (pendentes.length === 1 ? " atendimento" : " atendimentos") + " • " + formatarMoeda(arred(pendentes.reduce((s, a) => s + a.valor, 0))) : "";
   $("sec-recebimentos").classList.toggle("so-atendimentos", semFontes);
   $("dicaSemFontes").hidden = !semFontes;
   const esperando = (d) => { const n = Math.round((dataDoTexto(dataParaTexto(new Date())) - dataDoTexto(d)) / 86400000); return n > 0 ? "há " + n + (n === 1 ? " dia" : " dias") : "hoje"; };
   const nomes = new Map(opcoesDeCliente());
   renderizarReceberTudo(pendentes);
-  pendentes.forEach((a) => {
+  manterDigitado(ulA, () => { ulA.innerHTML = ""; if (!pendentes.length) listaVazia(ulA, "Nenhum atendimento a receber."); pendentes.forEach((a) => {
     const li = criarItem("ganho com-acoes", a.nome, [formatarData(a.data), nomes.get(a.clienteId), esperando(a.data)].filter(Boolean).join(" • "), formatarMoeda(a.valor));
     const b = el("button", "btn-lancar", "Marcar como recebido");
     b.type = "button";
     let sel = null;
     if (typeof preencherFormas === "function") {
       sel = preencherFormas(el("select", "rec-forma"), "Como pagou? (opcional)");
-      sel.setAttribute("aria-label", "Como o cliente pagou: " + a.nome);
+      sel.dataset.rascunho = "atendimento:" + a.id; sel.setAttribute("aria-label", "Como o cliente pagou: " + a.nome);
       li.append(sel);
     }
     b.addEventListener("click", () => marcarAtendimentoRecebido(a.id, sel ? sel.value : ""));
     if (typeof botaoCobrar === "function") li.append(botaoCobrar(a));
     li.append(b);
     ulA.append(li);
-  });
+  }); });
 }
 
 // "Entrega • plataforma", "Entrega • própria • 10 × R$ 8,00 + R$ 10,00", "Corrida • plataforma"; antiga = "sem atividade"
