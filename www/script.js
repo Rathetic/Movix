@@ -529,8 +529,7 @@ function calcularTotais(inicio, fim) {
 }
 
 // Descobre início e fim de hoje, da semana (segunda a domingo) e do mês
-function obterPeriodos() {
-  const hoje = new Date();
+function obterPeriodos(hoje = new Date()) {
 
   const semanaInicio = new Date(hoje);
   const diasDesdeSegunda = (hoje.getDay() + 6) % 7; // segunda = 0
@@ -3392,6 +3391,7 @@ function repetirAtendimento(id) {
   if (!noCatalogo) { $("atendNome").value = a.nome; $("atendPreco").value = $("atendValor").value = Math.max(a.precoTabela, a.valor); }      // no catálogo vale o preço de agora; no avulso, o preço de tabela pode ter ficado em branco
   $("atendCliente").value = nomeDoCliente(a.clienteId) ? a.clienteId : "";
   atualizarBrinde();
+  if (typeof escolherQuemAtendeu === "function") escolherQuemAtendeu(a);      // a comissão é de quem fez este, e não de quem ficou escolhido
   $("atendData").value = dataParaTexto(new Date());
   $("atendServico").dispatchEvent(new Event("input", { bubbles: true }));
   renderizarAtalhosDeServico();

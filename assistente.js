@@ -119,7 +119,7 @@
 
   // Período de uma pergunta. Sem período na frase: este mês
   function lerPeriodo(t, hoje) {
-    const [, semana, mes] = obterPeriodos(), a = hoje.getFullYear(), x = dataParaTexto;
+    const [, semana, mes] = obterPeriodos(hoje), a = hoje.getFullYear(), x = dataParaTexto;
     let m;
     const doMes = (ano, n, nome) => ({ inicio: x(new Date(ano, n, 1)), fim: x(new Date(ano, n + 1, 0)), nome });
     if ((m = /\bdesde (?:o |a )?(.+)$/.exec(t))) {
@@ -288,14 +288,34 @@
     if (fontes > 0) linhas.push(linha("Locais e aplicativos", reais(fontes)));
     return { texto: "Você tem " + reais(atend + fontes) + " a receber.", linhas, links: [["Abrir Recebimentos", "#/recebimentos"]] };
   }
-  // Agenda: hoje, amanhã, depois de amanhã, a semana ou um dia da semana que vem pela frente
+  // "dia 5", "05/01", "dia 10 de fevereiro": na agenda vale o próximo que vem. { data } | { erro } | null, se a frase não cita um dia
+  function diaDaFrente(t, hoje) {
+    const m = new RegExp("\\bdia (\\d{1,2})[o°]?(?:\\/(\\d{1,2})| de " + MES + ")?(?![\\d/])|\\b(\\d{1,2})\\/(\\d{1,2})(?![\\d/])").exec(t);
+    if (!m) return null;
+    const dia = Number(m[1] || m[4]), dito = m[3] ? MESES.indexOf(m[3]) : m[2] || m[5] ? Number(m[2] || m[5]) - 1 : -1, hojeZero = somaDias(hoje, 0);
+    if (dito > 11 || (dito < 0 && (m[2] || m[5]))) return { erro: true };
+    for (let n = 0; n < 12; n++) {
+      const d = dito < 0 ? new Date(hoje.getFullYear(), hoje.getMonth() + n, dia) : new Date(hoje.getFullYear() + n, dito, dia);
+      if (d.getDate() === dia && d >= hojeZero) return { data: d };
+    }
+    return { erro: true };
+  }
+  // Agenda: hoje, amanhã, depois de amanhã, a semana, a semana que vem, um dia do mês ou um dia da semana que vem pela frente
   function responderAgenda(t, hoje) {
     if (!moduloAtivo("servicos")) return { texto: "A Agenda aparece quando o módulo Serviços está ligado no seu perfil.", links: [["Abrir o perfil", "#/conta"]] };
-    const aberto = [["Abrir a Agenda", "#/agenda"]], semana = /\bsemana\b/.test(t), nomeDia = DIAS.findIndex((d) => new RegExp("\\b" + d + "\\b").test(t));
-    const passos = /\bdepois de amanha\b/.test(t) ? 2 : /\bamanha\b/.test(t) ? 1 : nomeDia >= 0 && !/\bhoje\b/.test(t) ? (nomeDia - hoje.getDay() + 7) % 7 : 0;
-    const ini = dataParaTexto(semana ? hoje : somaDias(hoje, passos)), fim = semana ? dataParaTexto(somaDias(hoje, 6)) : ini;
+    const aberto = [["Abrir a Agenda", "#/agenda"]], citado = diaDaFrente(t, hoje), vem = /\b(que vem|proxim[ao])\b/.test(t), semana = !citado && /\bsemana\b/.test(t), outra = semana && /\bsemana que vem\b|\bproxima semana\b/.test(t), nomeDia = DIAS.findIndex((d) => new RegExp("\\b" + d + "\\b").test(t));
+    if (citado && citado.erro) return { texto: "Não entendi a data. Escreva como \"dia 5\" ou \"05/12\".", links: aberto };
+    if (!citado && !semana && nomeDia < 0 && !/\b(hoje|amanha)\b/.test(t) && /\bproxim[ao]s? (horario|compromisso|cliente|atendimento)s?\b/.test(t)) {      // "qual meu próximo horário?": pode não ser hoje
+      const agora = dataParaTexto(hoje) + horaLocal(hoje.getTime()), futuros = extras.agenda.filter((h) => h.data + h.hora >= agora && horarioAberto(h)).sort((a, b) => (a.data + a.hora).localeCompare(b.data + b.hora));
+      if (!futuros.length) return { texto: "Não há horário marcado daqui para a frente.", links: aberto };
+      const nome = (h) => [nomeDoHorario(h), h.nome].filter(Boolean).join(", "), quandoE = (h) => (h.data === dataParaTexto(hoje) ? "hoje" : NOME_DIA[dataDoTexto(h.data).getDay()] + ", " + formatarData(h.data).slice(0, 5)) + ", às " + h.hora;
+      return { texto: "Seu próximo horário é " + quandoE(futuros[0]) + ": " + nome(futuros[0]) + ".", linhas: futuros.slice(1, 5).map((h) => linha(formatarData(h.data).slice(0, 5) + " " + h.hora + ", " + (nomeDoHorario(h) || h.nome), reais(h.preco))), links: aberto };
+    }
+    const passos = citado ? Math.round((citado.data - somaDias(hoje, 0)) / 86400000) : /\bdepois de amanha\b/.test(t) ? 2 : /\bamanha\b/.test(t) ? 1 : nomeDia >= 0 && !/\bhoje\b/.test(t) ? (nomeDia - hoje.getDay() + 7) % 7 || (vem ? 7 : 0) : 0;
+    const comeco = outra ? somaDias(hoje, 7 - ((hoje.getDay() + 6) % 7)) : semana ? hoje : somaDias(hoje, passos);      // a semana que vem começa na segunda
+    const ini = dataParaTexto(comeco), fim = semana ? dataParaTexto(somaDias(comeco, 6)) : ini;
     const lista = extras.agenda.filter((h) => h.data >= ini && h.data <= fim && horarioAberto(h)).sort((a, b) => (a.data + a.hora).localeCompare(b.data + b.hora));
-    const quando = semana ? "nos próximos 7 dias" : passos === 0 ? "hoje" : passos === 1 ? "amanhã" : NOME_DIA[somaDias(hoje, passos).getDay()] + ", " + formatarData(ini).slice(0, 5);
+    const quando = outra ? "na semana que vem" : semana ? "nos próximos 7 dias" : passos === 0 ? "hoje" : passos === 1 ? "amanhã" : NOME_DIA[somaDias(hoje, passos).getDay()] + ", " + formatarData(ini).slice(0, 5);
     if (!lista.length) return { texto: "Não há horário em aberto " + quando + ".", links: aberto };
     const linhas = lista.slice(0, 8).map((h) => linha((semana ? formatarData(h.data).slice(0, 5) + " " : "") + h.hora + ", " + (nomeDoHorario(h) || h.nome), reais(h.preco)));
     if (lista.length > 8) linhas.push(linha("Outros", String(lista.length - 8)));
@@ -365,7 +385,7 @@
     }
     const semana = /\bsemana\b/.test(t), ano = !semana && /\bano\b/.test(t);
     let i;
-    if (semana) { const s = obterPeriodos()[1].inicio, [a, m, d] = s.split("-").map(Number), seg = new Date(a, m - 1, d); i = { ini: s, fim: dataParaTexto(hoje), antesIni: dataParaTexto(somaDias(seg, -7)), antesFim: dataParaTexto(somaDias(hoje, -7)) }; }
+    if (semana) { const s = obterPeriodos(hoje)[1].inicio, [a, m, d] = s.split("-").map(Number), seg = new Date(a, m - 1, d); i = { ini: s, fim: dataParaTexto(hoje), antesIni: dataParaTexto(somaDias(seg, -7)), antesFim: dataParaTexto(somaDias(hoje, -7)) }; }
     else i = intervaloPro(ano ? "ano" : "1", hoje);
     const agora = calcularTotais(i.ini, i.fim), antes = calcularTotais(i.antesIni, i.antesFim), dif = arred(agora.lucro - antes.lucro), nome = semana ? "da semana passada" : ano ? "do ano passado" : "do mês passado";
     return { texto: (dif === 0 ? "Seu lucro está igual ao " + nome : "Seu lucro está " + reais(Math.abs(dif)) + (dif > 0 ? " acima " : " abaixo ") + nome) + ", comparando os mesmos dias.",

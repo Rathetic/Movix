@@ -80,6 +80,8 @@ async function aoMarcarHorario(ev) {
   if (!RE_DATA.test(data)) return msg("Informe a data.");
   if (!RE_HORA.test(hora)) return msg("Informe a hora.");
   if (!valorValido(preco)) return msg("Informe um preço válido (zero ou maior).");
+  // Olhar um dia que passou já põe a data dele aqui: sem perguntar, o horário sumia no passado
+  if (data < dataParaTexto(new Date()) && !confirm(formatarData(data) + " já passou. Marcar mesmo assim?")) return msg("Confira a data.");
   // Repetir: o mesmo horário nas próximas semanas, com uma pergunta só se algum dia já estiver ocupado
   const passo = Number($("agRepetir").value), dias = Array.from({ length: passo ? Number($("agVezes").value) : 1 }, (_, i) => somarDias(data, i * passo));
   const ocupados = dias.filter((d) => horarioEmCima(d, hora, minutos));
@@ -129,6 +131,9 @@ function sugerirHora() {
 }
 // O mesmo cliente, serviço, duração, preço e hora: a pessoa só escolhe a data
 function marcarDeNovo(h) {
+  if (typeof soltarOrcamento === "function") soltarOrcamento();      // o que estava no formulário era de outra pessoa
+  $("agObs").value = ""; $("agRepetir").value = "0"; ajustarRepetir();
+  aviso("mensagemAgenda", "", false);
   const noCatalogo = servicosAtivos().some((s) => s.id === h.servicoId), cadastrado = moduloAtivo("clientes") && nomeDoCliente(h.clienteId);
   $("agServico").value = noCatalogo ? h.servicoId : AVULSO;
   aoEscolherServicoAgenda();
