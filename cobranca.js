@@ -11,7 +11,7 @@
    ===================================================== */
 const abrirNoWhats = (telefone, texto) => window.open("https://wa.me/" + telefoneDoWhats(telefone) + "?text=" + encodeURIComponent(texto), "_blank", "noopener");
 const clienteDe = (a) => extras.clientes.find((c) => c.id === a.clienteId) || null;
-const saudacao = (c) => "Oi" + (c ? ", " + c.nome.trim().split(/\s+/)[0] : "") + "!";
+const saudacao = (c) => "Oi" + (c ? ", " + nomeParaChamar(c.nome) : "") + "!";
 
 function pendentesParaCobrar(a) {
   return clienteDe(a) ? maisRecentes(atendimentosAReceber().filter((x) => x.clienteId === a.clienteId)).reverse() : [a];

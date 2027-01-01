@@ -26,7 +26,7 @@ test("Início: Ganho e Despesa abrem o formulário certo; os 7 dias somam igual 
   a.$("btnRegistrarAqui").click(); assert.equal(a.ev("tipoSelecionado()"), "ganho"); a.$("btnRegistrarFechar").click();
   assert.equal(txt(a.$("olaDiasTotal")), "R$ 230,00", "despesa pessoal fica fora"); assert.equal(a.ev("calcularTotais('" + dia(-6) + "','" + dia(0) + "').lucro"), 230);
   const dias = a.lista(".ola-dia"); assert.equal(dias.length, 7); assert.deepEqual(dias.map((b) => b.disabled), [true, true, true, false, true, false, false]);
-  assert.ok(dias[5].classList.contains("negativo")); assert.match(txt(a.$("olaCompara")), /Ontem o lucro foi de -R\$ 50,00/);
+  assert.ok(dias[5].classList.contains("negativo")); assert.match(txt(a.$("olaCompara")), /Ontem o lucro foi de −R\$ 50,00/);
   dias[3].click(); await espera(110);
   assert.equal(a.w.location.hash, "#/financeiro"); assert.equal(a.$("buscaHistorico").value, br(dia(-3))); assert.equal(a.lista("#listaHistorico .item").length, 2);
   a.fechar();

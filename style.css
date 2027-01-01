@@ -2425,3 +2425,26 @@ html:not(.tela-auth) .conta:has(#contaVisitante:not([hidden])) > .jor-cabecalho 
 .captcha { max-width: 100%; }
 /* Recebimentos: "recebeu R$ 500,00 a mais" espremia o nome da fonte, letra por letra, em tela estreita */
 #listaSaldosFontes .item { flex-wrap: wrap; } #listaSaldosFontes .item .info { flex: 1 1 150px; } #listaSaldosFontes .item .valor { margin-left: auto; }
+
+/* === Letra grande ou tela muito estreita (até 310 px): o valor desce e o nome usa a linha toda, sem partir palavra === */
+.toast { width: max-content; max-width: min(440px, calc(100vw - 32px)); }
+.gar .gar-abas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 701px) { .gar .gar-abas { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 345px) {
+  .gar #listaHistoricoVeiculo .item > .info { grid-column: 2 / -1; } .gar #listaHistoricoVeiculo .item > .valor { grid-column: 2 / -1; grid-row: 2; justify-self: start; }
+}
+@media (max-width: 310px) {
+  #listaHistorico .item, #listaCombustivel .item, .gar .historico .item { grid-template-columns: 36px minmax(0, calc(50% - 40px)) minmax(0, 1fr); column-gap: var(--sp-2); padding-inline: var(--sp-3); }
+  #listaHistorico .item > .info, #listaCombustivel .item > .info, .gar .historico .item > .info { grid-column: 2 / -1; }
+  #listaHistorico .item > .valor, #listaCombustivel .item > .valor, .gar .historico .item > .valor { grid-column: 2 / -1; grid-row: 2; justify-self: start; }
+  #listaHistorico .item > button, #listaCombustivel .item > button, .gar .historico .item > button { grid-column: 1 / -1 !important; grid-row: auto !important; justify-self: stretch !important; }
+  :is(#listaHistorico, #listaCombustivel, .gar .historico) .item > .btn-editar { grid-column: 1 / 3 !important; }
+  :is(#listaHistorico, #listaCombustivel, .gar .historico) .item > .btn-editar:has(+ .btn-editar) { grid-column: 1 / -1 !important; }
+  :is(#listaHistorico, #listaCombustivel, .gar .historico) .item > .btn-editar + .btn-excluir { grid-column: 3 !important; }
+  #listaTurnos .item .info { flex: 1 1 100%; }
+  .gar .gar-abas .aba { flex-direction: column; gap: 2px; padding-inline: 4px; }
+  :is(.fin-lancar, #dlgRegistrar, .gar-outras) .linha { grid-template-columns: minmax(0, 1fr); }
+  .atalhos-data button { padding-inline: 2px; }
+  .topo-marca img { visibility: hidden; }
+  .menu-inferior { display: flex; } .menu-inferior a { flex: 1 1 auto; min-width: 0; padding-inline: 1px; }
+}

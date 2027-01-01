@@ -270,7 +270,7 @@ function telefoneDoWhats(texto) {
   return semZero.length === 10 || semZero.length === 11 ? "55" + semZero : /^55\d{10,11}$/.test(semZero) ? semZero : "";
 }
 function mensagemDeLembrete(h) {
-  const nome = nomeDoHorario(h).split(/\s+/)[0], hoje = dataParaTexto(new Date());
+  const nome = nomeParaChamar(nomeDoHorario(h)), hoje = dataParaTexto(new Date());
   const dia = h.data === hoje ? "hoje" : h.data === somarDias(hoje, 1) ? "amanhã" : DIAS_LONGOS[dataDe(h.data).getDay()];
   return "Oi" + (nome ? ", " + nome : "") + "! Passando para lembrar do seu horário: " + h.nome + ", " + dia + " (" + formatarData(h.data).slice(0, 5) + "), às " + h.hora + ". Se precisar mudar, me avise.";
 }

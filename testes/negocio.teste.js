@@ -246,7 +246,7 @@ test("quem não usa comissão não vê mudança; o resumo do dia mostra a comiss
   const b = await abrir({ seed: SEED }); b.por({ atendServico: "s1" }); b.mudar("atendServico"); b.por({ atendProfissional: "f1" }); await b.enviar("formAtendimento");
   assert.match($(b, "mensagemAtendimento").textContent, /Já fora do lucro: comissão de R\$.20,00/); assert.match($(b, "resumoDia").textContent, /Comissões.*20,00.*Lucro líquido.*30,00/);
   const c = await abrir({ seed: SEED }), dia = c.json("dataParaTexto(new Date())"); for (const [tipo, valor] of [["entrada", "120"], ["venda", "50"]]) { c.por({ movProdTipo: tipo, movProdQtd: "2", movProdValor: valor, movProdData: dia }); await c.enviar("formMovProduto"); }
-  assert.match($(c, "resumoDia").textContent, /Custo de produtos e materiais.*120,00.*Lucro líquido.*-.*70,00.*Compras de estoque \(fora do lucro\).*120,00/); assert.match($(c, "relatorio").textContent, /Compras de estoque/); assert.match($(c, "graficoCategorias").textContent + (c.ev("renderizarCategorias()"), $(c, "graficoCategorias").textContent), /fora do lucro\): R\$.120/);
+  assert.match($(c, "resumoDia").textContent, /Custo de produtos e materiais.*120,00.*Lucro líquido.*−.*70,00.*Compras de estoque \(fora do lucro\).*120,00/); assert.match($(c, "relatorio").textContent, /Compras de estoque/); assert.match($(c, "graficoCategorias").textContent + (c.ev("renderizarCategorias()"), $(c, "graficoCategorias").textContent), /fora do lucro\): R\$.120/);
 });
 
 test("planilha: formato brasileiro, aspas, e nada que começa como fórmula é executado", async () => {
