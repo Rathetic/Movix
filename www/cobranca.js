@@ -17,7 +17,7 @@ function pendentesParaCobrar(a) {
   return clienteDe(a) ? maisRecentes(atendimentosAReceber().filter((x) => x.clienteId === a.clienteId)).reverse() : [a];
 }
 function mensagemDeCobranca(a) {
-  const lista = pendentesParaCobrar(a), item = (x) => x.nome + " (" + formatarData(x.data).slice(0, 5) + ")", total = formatarMoeda(arred(lista.reduce((s, x) => s + x.valor, 0)));
+  const lista = pendentesParaCobrar(a), ano = String(new Date().getFullYear()), item = (x) => x.nome + " (" + formatarData(x.data).slice(0, x.data.startsWith(ano) ? 5 : 10) + ")", total = formatarMoeda(arred(lista.reduce((s, x) => s + x.valor, 0)));
   return saudacao(clienteDe(a)) + " Tudo bem? " + (lista.length === 1 ? "Ficou pendente o valor de " + total + " do atendimento: " + item(a) + "."
     : "Ficaram pendentes estes atendimentos:\n" + lista.map((x) => "• " + item(x) + ": " + formatarMoeda(x.valor)).join("\n") + "\nTotal: " + total + ".") + "\nQuando puder, me avise como prefere pagar. Obrigado!";
 }

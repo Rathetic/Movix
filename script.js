@@ -2946,19 +2946,24 @@ function renderizarLinksInstitucionais() {
     par.hidden = !v;
   });
 }
+// moldura nova a cada leitura: trocar (ou tirar) o endereço da mesma deixaria no "voltar" do navegador um passo que não faz nada
+function trocarQuadro(pagina) {
+  const velho = $("quadroDocumento"), quadro = velho.cloneNode(false);
+  if (pagina) quadro.src = pagina; else quadro.removeAttribute("src");
+  velho.replaceWith(quadro);
+}
 // abre o documento no leitor interno; sem suporte a <dialog>, devolve false e o link abre a página normalmente
 function abrirDocumento(nome) {
   const doc = DOCUMENTOS_LEGAIS[nome], dlg = $("dlgDocumento");
   if (!doc || !dlg || typeof dlg.showModal !== "function") return false;
   $("tituloDocumento").textContent = doc.titulo;
-  $("quadroDocumento").src = doc.pagina;
+  trocarQuadro(doc.pagina);
   if (!dlg.open) dlg.showModal();
   return true;
 }
 function fecharDocumento() {
   const dlg = $("dlgDocumento");
-  if (dlg.open) dlg.close();
-  $("quadroDocumento").removeAttribute("src");
+  if (dlg.open) dlg.close();                       // o "close" esvazia a moldura
 }
 function iniciarDocumentos() {
   renderizarLinksInstitucionais();
@@ -2968,7 +2973,7 @@ function iniciarDocumentos() {
     if (abrirDocumento(a.dataset.documento)) ev.preventDefault();
   });
   $("btnFecharDocumento").addEventListener("click", fecharDocumento);
-  $("dlgDocumento").addEventListener("close", () => $("quadroDocumento").removeAttribute("src"));
+  $("dlgDocumento").addEventListener("close", () => trocarQuadro(""));
 }
 
 /* --- Perfil profissional e módulos (MOVIX 2.0, etapa 2) ---
@@ -4315,11 +4320,44 @@ function aoVoltarNoTurno() {
   if (typeof dlg.showModal === "function") dlg.showModal();
   else if (confirm("Sair com o turno aberto?\n\nIsso pode interromper o registro da jornada e o GPS, e os quilômetros podem ficar menores que os reais. O turno não será encerrado.")) sairComTurnoAberto();
 }
+/* No navegador: "voltar" com uma janela ou o menu "Mais" aberto fecha só o que está por cima, como no app. O navegador já trocou o endereço quando avisa, então a página
+   vai para a frente de novo e as outras partes do app nem ficam sabendo (um horário ou orçamento em registro não se solta). */
+let paginaDaJanela = null, linkDaJanela = 0;      // endereço a que se está voltando; quando foi tocado um link de dentro da janela
+const janelaAberta = () => [...document.querySelectorAll("dialog[open]")].pop();
+const perderiaDigitado = (janela) => Boolean(janela.dataset.digitado) && janela.id !== "dlgRegistrar";      // o registro rápido guarda no formulário o que foi digitado
+const maisNaTela = () => Boolean($("menuMais")) && !$("menuMais").hidden;
+const fecharMaisPeloVoltar = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));      // o nav.js já trata o Esc
+function fecharPeloVoltar() {
+  const janela = janelaAberta();
+  if (!janela && maisNaTela()) return fecharMaisPeloVoltar();
+  if (janela && (!perderiaDigitado(janela) || confirm("Fechar sem salvar o que você digitou?"))) janela.close();
+}
+function aoMudarEnderecoComJanela(ev) {
+  if (paginaDaJanela !== null) {
+    if (location.hash !== paginaDaJanela) { paginaDaJanela = null; return; }
+    paginaDaJanela = null; ev.stopImmediatePropagation(); fecharPeloVoltar(); return;
+  }
+  const janela = janelaAberta();                   // os links do "Mais" já o fecham no toque: aberto aqui, foi o voltar
+  if (!(janela || maisNaTela()) || !ev.oldURL || Date.now() - linkDaJanela < 1000) return;
+  ev.stopImmediatePropagation();
+  const destino = location.hash;
+  paginaDaJanela = new URL(ev.oldURL).hash;
+  history.forward();
+  setTimeout(() => {                               // não havia página à frente (foi o "avançar"): segue o endereço novo
+    if (paginaDaJanela === null || location.hash !== destino) return;
+    paginaDaJanela = null;
+    if (janela) janela.close(); else fecharMaisPeloVoltar();
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  }, 1000);
+}
 // Mudou de página, abriu ou fechou uma janela ou o "Mais": revê se o voltar interessa à página. E marca as janelas em que a pessoa digitou.
 function vigiarVoltar() {
   const vigia = new MutationObserver(protegerSaidaNoTurno), janelas = [...document.querySelectorAll("dialog")];
   vigia.observe(document.documentElement, { attributes: true, attributeFilter: ["data-rota", "class"] });
   janelas.forEach((d) => { vigia.observe(d, { attributes: true, attributeFilter: ["open"] }); d.addEventListener("input", () => { d.dataset.digitado = "1"; }); d.addEventListener("close", () => { delete d.dataset.digitado; }); });
+  janelas.forEach((d) => d.addEventListener("cancel", (ev) => { if (ev.target === d && perderiaDigitado(d) && !confirm("Fechar sem salvar o que você digitou?")) ev.preventDefault(); }));      // Esc, ou o voltar do Chrome no celular
+  document.addEventListener("click", (ev) => { if (ev.target.closest && ev.target.closest('dialog a[href^="#"]')) linkDaJanela = Date.now(); }, true);
+  window.addEventListener("hashchange", aoMudarEnderecoComJanela);      // antes dos outros: é este que decide se a página mudou mesmo
   if ($("menuMais")) vigia.observe($("menuMais"), { attributes: true, attributeFilter: ["hidden"] });
   protegerSaidaNoTurno();
 }
@@ -5690,7 +5728,7 @@ function iniciarRegistroRapido() {
   }));
   $("btnRegistrarFechar").addEventListener("click", fechar);
   janela.addEventListener("close", () => { mostrarErro(""); casa.append(form); });
-  window.addEventListener("hashchange", fechar);   // link da Garagem dentro do formulário, ou o voltar do navegador
+  window.addEventListener("hashchange", fechar);   // link da Garagem dentro do formulário
 }
 
 /* Busca da Ajuda: mostra só as perguntas em que todas as palavras aparecem, na pergunta ou na resposta. */
