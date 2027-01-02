@@ -26,7 +26,7 @@
   /* ---------- 0. Jeito de falar ---------- */
 
   // "2k", "2 mil e 500", "20 reais e 50 centavos", "dia primeiro": viram a forma que o resto do arquivo lê
-  const falado = (t) => t.replace(/\bdia (?:primeiro|1[o\u00ba\u00b0])(?![a-z])/g, "dia 1").replace(/\b(\d+(?:[.,]\d{1,2})?) ?k\b/g, "$1 mil")
+  const falado = (t) => t.replace(/\b(parcelas?|prestacao|prestacoes) (?:n[o\u00ba\u00b0]? ?)?\d{1,2}\/\d{1,3}\b(?!\/)/g, "$1").replace(/\bdia (?:primeiro|1[o\u00ba\u00b0])(?![a-z])/g, "dia 1").replace(/\b(\d+(?:[.,]\d{1,2})?) ?k\b/g, "$1 mil")
     .replace(/\b(\d{1,3}) mil e (\d{1,3})\b(?![.,]\d| ?mil\b| de (?:gorjeta|caixinha)\b)/g, (x, a, b) => String(Number(a) * 1000 + Number(b)))
     .replace(/\b(\d+)(?: reais| real)? e (\d{1,2}) centavos?\b/g, (x, a, b) => a + "," + b.padStart(2, "0") + " reais").replace(/(^|[^\d,.])(\d{1,2}) centavos?\b/g, (x, a, b) => a + "0," + b.padStart(2, "0") + " reais");
   // Números por extenso: "cento e vinte", "mil e quinhentos", "vinte e cinco e cinquenta" (25,50)
@@ -214,7 +214,7 @@
       ["Saúde", /\b(saude|farmacia|remedios?|medic[oa]|dentista|exames?|consulta)\b/], ["Educação", /\b(educacao|escola|cursos?|faculdade|livros?|material escolar)\b/],
       ["Compras pessoais", /\b(roupas?|sapatos?|tenis|presentes?|compras pessoais)\b/], ["Lazer", /\b(lazer|cinema|bar|cerveja|festa|passeio|viagem|jogos?)\b/]]
   };
-  const DO_VEICULO = [["Combustível", /\b(gasolina|etanol|alcool|diesel|gnv|combustivel|abasteci(mento)?|posto)\b/], ["Manutenção", /\b(manutencao|oleo|pneus?|oficina|mecanico|revisao|freios?|lavagem|corrente da moto)\b/],
+  const DO_VEICULO = [["Combustível", /\b(gasolina|etanol|alcool|diesel|gnv|combustivel|abasteci(mento)?|posto)\b|\b(coloquei|botei) \d+([.,]\d+)? ?(l|litros?)\b(?! de )/], ["Manutenção", /\b(manutencao|oleo|pneus?|oficina|mecanico|revisao|freios?|lavagem|corrente da moto)\b/],
     ["Pedágio", /\bpedagios?\b/], ["Multa", /\bmultas?\b/], ["Documentação/IPVA", /\b(ipva|licenciamento|documentacao|seguro (do|da) (carro|moto))\b/], ["Aluguel do veículo", /\baluguel (do|da) (carro|moto|veiculo)\b/]];
   const achar = (lista, t) => (lista.find(([, r]) => r.test(t)) || [""])[0];
   const categoriasDoCartao = (tipo) => CATEGORIAS[tipo].filter((c) => tipo === "ganho" || !soPelaGaragem(c));
@@ -229,7 +229,7 @@
   // Valores em reais citados na frase, sem datas, nomes de aplicativo e quantidades ("10 corridas", "5 litros", "3x")
   function lerValores(t, dia) {
     let s = semDia(t, dia);
-    s = s.replace(/\b\d{1,2}(?::\d{2}|h\d{2})(?!\d)|\b\d{1,2}[o\u00ba\u00b0](?![a-z])/g, " ");      // "às 15:30", "13º"
+    s = s.replace(/\b\d{1,2}(?::\d{2}|h\d{2})(?!\d)|\b\d{1,2}[o\u00ba\u00b0\u00aa](?![a-z])/g, " ");      // "às 15:30", "13º"
     s = s.replace(/\bdia \d{1,2}\b|\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, " ").replace(/\b(no|na|do|da|pelo|pela|app|com o|com a) 99( ?pop)?\b(?![.,]\d)|\b99 ?(food|pop)\b/g, " ");
     const lista = [];
     const re = /(r\$ ?|menos |-)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?![\d.,]*\d)( ?mil\b)?( ?(?:reais|real|conto|contos|pila|pilas)\b)?(?: ?(x|vezes|km|quilometros?|l|litros?|h|horas?|min|minutos?|dias?|corridas?|entregas?|viagens|cortes?|servicos?|clientes?|parcelas?|%|unidades?)(?![a-z]))?/g;
@@ -270,7 +270,7 @@
   const podePagarComissao = () => recursoLiberado("comissoes") && calcularComissoes().length > 0;
 
   // Só valem com um número na frase e sem outro verbo: "me pagaram 150", "pedi pizza 45", "dei 20 de gorjeta"
-  const SO_COM_VALOR = { ganho: /\b(me pagaram|me pagou|pagaram)\b/, despesa: /\bpedi (?:um |uma )?(?:i ?food|99|uber|taxi|lanches?|comida|pizzas?|marmitas?|almoco|janta|acai|hamburguer|delivery)\b|\bdei (?:r\$ ?)?[\d.,]+ (?:reais |conto )?(?:de (?:gorjeta|caixinha|presente)|pr[oa]|para|ao?)\b/ };
+  const SO_COM_VALOR = { ganho: /\b(me pagaram|me pagou|pagaram)\b/, despesa: /\bpeguei (?:um |uma |o |a )?(?:uber|99 ?pop|taxi)\b|\bpedi (?:um |uma )?(?:i ?food|99|uber|taxi|lanches?|comida|pizzas?|marmitas?|almoco|janta|acai|hamburguer|delivery)\b|\bdei (?:r\$ ?)?[\d.,]+ (?:reais |conto )?(?:de (?:gorjeta|caixinha|presente)|pr[oa]|para|ao?)\b/ };
   function lerRegistro(original, hoje) {
     let t = falado(limpar(original));
     if (PERGUNTA.test(t)) return null;
@@ -278,6 +278,8 @@
     const temValor = lerValores(t, lerDia(t, hoje)).length > 0, forte = VERBOS.ganho.test(t) || VERBOS.despesa.test(t);
     const verbo = (tipo) => VERBOS[tipo].exec(t) || (!forte && temValor ? SO_COM_VALOR[tipo].exec(t) : null), ganho = verbo("ganho"), despesa = verbo("despesa");
     if (!temValor && /^(meus? |os |as |minhas? )?(ganhos?|gastos?|despesas?|recebimentos?)\b/.test(t)) return null;      // "ganhos de hoje" é pergunta
+    if (!temValor && /\b(maior(es)?|menor(es)?|total|media|ultim[ao]s?) (d[eoa]s? |meus? |minhas? )*(ganhos?|gastos?|despesas?|recebimentos?)\b/.test(t)) return null;      // "maior gasto do mês passado" também
+    if (temValor && /\b(tirei|coloquei|botei|deixei|entrou|entraram|saiu|caiu)\b.*\bcofrinho\b/.test(t) && !/\b(ganhei|recebi|faturei|fiz|vendi|gastei|paguei|comprei)\b/.test(t)) return { proprio: { texto: "Guardar ou retirar do Cofrinho não é ganho nem gasto. Isso você faz no próprio Cofrinho, no objetivo.", links: [["Abrir o Cofrinho", "#/cofrinho"]] } };
     if (!ganho && !despesa) {      // frase curta sem verbo: "iFood 120", "almoço 25"
       const c = achar(PISTAS.ganho, t), d = achar(DO_VEICULO, t) || achar(PISTAS.despesa, t);
       if (Boolean(c) === Boolean(d) || t.split(" ").length > 6 || !lerValores(t, lerDia(t, hoje)).length) return null;
@@ -291,6 +293,8 @@
     if (proprio) return { proprio };
     if (ganho && despesa && valores.length > 1) return { muitos: true };
     if (!dia && /\bdia \d|\b\d{1,2}\/\d|\b(semana|mes|ano) (passad[ao]|retrasad[ao]|anterior)\b|\b(no|nes[st]e|es[st]e) (fim|final) de semana\b/.test(t.replace(/\bd[oa] (semana|mes|ano) \w+/g, ""))) return { semData: true };      // "a luz do mês passado" pode ter sido paga hoje
+    const mesDito = dia ? null : new RegExp("\\b(?:em|no mes de) " + MES + "\\b").exec(t);
+    if (mesDito && MESES.indexOf(mesDito[1]) !== hoje.getMonth() && !/\bvenc/.test(t)) return { semData: true };      // "ganhei 3000 em dezembro": sem perguntar o dia, entraria com a data de hoje
     const conta = tipo === "ganho" ? precoVezesQuantidade(semDia(t, dia)) : 0;
     if (conta > 0 && conta < 1e7 && data <= dataParaTexto(hoje)) return { rascunho: { tipo, valor: conta, categoria: categoriaDaFrase(tipo, t), descricao: "", data } };
     if (!valores.length) return { semValor: true, tipo };
@@ -547,6 +551,38 @@
       : { texto: "Não encontrei " + palavra + " com \"" + nome + "\" na descrição " + p.nome + ".", exemplos: [tipo === "ganho" ? "Quanto ganhei este mês?" : "Quanto gastei este mês?"] };
   }
 
+  // "Média por hora" é a mesma conta da Jornada. Por km, só os turnos com km anotado. Sem período na frase, todos os turnos, como lá
+  function responderPorUnidade(p, hora) {
+    const jornada = [["Abrir a Jornada", "#/jornada"]], l = extras.turnos.filter((x) => (hora || x.km > 0) && (p.padrao || ((!p.inicio || x.data >= p.inicio) && (!p.fim || x.data <= p.fim)))), total = l.reduce((s, x) => s + (hora ? x.minutos / 60 : x.km), 0), un = hora ? "hora" : "km";
+    if (!(total > 0)) return { texto: "O ganho por " + un + " vem dos turnos da Jornada. Não encontrei turnos" + (hora ? "" : " com km anotado") + (p.padrao ? "." : " " + p.nome + "."), links: jornada };
+    return { texto: "Você ganhou em média " + reais(l.reduce((s, x) => s + x.ganhos, 0) / total) + " por " + un + (p.padrao ? ", contando todos os seus turnos" + (hora ? "" : " com km anotado") + " (" + l.length + ")." : " " + p.nome + ", em " + quantas(l.length, "turno", "turnos") + "."), links: jornada };
+  }
+  // A mesma conta da "Projeção no ritmo atual" da meta mensal
+  function responderProjecao(hoje) {
+    const m = obterPeriodos(hoje)[2], t = calcularTotais(m.inicio, m.fim), dias = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate(), d = hoje.getDate();
+    if (!t.ganhos && !t.despesas) return { texto: "Ainda não há registros do trabalho neste mês para calcular." };
+    const v = arred(t.lucro + (t.lucro / d) * (dias - d));
+    return { texto: "No ritmo de agora, o mês fecha com " + (v < 0 ? "prejuízo de " + reais(-v) : "lucro de " + reais(v)) + ". É só uma conta com o que já foi registrado, não uma promessa.", linhas: [linha("Lucro até hoje", reais(t.lucro), t.lucro < 0 ? "d" : "g"), linha("Dias que faltam", String(dias - d))] };
+  }
+  function responderUltimos(t, p) {
+    const tipo = /\b(ganhos?|recebimentos?)\b/.test(t) ? "ganho" : /\b(gastos?|despesas?)\b/.test(t) ? "despesa" : "", nome = tipo === "ganho" ? "ganhos" : tipo ? "gastos" : "registros", um = /\bultim[ao]\b/.test(t), links = [["Abrir o Histórico", "#/financeiro"]];
+    const l = maisRecentes(movimentacoes.filter((m) => (!tipo || m.tipo === tipo) && (p.padrao || ((!p.inicio || m.data >= p.inicio) && (!p.fim || m.data <= p.fim))))).slice(0, um ? 1 : 5);
+    if (!l.length) return { texto: "Não encontrei " + nome + (p.padrao ? "." : " " + p.nome + "."), links };
+    return { texto: um ? "O mais recente é este:" : "Estes são os mais recentes:", linhas: l.map((m) => linha(formatarData(m.data).slice(0, 5) + ", " + (m.descricao || m.categoria), (m.tipo === "ganho" ? "" : "−") + reais(m.valor), m.tipo === "ganho" ? "g" : "d")), links };
+  }
+  // "quando troco o óleo?": os lembretes da Garagem, só os do serviço citado quando a frase cita um
+  function responderLembretes(t) {
+    const geral = /^(troca|trocar|troco|proxima|proximo|manutencao|moto|carro|veiculo|quando|preciso|tenho|que|fazer|com|para|uma|troquei|fiz|foi|ultima|ultimo|paguei)$/, ditas = new Set(t.split(/[^a-z0-9]+/).filter((w) => w.length > 2).map(raiz).filter((w) => !geral.test(w)));
+    const citada = (m) => limpar(nomeManutencao(m)).split(/[^a-z0-9]+/).some((w) => ditas.has(raiz(w))), links = [["Abrir Manutenção", "#/garagem/manutencao"]], veic = (m) => (extras.veiculos.length > 1 ? ", " + nomeDoVeiculo(m.veiculoId) : "");
+    if (/\b(troquei|fiz|foi|paguei|ultim[ao])\b/.test(t)) {      // "quando troquei o óleo?": a última que foi registrada
+      const geralMesmo = /\bmanutenc/.test(t), feita = maisRecentes(extras.manutencoes.filter((m) => geralMesmo || citada(m)))[0];
+      return feita ? { texto: "A última foi em " + formatarData(feita.data) + ": " + nomeManutencao(feita) + veic(feita) + (feita.km > 0 ? ", com " + formatarNumero(feita.km) + " km." : "."), links } : { texto: "Não encontrei essa manutenção na Garagem.", links };
+    }
+    const todos = calcularLembretes(), citados = todos.filter((l) => citada(l.m)), lista = citados.length || !/\bmanutenc/.test(t) ? citados : todos;
+    if (!lista.length) return { texto: "Não há lembrete para isso. Ao registrar uma manutenção, você pode dizer com quantos km ou em que data fazer a próxima.", links };
+    return { texto: lista.length === 1 ? "Este é o seu lembrete:" : "Estes são os seus lembretes:", linhas: lista.slice(0, 6).map((l) => linha(nomeManutencao(l.m) + veic(l.m), l.texto, l.estado === "vencido" ? "d quebra" : "quebra")), links };
+  }
+
   const EXEMPLOS = ["Quanto sobrou este mês?", "Onde gastei mais?", "Quanto falta para a meta?", "Quem me deve?", "Ganhei 120 no iFood"];
   const AJUDA = { texto: "Eu respondo com os números que você registrou aqui e preparo registros para você salvar. Experimente uma destas frases:", exemplos: EXEMPLOS };
 
@@ -563,7 +599,7 @@
     // "e ontem?", "e em novembro?": repete a pergunta de antes com o novo período
     if (anterior && t.split(" ").length <= 5 && !VERBOS.ganho.test(t) && !VERBOS.despesa.test(t) && /^(e|mas) /.test(t)) { const novo = lerPeriodo(t, hoje); if (!novo.padrao) return entender(anterior, hoje, "", novo); }
     if (/^quanto (eu )?tenho( (de dinheiro|na conta|no banco|agora|hoje))?[?. ]*$/.test(t)) return { texto: "Eu não vejo o saldo da sua conta no banco. Posso mostrar quanto sobrou do que você registrou aqui.", exemplos: ["Quanto sobrou este mês?", "Quanto já guardei?"] };
-    if (/\bpor hora\b/.test(t)) return !moduloAtivo("jornada") ? { texto: "O ganho por hora vem dos turnos da Jornada, que está desligada no seu perfil.", links: [["Abrir o perfil", "#/conta"]] } : { texto: "O ganho por hora aparece na Jornada, nos turnos que você registra.", links: [["Abrir a Jornada", "#/jornada"]] };
+    if (/\bpor hora\b/.test(t)) return !moduloAtivo("jornada") ? { texto: "O ganho por hora vem dos turnos da Jornada, que está desligada no seu perfil.", links: [["Abrir o perfil", "#/conta"]] } : responderPorUnidade(periodo || lerPeriodo(t, hoje), true);
     const r = periodo ? null : lerRegistro(original, hoje);
     if (r) {
       if (r.proprio) return r.proprio;
@@ -580,6 +616,8 @@
     if (/\borcamentos?\b/.test(t)) return responderOrcamentos();
     if (/\b(agenda|agendad[oa]s?|horarios?|compromissos?)\b/.test(t)) return responderAgenda(t, hoje);
     if (/\b(metas?)\b/.test(t)) return responderMetas();
+    if (/\bultim[ao]s? (\d+ )?(lancamentos?|registros?|movimentac\w+|ganhos?|gastos?|despesas?|recebimentos?)\b|\bo que (eu )?(ja )?(lancei|registrei|anotei)\b/.test(t)) return responderUltimos(t, periodo || lerPeriodo(t, hoje));
+    if (moduloAtivo("garagem") && (/\bquando\b/.test(t) || /\bproxim[ao]s?\b/.test(t)) && (/\b(manutenc\w+|revisao|revisoes)\b/.test(t) || achar(DO_VEICULO, t) === "Manutenção")) return responderLembretes(t);
     if (/\b(quanto|o que) (eu )?(ainda )?(devo\b(?! [a-z]+[aei]r\b)|(estou|to) devendo\b)/.test(t) && !/\bcomiss/.test(t)) return responderContas(hoje);
     if (/\b((a|pra|para) receber|me dev(e|em|endo)|fiado|falta receber|devendo)\b/.test(t)) return responderAReceber();
     const servicos = moduloAtivo("servicos");
@@ -590,7 +628,11 @@
     const p = periodo || lerPeriodo(t, hoje);
     if (servicos && /\bservicos? (que (eu )?)?(mais|que mais) (feit|fac|fiz|saem|sai)/.test(t)) return responderMaisFeito(p);
     if (moduloAtivo("clientes") && /\bmelhor(es)? clientes?\b|\bclientes? que mais\b/.test(t)) return { texto: "Em Clientes você vê quanto cada um já gastou e quantas vezes veio.", links: [["Abrir Clientes", "#/clientes"]] };
-    if (/\bpor (km|quilometro)\b/.test(t)) return !moduloAtivo("garagem") ? { texto: "O custo por km aparece quando o módulo Garagem está ligado no seu perfil.", links: [["Abrir o perfil", "#/conta"]] } : { texto: "O custo por km aparece na Garagem, com os abastecimentos e as manutenções do veículo.", links: [["Abrir a Garagem", "#/garagem"]] };
+    if (/\bpor (km|quilometro)\b/.test(t) && /\b(ganh|fatur|receb)/.test(t) && moduloAtivo("jornada")) return responderPorUnidade(p, false);
+    const custo = /\b(por|cada|custo do|custa (o|um|meu)) (km|quilometro)\b/.test(t) && moduloAtivo("garagem") && !/\b(ganh|lucr|fatur|receb)/.test(t) ? custoPorKm(veiculoAtivo) : null;
+    if (custo) return { texto: "Cada km custa " + reais(custo.valor) + " em combustível e manutenção, contando " + formatarNumero(custo.km) + " km de " + nomeDoVeiculo(veiculoAtivo) + ".", links: [["Abrir a Garagem", "#/garagem"]] };
+    if (/\b(projecao|previsao)\b|\bvou (ganhar|lucrar|faturar)\b|\b(nesse|neste) ritmo\b/.test(t)) return p.nome === "neste mês" ? responderProjecao(hoje) : null;
+    if (/\b(por|custo do|custa (o|um|meu)) (km|quilometro)\b/.test(t)) return !moduloAtivo("garagem") ? { texto: "O custo por km aparece quando o módulo Garagem está ligado no seu perfil.", links: [["Abrir o perfil", "#/conta"]] } : { texto: "O custo por km aparece na Garagem, com os abastecimentos e as manutenções do veículo.", links: [["Abrir a Garagem", "#/garagem"]] };
     if (servicos && /\bcomiss(ao|oes)\b/.test(t) && /\b(paguei|gastei)\b/.test(t) && extras.profissionais.length) {
       const pagos = extras.pagamentosComissao.filter((x) => (!p.inicio || x.data >= p.inicio) && (!p.fim || x.data <= p.fim));
       return { texto: pagos.length ? "Você pagou " + reais(pagos.reduce((s, x) => s + x.valor, 0)) + " de comissão " + p.nome + "." : "Não encontrei pagamentos de comissão " + p.nome + "." };
@@ -604,7 +646,7 @@
     if (/\b(melhor|pior)(es)? (mes|meses|semanas?)\b/.test(t)) return responderMelhorPeriodo(t, p);
     if (/\b(melhor|pior)(es)? dias?\b/.test(t)) return responderMelhorDia(p, /\bpior/.test(t) ? "pior" : "");
     if (/\bdia (que |em que )?(eu )?(mais\b|(ganhei|faturei|recebi|gastei|lucrei) mais\b)/.test(t)) return responderMelhorDia(p, /\bgast/.test(t) ? "gastos" : /\b(ganh|fatur|receb)/.test(t) ? "ganhos" : "");
-    if (/\bmedia\b|\bpor dia\b/.test(t)) return responderMedia(p, /\bgast/.test(t));
+    if (/\bmedia\b|\b(ganho|gasto|lucro|faturamento) medio\b|\bpor dia\b/.test(t)) return responderMedia(p, /\bgast/.test(t));
     if (/\bonde (eu )?(mais )?(ganh|fatur|receb)\w+|\b(qual|que) (aplicativo|app|servico|lugar) .*\bmais\b|\bmaior(es)? (ganhos?|fontes?)\b/.test(t) && !/\bgast/.test(t)) return responderMaioresGanhos(p);
     if (/\b(maior(es)? (gastos?|despesas?)|(gast(o|ei|ando)|vai) mais|onde (eu )?(gast\w+|vai)|com o que|no que)\b/.test(t)) return responderMaiores(p);
     const ganho = /\b(ganh(ei|o|os|ando|amos)|recebi|fatur(ei|amento)|fiz|entrou|entradas?|receitas?|vend(i|as?))\b/.test(t), gasto = /\b(gast(ei|o|os|ando|amos)|paguei|saiu|saidas?|despesas?)\b/.test(t);
@@ -657,7 +699,7 @@
       return { texto: j.resposta.trim().slice(0, 1200), ia: true, ...(rascunho ? { rascunho } : {}) };
     } catch (erro) { return { texto: "Sem conexão com a internet. As perguntas sobre os seus totais funcionam mesmo assim.", exemplos: EXEMPLOS.slice(0, 3) }; }
   }
-  const naoEntendi = () => ({ texto: "Ainda não sei responder a isso. Eu entendo perguntas sobre ganhos, gastos, lucro, metas, contas, valores a receber, agenda e orçamentos.", exemplos: EXEMPLOS });
+  const naoEntendi = () => ({ texto: "Ainda não sei responder a isso. Eu entendo perguntas sobre ganhos, gastos, lucro, metas, contas, valores a receber, turnos, manutenção, agenda e orçamentos.", exemplos: EXEMPLOS });
 
   /* ---------- 6. Tela ---------- */
 
