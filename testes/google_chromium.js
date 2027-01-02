@@ -47,6 +47,8 @@ let certos = 0, falhas = 0; const igual = (nome, tem, quer) => { const ok = JSON
   await velha(2); await p.reload(); await p.waitForTimeout(500); igual("tentativa recente continua valendo", await guardada(), true);
   await velha(11); await p.goto(base + "?code=tarde"); await p.waitForTimeout(700); igual("volta depois do prazo não entra e limpa tudo", [log.token.length, await sessao(p), ...(await resto(p))], [0, null, "", null, false]); await c.close();
   ({ c, p, log } = await abrir({ google: false })); await p.click("#lobbyEntrar"); await p.waitForTimeout(500); igual("provedor desligado no servidor: sem botão, e-mail e senha normais", [log.settings, await p.isVisible("#blocoGoogle"), await p.isVisible("#formAuth")], [1, false, true]); await c.close();
+  ({ c, p, log } = await abrir({ idade: true })); await p.click("#lobbyQueroPro"); await p.waitForSelector("#btnGoogle", { state: "visible" }); await p.click("#btnGoogle"); await p.waitForFunction(() => location.hash === "#/planos", null, { timeout: 6000 }).catch(() => {});
+  igual("quem tocou em Testar o PRO volta do Google na tela Planos", [await p.evaluate(() => location.hash), await p.isVisible("#sec-planos"), await p.evaluate(() => localStorage.getItem("movix:ir-planos")), log.erros], ["#/planos", true, null, []]); await c.close();
   ({ c, p, log } = await abrir({ nativo: true })); await p.evaluate(() => aplicarTela("auth")); await p.waitForTimeout(400); igual("no app Android o botão não aparece", [await p.isVisible("#blocoGoogle"), log.settings], [false, 0]); await c.close();
   await b.close(); srv.close(); console.log(`\n${certos} certos, ${falhas} falhas`); process.exit(falhas ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

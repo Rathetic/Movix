@@ -21,7 +21,7 @@
 const MovixEspaco = (function () {
   const REGISTRO = "movix:espacos", SESSAO = "movix:sessao", MARCA = "movix@", AVISO = "movix-aviso-espaco";
   // do aparelho, não da conta
-  const DO_APARELHO = new Set([REGISTRO, SESSAO, "movix:google", "movix:idade", "movix:modo-local", "movix:plano-cache", "movix:instalar-dispensado", "movix:ocultar-valores"]);
+  const DO_APARELHO = new Set([REGISTRO, SESSAO, "movix:google", "movix:ir-planos", "movix:idade", "movix:modo-local", "movix:plano-cache", "movix:instalar-dispensado", "movix:ocultar-valores"]);
   if (typeof Storage === "undefined" || typeof window === "undefined") return { nome: "", sufixo: "", estreia: false, precisaTrocar: () => false, trocar() {}, trocando: () => false, entrou() {}, aviso: () => "", recarregar() {} };
   let ls = null; try { ls = window.localStorage; } catch (e) { /* bloqueado: o app avisa ao abrir */ }
   const P = Storage.prototype, get = P.getItem, set = P.setItem, rem = P.removeItem, key = P.key, tam = Object.getOwnPropertyDescriptor(P, "length").get;

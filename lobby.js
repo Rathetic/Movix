@@ -73,7 +73,7 @@ function aoMudarSessaoNoLobby(ev) {
     definirModoLocal(false);
     if (history.state && history.state.movix === "auth") history.replaceState(null, "");
     aplicarTela("app");
-    if (irParaPlanos) { irParaPlanos = false; setTimeout(() => { location.hash = "#/planos"; }, 0); }   // depois de o nav.js abrir o Início
+    if (irParaPlanos) { quererPlanos(false); setTimeout(() => { location.hash = "#/planos"; }, 0); }   // depois de o nav.js abrir o Início
   } else if (configOk()) {
     definirModoLocal(false);
     aplicarTela("lobby");
@@ -82,16 +82,24 @@ function aoMudarSessaoNoLobby(ev) {
 
 /* Preços na tela inicial: só no site e com as vendas ligadas. O app Android não vende o PRO nem aponta para a compra. */
 const mostrarPlanosNoLobby = () => typeof MOVIX_CONFIG === "object" && Boolean(MOVIX_CONFIG) && MOVIX_CONFIG.vendas === true && !appNativo();
-let irParaPlanos = false;   // tocou em "Testar o PRO" (ou abriu #/planos sem login): depois de entrar, abre a tela Planos
+/* Tocou em "Testar o PRO", abriu #/planos sem login ou foi da tela Planos para o login: depois de entrar, abre a tela Planos.
+   Fica guardado por um dia porque o Google e o link de confirmação do e-mail abrem a página de novo. */
+const CHAVE_IR_PLANOS = "movix:ir-planos", IR_PLANOS_VALIDADE_MS = 24 * 3600000;
+let irParaPlanos = (() => { try { const idade = Date.now() - Number(localStorage.getItem(CHAVE_IR_PLANOS) || NaN); return idade >= 0 && idade < IR_PLANOS_VALIDADE_MS; } catch (erro) { return false; } })();
+function quererPlanos(sim) {
+  irParaPlanos = sim;
+  try { if (sim) localStorage.setItem(CHAVE_IR_PLANOS, String(Date.now())); else localStorage.removeItem(CHAVE_IR_PLANOS); } catch (erro) { /* vale só nesta página */ }
+}
 
 function iniciarLobby() {
   document.querySelectorAll("#lobby [data-so-venda]").forEach((e) => { e.hidden = !mostrarPlanosNoLobby(); });
   $("lobbyVerPlanos").addEventListener("click", () => $("lobbyPlanos").scrollIntoView({ block: "start", behavior: "smooth" }));
   $("lobbyEntrar").addEventListener("click", () => abrirAuth("entrar"));
-  $("lobbyCriar").addEventListener("click", () => { irParaPlanos = false; abrirAuth("criar"); });
-  $("lobbyCriarFim").addEventListener("click", () => { irParaPlanos = false; abrirAuth("criar"); });
-  $("lobbyComecarFree").addEventListener("click", () => { irParaPlanos = false; abrirAuth("criar"); });
-  $("lobbyQueroPro").addEventListener("click", () => { irParaPlanos = true; abrirAuth("criar"); });
+  $("lobbyCriar").addEventListener("click", () => { quererPlanos(false); abrirAuth("criar"); });
+  $("lobbyCriarFim").addEventListener("click", () => { quererPlanos(false); abrirAuth("criar"); });
+  $("lobbyComecarFree").addEventListener("click", () => { quererPlanos(false); abrirAuth("criar"); });
+  $("lobbyQueroPro").addEventListener("click", () => { quererPlanos(true); abrirAuth("criar"); });
+  document.querySelector("#planoVisitante a").addEventListener("click", () => quererPlanos(true));
   $("lobbyLocal").addEventListener("click", usarSemConta);
   $("btnDlgIdadeSim").addEventListener("click", aoConfirmarIdade);
   $("btnDlgIdadeNao").addEventListener("click", () => { $("avisoDlgIdade").textContent = "O Movix é destinado a pessoas com 18 anos ou mais."; });
@@ -100,8 +108,9 @@ function iniciarLobby() {
   document.addEventListener("movix:auth", aoMudarSessaoNoLobby);
   window.addEventListener("popstate", aoVoltarNoNavegador);
   aplicarTela(telaInicial());
+  if (autenticado() && irParaPlanos) { quererPlanos(false); location.hash = "#/planos"; }   // entrou antes de este arquivo carregar, ou a página recarregou no espaço da conta
   if (precisaLobby() && !window.__movixLinkEmail && location.hash === "#/planos" && !$("lobbyPlanos").hidden) {   // link direto para os planos
-    irParaPlanos = true;
+    quererPlanos(true);
     requestAnimationFrame(() => $("lobbyPlanos").scrollIntoView({ block: "start", behavior: "instant" }));
   }
 }
