@@ -242,7 +242,7 @@ async function restFetch(caminho, { metodo = "GET", corpo, prefer, usuario, fora
     ({ resp, dados, completo } = await buscarJson(cfg.url + "/rest/v1/" + caminho, {
       method: metodo,
       headers: { apikey: cfg.chave, Authorization: "Bearer " + token, "Content-Type": "application/json", ...(prefer ? { Prefer: prefer } : {}) },
-      body: corpo ? JSON.stringify(corpo) : undefined
+      body: corpo ? JSON.stringify(corpo, (k, v) => (typeof v === "string" ? semMeioEmoji(v) : v)) : undefined   // meio emoji (registro antigo, cortado) faz o banco recusar o registro
     }, { sinal: ciclo && ciclo.ctrl.signal, inatividadeMs: INATIVIDADE_MS, totalMs: LIMITE_TOTAL_MS }));
     if (metodo === "GET" && resp.ok && !completo) throw new Error("resposta incompleta");   // leitura sempre traz JSON: não é uma página vazia
   } catch (erro) {

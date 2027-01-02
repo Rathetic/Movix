@@ -80,6 +80,12 @@ function formatarMoeda(numero) {
   return numero.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace("-", "−");   // sinal de menos: com hífen, a linha quebrava entre ele e o número
 }
 
+// Um emoji ocupa duas posições do texto: cortado no meio, a metade que sobra é recusada pela nuvem e derruba o link do WhatsApp.
+// semMeioEmoji: tira metades soltas (e o caractere nulo, que o banco também recusa). cortar: limita o tamanho sem partir emoji.
+const semMeioEmoji = (t) => String(t).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]|\u0000/g, (p) => (p.length === 2 ? p : ""));
+const cortar = (t, tamanho) => semMeioEmoji(String(t).slice(0, tamanho));
+const paraLink = (t) => encodeURIComponent(semMeioEmoji(t));
+
 // Como chamar a pessoa numa mensagem: o primeiro nome. "Dona Maria" e "Dr. João" levam o nome junto ("Oi, Dona!" não serve)
 const TRATAMENTO = /^(sr|sra|srta|senhor|senhora|seu|dona|d|dr|dra|doutor|doutora|prof|profa|professor|professora|tio|tia|pastor|pastora|padre)\.?$/i;
 function nomeParaChamar(nome) {
@@ -1000,7 +1006,7 @@ function mostrarResumoParaEnviar() { $("resumoPrevia").textContent = mensagemDoR
 function iniciarResumoParaEnviar() {
   $("resumoPeriodo").addEventListener("change", mostrarResumoParaEnviar);
   $("btnResumoCopiar").addEventListener("click", () => copiarParaColar(mensagemDoResumo($("resumoPeriodo").value), "Resumo copiado!"));
-  $("btnResumoEnviar").addEventListener("click", () => window.open("https://wa.me/?text=" + encodeURIComponent(mensagemDoResumo($("resumoPeriodo").value)), "_blank", "noopener"));
+  $("btnResumoEnviar").addEventListener("click", () => window.open("https://wa.me/?text=" + paraLink(mensagemDoResumo($("resumoPeriodo").value)), "_blank", "noopener"));
 }
 
 // Abre "Nova movimentação" com um ganho preenchido (Frete). Só registra quando a pessoa confirmar.
@@ -1330,7 +1336,7 @@ function importarBackup(arquivo) {
       if (registroValido(item) && !idsExistentes.has(item.id)) {
         movimentacoes.push({
           id: item.id,
-          descricao: item.descricao.trim().slice(0, 60),
+          descricao: cortar(item.descricao.trim(), 60),
           tipo: item.tipo,
           categoria: item.categoria,
           valor: item.valor,
@@ -1501,7 +1507,7 @@ const movimentacaoDaOrigem = (tipo, id) => movimentacoes.find((m) => m.origem &&
 // (com { atualizar: true }, um lançamento existente recebe os dados novos e devolve "atualizado").
 function registrarMovimentacaoDeOrigem(origem, dados, opcoes = {}) {
   if (!origem || !TIPOS_ORIGEM.includes(origem.tipo) || typeof origem.id !== "string" || !origem.id) return "invalido";
-  const campos = { descricao: String(dados.descricao).slice(0, 60), tipo: dados.tipo === "despesa" ? "despesa" : "ganho",
+  const campos = { descricao: cortar(dados.descricao, 60), tipo: dados.tipo === "despesa" ? "despesa" : "ganho",
     categoria: dados.categoria, valor: arred(dados.valor), data: dados.data };
   const atual = movimentacaoDaOrigem(origem.tipo, origem.id);
   if (atual) {
@@ -1528,7 +1534,7 @@ function removerMovimentacaoDaOrigem(tipo, id) {
 // Registra uma despesa na lista principal (usada pelas opções "lançar também como despesa")
 function lancarDespesa(descricao, categoria, valor, data, origem) {
   if (origem) return registrarMovimentacaoDeOrigem(origem, { descricao, tipo: "despesa", categoria, valor, data });   // liga ao abastecimento/manutenção
-  movimentacoes.push({ id: gerarId(), descricao: descricao.slice(0, 60), tipo: "despesa", categoria, valor: arred(valor), data });
+  movimentacoes.push({ id: gerarId(), descricao: cortar(descricao, 60), tipo: "despesa", categoria, valor: arred(valor), data });
   salvarDados();
   return "criado";
 }
@@ -1904,7 +1910,7 @@ async function aoSalvarManutencao(ev) {
   const erro = await gravarOuDesfazer(() => {
     extras.manutencoes.push(item);
     salvarExtras("manutencoes");
-    if (item.valor > 0) lancarDespesa((nomeManutencao(item) + " • " + nomeVeiculo()).slice(0, 60), "Manutenção veicular", item.valor, data, { tipo: "manutencao", id: item.id });
+    if (item.valor > 0) lancarDespesa(cortar(nomeManutencao(item) + " • " + nomeVeiculo(), 60), "Manutenção veicular", item.valor, data, { tipo: "manutencao", id: item.id });
   });
   if (erro) return aviso("mensagemManut", erro, true);
 
@@ -3463,7 +3469,7 @@ function iniciarServicos() {
   $("atendCliente").addEventListener("change", atualizarBrinde);
   $("atendBrinde").addEventListener("change", aoMarcarBrinde);
   $("btnTabelaCopiar").addEventListener("click", () => copiarParaColar(mensagemDaTabela(), "Tabela copiada!"));
-  $("btnTabelaEnviar").addEventListener("click", () => window.open("https://wa.me/?text=" + encodeURIComponent(mensagemDaTabela()), "_blank", "noopener"));
+  $("btnTabelaEnviar").addEventListener("click", () => window.open("https://wa.me/?text=" + paraLink(mensagemDaTabela()), "_blank", "noopener"));
   ["reajustePct", "reajusteArredondar"].forEach((id) => $(id).addEventListener("input", mostrarReajuste));
   $("btnReajustar").addEventListener("click", aplicarReajuste);
   $("atendPreco").addEventListener("input", recalcularValorAtendimento);
@@ -3482,7 +3488,7 @@ const clientesOrdenados = () => [...extras.clientes].sort((a, b) => a.nome.local
 function opcoesDeCliente() {                        // [[id, texto]] em ordem alfabética
   const lista = clientesOrdenados(), chave = (c) => semAcento(c.nome).trim(), vezes = new Map();
   lista.forEach((c) => vezes.set(chave(c), (vezes.get(chave(c)) || 0) + 1));
-  return lista.map((c) => [c.id, vezes.get(chave(c)) > 1 ? c.nome + " • " + (telefoneBonito(c.telefone) || (c.observacao || "").slice(0, 30) || "sem telefone") : c.nome]);
+  return lista.map((c) => [c.id, vezes.get(chave(c)) > 1 ? c.nome + " • " + (telefoneBonito(c.telefone) || cortar(c.observacao || "", 30) || "sem telefone") : c.nome]);
 }
 const clienteParaDistinguir = (id) => (opcoesDeCliente().find(([x]) => x === id) || ["", ""])[1];
 const nomeDoCliente = (id) => { const c = id ? extras.clientes.find((x) => x.id === id) : null; return c ? c.nome : ""; };

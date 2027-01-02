@@ -204,7 +204,7 @@ function usarNoOrcamento() {
 const MAX_ITENS = 30, SITUACOES = Object.freeze({ aberto: "esperando resposta", aprovado: "aprovado", recusado: "não fechou" });
 let orcamentoEmEdicao = null, orcamentoAberto = null, orcamentoNaAgenda = null, orcamentoNoAtendimento = null, orcamentoNoGanho = null;
 const totalDoItem = (i) => arred(i.qtd * i.preco), somaDosItens = (itens) => arred(itens.reduce((s, i) => s + totalDoItem(i), 0));
-const tituloDoOrcamento = (o) => (o.itens[0].nome + (o.itens.length > 1 ? " e mais " + (o.itens.length - 1) : "")).slice(0, 60).trim();
+const tituloDoOrcamento = (o) => cortar(o.itens[0].nome + (o.itens.length > 1 ? " e mais " + (o.itens.length - 1) : ""), 60).trim();
 function validoAte(o) { const [a, m, d] = o.data.split("-").map(Number); return dataParaTexto(new Date(a, m - 1, d + o.validade)); }
 const horarioDoOrcamento = (o) => (o.horarioId && extras.agenda.find((h) => h.id === o.horarioId && !h.faltou)) || null;
 const ganhoDoOrcamento = (o) => (o.ganhoId && movimentacoes.find((m) => m.id === o.ganhoId)) || null;
@@ -347,7 +347,7 @@ async function excluirOrcamento(id) {
 // Aprovado: leva os dados para a Agenda ou para Serviços. A pessoa confere e confirma lá
 const servicoDoOrcamento = (o) => (o.itens.length === 1 && servicosAtivos().find((s) => s.nome.toLowerCase() === o.itens[0].nome.toLowerCase())) || null;
 const clienteDoOrcamento = (o) => (moduloAtivo("clientes") && extras.clientes.find((c) => c.id === o.clienteId)) || null;
-const resumoDosCampos = (o) => o.campos.map(([a, b]) => a + ": " + b).join(" • ").slice(0, 120);
+const resumoDosCampos = (o) => cortar(o.campos.map(([a, b]) => a + ": " + b).join(" • "), 120);
 function marcarDoOrcamento(id) {
   const o = extras.orcamentos.find((x) => x.id === id), s = o && servicoDoOrcamento(o), c = o && clienteDoOrcamento(o);
   if (!o) return;
@@ -373,7 +373,7 @@ function registrarDoOrcamento(id) {
   $("atendCliente").value = c ? c.id : ""; atualizarBrinde();
   $("atendPreco").value = arred(o.total + o.desconto); $("atendDesconto").value = o.desconto || ""; $("atendValor").value = o.total;
   $("atendData").value = dataParaTexto(new Date());
-  $("atendObs").value = (c ? resumoDosCampos(o) : [o.nome, resumoDosCampos(o)].filter(Boolean).join(" • ")).slice(0, 120);
+  $("atendObs").value = cortar(c ? resumoDosCampos(o) : [o.nome, resumoDosCampos(o)].filter(Boolean).join(" • "), 120);
   orcamentoNoAtendimento = { id, nome: s ? s.nome : tituloDoOrcamento(o) };
   location.hash = "#/servicos";
   requestAnimationFrame(() => $("formAtendimento").scrollIntoView({ block: "start" }));

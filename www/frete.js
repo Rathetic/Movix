@@ -462,7 +462,7 @@
     $("freteWhats").addEventListener("click", () => {
       const texto = mensagemAtual();
       if (!texto) return;
-      window.open("https://wa.me/?text=" + encodeURIComponent(texto), "_blank", "noopener");
+      window.open("https://wa.me/?text=" + paraLink(texto), "_blank", "noopener");
     });
 
     /* --- eventos --- */

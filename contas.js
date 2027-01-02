@@ -110,7 +110,7 @@ async function lancarConta(id, mes, valor, data) {
   if (!RE_DATA.test(data)) return "Informe a data.";
   const fixo = idDoLancamento(conta, mes), novoId = conta.feitos[mes] && conta.feitos[mes] !== PULADO ? gerarId() : fixo;      // lançado e excluído antes: id novo
   const falha = await gravarOuDesfazer(() => {
-    movimentacoes.push({ id: novoId, descricao: (conta.nome + parcelaDe(conta, mes)).slice(0, 60), tipo: "despesa", categoria: conta.categoria, valor: arred(valor), data });
+    movimentacoes.push({ id: novoId, descricao: cortar(conta.nome + parcelaDe(conta, mes), 60), tipo: "despesa", categoria: conta.categoria, valor: arred(valor), data });
     salvarDados();
     conta.feitos = { ...conta.feitos, [mes]: novoId };
     salvarExtras("contas");
