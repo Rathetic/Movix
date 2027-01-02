@@ -9,7 +9,7 @@
      • Taxa do cartão: a conta fica no negocio.js (movimentosDoLucro). Aqui ficam só os campos.
    Carregado depois do agenda.js.
    ===================================================== */
-const abrirNoWhats = (telefone, texto) => window.open("https://wa.me/" + telefoneDoWhats(telefone) + "?text=" + encodeURIComponent(texto), "_blank", "noopener");
+const abrirNoWhats = (telefone, texto) => window.open("https://wa.me/" + telefoneDoWhats(telefone) + "?text=" + paraLink(texto), "_blank", "noopener");
 const clienteDe = (a) => extras.clientes.find((c) => c.id === a.clienteId) || null;
 const saudacao = (c) => "Oi" + (c ? ", " + nomeParaChamar(c.nome) : "") + "!";
 

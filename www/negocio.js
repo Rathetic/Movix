@@ -398,7 +398,7 @@ Object.assign(EDITORES, {
       // compra corrigida: se o custo atual do produto veio dela, ele acompanha; as vendas já feitas guardam o custo delas
       if (m.tipo === "entrada" && p && m.valor > 0 && unidade > 0 && [arredCusto(unidade), arred(unidade)].includes(p.custo)) { p.custo = arredCusto(m.valor / m.qtd); salvarExtras("produtos"); }
       if (m.tipo === "venda" && antes === 0 && m.valor > 0) registrarMovimentacaoDeOrigem({ tipo: "produto", id: m.id }, lancamentoDoProduto(m));
-      else { const { descricao, valor, data } = lancamentoDoProduto(m); acompanharNoFinanceiro("produto", m.id, { descricao: descricao.slice(0, 60), valor, data }); }
+      else { const { descricao, valor, data } = lancamentoDoProduto(m); acompanharNoFinanceiro("produto", m.id, { descricao: cortar(descricao, 60), valor, data }); }
     }
   },
   profissionais: {

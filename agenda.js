@@ -216,7 +216,7 @@ function registrarHorario(id) {                 // abre o formulário de Serviç
   $("atendPreco").value = $("atendValor").value = h.preco;
   const hoje = dataParaTexto(new Date());
   $("atendData").value = h.data > hoje ? hoje : h.data;
-  $("atendObs").value = (cadastrado ? h.observacao || "" : [nomeDoHorario(h), h.observacao].filter(Boolean).join(" • ")).slice(0, 120);
+  $("atendObs").value = cortar((cadastrado ? h.observacao || "" : [nomeDoHorario(h), h.observacao].filter(Boolean).join(" • ")), 120);
   mostrarHorarioEmRegistro();
   location.hash = "#/servicos";
   requestAnimationFrame(() => $("avisoHorario").scrollIntoView({ block: "start" }));
@@ -276,7 +276,7 @@ function mensagemDeLembrete(h) {
 }
 function lembrarNoWhats(id) {
   const h = extras.agenda.find((x) => x.id === id), c = h && extras.clientes.find((x) => x.id === h.clienteId);
-  if (h) window.open("https://wa.me/" + telefoneDoWhats(c && c.telefone) + "?text=" + encodeURIComponent(mensagemDeLembrete(h)), "_blank", "noopener");
+  if (h) window.open("https://wa.me/" + telefoneDoWhats(c && c.telefone) + "?text=" + paraLink(mensagemDeLembrete(h)), "_blank", "noopener");
 }
 EDITORES.agenda = {
   titulo: "Editar horário",
@@ -429,7 +429,7 @@ if ($("formAgenda")) {
   $("livresDe").value = livres.de; $("livresAte").value = livres.ate; $("livresMinutos").value = String(livres.minutos);
   ["livresDe", "livresAte", "livresMinutos"].forEach((id) => $(id).addEventListener("change", aoMudarLivres));
   $("btnLivresCopiar").addEventListener("click", copiarLivres);
-  $("btnLivresEnviar").addEventListener("click", () => window.open("https://wa.me/?text=" + encodeURIComponent(mensagemDosLivres(diaDaAgenda, renderizarLivres())), "_blank", "noopener"));
+  $("btnLivresEnviar").addEventListener("click", () => window.open("https://wa.me/?text=" + paraLink(mensagemDosLivres(diaDaAgenda, renderizarLivres())), "_blank", "noopener"));
   document.addEventListener("click", (ev) => { const a = ev.target.closest && ev.target.closest("a[data-dia]"); if (a) setTimeout(() => mostrarDia(a.dataset.dia), 0); });      // aviso "Amanhã" do Início
   window.addEventListener("hashchange", () => {
     if (location.hash === "#/agenda") renderizarAgenda();                                              // a hora passou: "Sem registro" e o dia de hoje

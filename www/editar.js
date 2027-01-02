@@ -92,7 +92,7 @@ const EDITORES = {
       if (seguinte) mudarInicioDoTrecho(seguinte, v.kmFinal);
       salvarExtras("combustivel");
       acompanharNoFinanceiro("combustivel", c.id, { valor: custo, data: v.data,
-        ...(mudouLitros ? { descricao: ("Combustível • " + formatarNumero(litros) + " L • " + nomeDoVeiculo(c.veiculoId)).slice(0, 60) } : {}) });
+        ...(mudouLitros ? { descricao: cortar("Combustível • " + formatarNumero(litros) + " L • " + nomeDoVeiculo(c.veiculoId), 60) } : {}) });
     }
   },
   manutencoes: {
@@ -110,7 +110,7 @@ const EDITORES = {
       if (Number.isFinite(v.proxKm)) m.proxKm = v.proxKm; else delete m.proxKm;
       if (v.proxData) m.proxData = v.proxData; else delete m.proxData;
       salvarExtras("manutencoes");
-      const descricao = (nomeManutencao(m) + " • " + nomeDoVeiculo(m.veiculoId)).slice(0, 60);
+      const descricao = cortar(nomeManutencao(m) + " • " + nomeDoVeiculo(m.veiculoId), 60);
       if (antes === 0 && m.valor > 0) lancarDespesa(descricao, "Manutenção veicular", m.valor, m.data, { tipo: "manutencao", id: m.id });
       else acompanharNoFinanceiro("manutencao", m.id, { valor: m.valor, data: m.data, ...(trocouNome ? { descricao } : {}) });
     }
