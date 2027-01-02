@@ -77,7 +77,7 @@ const areaRelatorio = document.getElementById("relatorio");
 
 // Formata número como moeda brasileira: 1234.5 -> "R$ 1.234,50"
 function formatarMoeda(numero) {
-  return numero.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace("-", "−");   // sinal de menos: com hífen, a linha quebrava entre ele e o número
+  return (Math.abs(numero) < .005 ? 0 : numero).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace("-", "−");   // sinal de menos: com hífen, a linha quebrava entre ele e o número
 }
 
 // Um emoji ocupa duas posições do texto: cortado no meio, a metade que sobra é recusada pela nuvem e derruba o link do WhatsApp.
@@ -630,7 +630,8 @@ function atualizarKmInicialAbastecimento() {
   const kmInicialCampo = $("kmInicialCombDespesa");
   if (kmInicialCampo) {
     const referencia = ultimo ? ultimo.kmFinal : (extras.veiculos.find(v => v.id === veiculoAtivo)?.kmAtual || 0);
-    kmInicialCampo.value = referencia > 0 ? referencia : "";
+    if (referencia > 0 || kmInicialCampo.readOnly || kmInicialCampo.dataset.veiculo !== String(veiculoAtivo)) kmInicialCampo.value = referencia > 0 ? referencia : "";      // sem referência, quem digita é a pessoa: a tela refeita não apaga
+    kmInicialCampo.dataset.veiculo = String(veiculoAtivo);
     kmInicialCampo.readOnly = referencia > 0;
     kmInicialCampo.closest("div").hidden = referencia > 0;
   }
@@ -762,7 +763,7 @@ function emPartes(ul, itens, criar, inicio = LISTA_INICIO) {
   mostrarAte(listaVisivel.get(ul) || inicio);
 }
 
-/* Listas com campo dentro (Cofrinho, Recebimentos, serviços prontos) são refeitas quando chega algo da nuvem ou de outra janela, muitas vezes com a
+/* Listas com campo dentro (Cofrinho, Recebimentos, serviços prontos, contas para lançar) são refeitas quando chega algo da nuvem ou de outra janela, muitas vezes com a
    pessoa no meio da digitação. O campo com data-rascunho (um nome por registro) volta com o que já tinha, o cursor no mesmo lugar e o teclado aberto. */
 const textoCru = (c) => (c.tagName === "INPUT" ? valorNativo.get.call(c) : c.value);      // como está na tela: "12," ainda não é um número
 const camposComRascunho = (box) => [...box.querySelectorAll("[data-rascunho]")];
@@ -775,7 +776,7 @@ function manterDigitado(box, desenhar) {
     const novo = agora.get(chave);
     if (!novo || novo === c) return;
     if (c.type === "checkbox") novo.checked = c.checked;
-    else if (texto !== "" && (novo.tagName !== "SELECT" || [...novo.options].some((o) => o.value === texto))) {
+    else if ((texto !== "" || novo.value !== "") && (novo.tagName !== "SELECT" || [...novo.options].some((o) => o.value === texto))) {
       if (novo.tagName === "INPUT") valorNativo.set.call(novo, texto); else novo.value = texto;
       if (typeof novo.aoVoltar === "function") novo.aoVoltar();
     }
@@ -1432,7 +1433,7 @@ let layoutGrafico = null; // posições do gráfico, usadas pelo balão de valor
 
 /* --- Utilitários --- */
 const $ = (id) => document.getElementById(id);
-const arred = (n) => Math.round(n * 100) / 100;
+const arred = (n) => Math.round(n * 100) / 100 + 0;      // + 0: a sobra negativa da soma de centavos vira zero, e não "menos zero" (a tela mostrava −R$ 0,00)
 const formatarNumero = (n) => n.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 const num = (id) => parseFloat($(id).value);
 const numInformado = (v) => (typeof v === "number" && isFinite(v) ? v : null);   // campo numérico opcional: ausente/inválido => null
@@ -4025,7 +4026,8 @@ function aoClicarTurnoPrincipalAgora() {
     turnoAtual.pausas.forEach((p) => { if (p.ate === null) p.ate = agora; });
     pararGps();
     const g = turnoAtual.gps || normalizarGps(null);
-    turnoEncerrado = { id: gerarId(), inicio: turnoAtual.inicio, fim: agora, pausaMin: Math.round(msPausado(agora) / 60000), veiculoId: veiculoIdValido(turnoAtual.veiculoId),
+    turnoEncerrado = { id: gerarId(), inicio: turnoAtual.inicio, fim: Math.max(agora, turnoAtual.inicio), pausaMin: Math.max(0, Math.round(msPausado(agora) / 60000)),      // o relógio do aparelho pode ter sido acertado para trás no meio do turno: com fim antes do início, ele era descartado ao reabrir
+      veiculoId: veiculoIdValido(turnoAtual.veiculoId),
       ...(g.m > 0 ? { kmAuto: Math.round(g.m / 100) / 10 } : {}), ...(g.lacuna ? { kmLacuna: true } : {}),
       ...(typeof turnoAtual.fonteId === "string" ? { fonteId: turnoAtual.fonteId } : {}), ...(atividadeValida(turnoAtual.atividade) ? { atividade: turnoAtual.atividade } : {}) };
     if (!salvarTurnoEncerrado()) {                   // guardado antes de qualquer coisa: nada se perde. Sem espaço, o turno em andamento continua
