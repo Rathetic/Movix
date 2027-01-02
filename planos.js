@@ -57,6 +57,8 @@
   let ocupado = false;
   let ultimaVolta = 0;
   let checkoutAberto = 0;      // quando a fatura do Asaas foi aberta (para consultar o plano ao voltar)
+  let planoAntes = "";         // o plano naquele momento: quando muda, o pagamento foi confirmado
+  let conferencias = 0, timerPagamento = null;
   let cicloEscolhido = null;   // ciclo aguardando nome e CPF
   let canal = null;            // 'asaas' | 'google_play' | null (por onde a assinatura em uso foi feita)
   let restauracaoFeita = false;
@@ -181,6 +183,7 @@
       } else canal = null;
       gravarCache(uid, d, veiculos);
       definir({ dados: d, fonte: "servidor", verificadoEm: Date.now(), erro: "" });
+      avisarPagamentoConfirmado(d);
       restaurarComprasPlay();
       aplicarVeiculoAtivo();
     } else {
@@ -284,7 +287,7 @@
       const r = await chamar("/functions/v1/assinar-premium", corpo);
       const j = r.json && typeof r.json === "object" ? r.json : {};
       if (r.status === 200 && j.resultado === "checkout" && urlAsaas(j.url)) {
-        checkoutAberto = Date.now();
+        anotarCheckout();
         return { ok: true, url: j.url, mensagem: doServidor(j.mensagem) || "Abrindo o pagamento." };
       }
       const mensagem = (r.status !== 200 && doServidor(j.mensagem)) || MENSAGEM_FALHA[r.erro]
@@ -863,9 +866,52 @@
 
   // voltou do pagamento: consulta o servidor (o retorno da página do Asaas nunca libera nada sozinho)
   function aoVoltarParaOApp() {
-    if (document.visibilityState === "hidden" || !checkoutAberto || !uidAtual()) return;
-    if (Date.now() - checkoutAberto > 2 * 3600000) { checkoutAberto = 0; return; }
-    if (Date.now() - ultimaVolta > 5000) { ultimaVolta = Date.now(); consultar(); }   // foco e visibilidade chegam juntos
+    if (!esperandoPagamento()) return;
+    if (Date.now() - ultimaVolta > 5000) { ultimaVolta = Date.now(); consultar(); acompanharPagamento(); }   // foco e visibilidade chegam juntos
+  }
+
+  /* A confirmação do Asaas pode chegar depois de a pessoa já ter voltado: com a tela aberta, o plano é conferido de novo sozinho, cada vez
+     com mais intervalo, por uns 15 minutos (depois disso, só ao voltar para a página). A anotação fica nesta aba porque, com a nova aba
+     bloqueada pelo navegador, a fatura abre no lugar do Movix e a página é recarregada na volta. */
+  const CHAVE_CHECKOUT = "movix:checkout", CHECKOUT_VALIDADE_MS = 2 * 3600000, ESPERAS_PAGAMENTO_S = [4, 6, 10, 15, 20], MAX_CONFERENCIAS = 32;
+  const resumoDoPlano = (d) => [d.origem, d.ciclo, d.valido_ate].join("|");
+  function anotarCheckout() {
+    checkoutAberto = Date.now(); planoAntes = resumoDoPlano(estado.dados);
+    try { sessionStorage.setItem(CHAVE_CHECKOUT, JSON.stringify({ uid: uidAtual(), em: checkoutAberto, antes: planoAntes })); } catch (e) { /* vale só nesta página */ }
+    acompanharPagamento();
+  }
+  function esquecerCheckout() {
+    checkoutAberto = 0; clearTimeout(timerPagamento);
+    try { sessionStorage.removeItem(CHAVE_CHECKOUT); } catch (e) { /* ignora */ }
+  }
+  function lembrarCheckout() {
+    try {
+      const c = JSON.parse(sessionStorage.getItem(CHAVE_CHECKOUT));
+      if (c && c.uid === uidAtual() && typeof c.em === "number" && typeof c.antes === "string") { checkoutAberto = c.em; planoAntes = c.antes; acompanharPagamento(); }
+    } catch (e) { /* nada anotado */ }
+  }
+  function esperandoPagamento() {
+    if (!checkoutAberto || !uidAtual() || document.visibilityState === "hidden") return false;
+    if (Date.now() - checkoutAberto <= CHECKOUT_VALIDADE_MS) return true;
+    esquecerCheckout();
+    return false;
+  }
+  function acompanharPagamento() { conferencias = 0; proximaConferencia(); }
+  function proximaConferencia() {
+    clearTimeout(timerPagamento);
+    if (!esperandoPagamento() || conferencias >= MAX_CONFERENCIAS) return;
+    timerPagamento = setTimeout(async () => {
+      if (!esperandoPagamento()) return;                             // escondida: recomeça quando a pessoa voltar
+      const r = await chamar("/rest/v1/rpc/meu_plano"), d = r.ok ? normalizar(Array.isArray(r.json) ? r.json[0] : r.json) : null;
+      if (d && checkoutAberto && resumoDoPlano(d) !== planoAntes) await consultar();      // só busca o resto quando algo mudou
+      proximaConferencia();
+    }, (ESPERAS_PAGAMENTO_S[conferencias++] || 30) * 1000);
+  }
+  function avisarPagamentoConfirmado(d) {
+    if (!checkoutAberto || d.origem !== "assinatura" || resumoDoPlano(d) === planoAntes) return;
+    esquecerCheckout();
+    aviso("mensagemAssinatura", "", false);
+    toast("Pagamento confirmado! O PRO está liberado.");
   }
 
   async function aoEscolherVeiculo(ev) {
@@ -920,12 +966,12 @@
       document.addEventListener("visibilitychange", aoVoltarParaOApp);
       window.addEventListener("focus", aoVoltarParaOApp);
     }
-    document.addEventListener("movix:auth", () => { restauracaoFeita = false; if (!uidAtual()) limparCache(); estado = estadoLocal(); renderizar(); consultar(); });
+    document.addEventListener("movix:auth", () => { restauracaoFeita = false; esquecerCheckout(); if (!uidAtual()) limparCache(); estado = estadoLocal(); renderizar(); consultar(); });
     window.addEventListener("online", () => { if (uidAtual()) consultar(); });
     window.addEventListener("hashchange", () => { if (/^#\/(planos|garagem)(\/|$)/.test(location.hash) && uidAtual() && Date.now() - ultimaConsulta > RECONSULTA_MS) consultar(); });
     estado = estadoLocal();
     renderizar();
-    if (uidAtual()) consultar();
+    if (uidAtual()) { consultar(); lembrarCheckout(); }
   }
 
   const atual = () => ({ ...estado.dados, fonte: estado.fonte, verificadoEm: estado.verificadoEm, erro: estado.erro });
