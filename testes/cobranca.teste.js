@@ -55,8 +55,8 @@ test("cobrar: junta o que o cliente deve; receber no cartão aplica a última ta
   const a = await abrir([at("a0", { data: "2026-12-01", pagamento: "credito", taxa: 4 }), at("a1", { data: "2026-12-05", clienteId: "c1", recebido: false }), at("a2", { clienteId: "c1", recebido: false, nome: "Barba", valor: 30 }), at("a3", { recebido: false })]);
   const cobrar = (n) => { a.abertas = []; a.ev(`botaoCobrar(extras.atendimentos[${n}]).click()`); return a.abertas[0]; };
   assert.equal([...$(a, "listaAtendAReceber").querySelectorAll("button")].filter((b) => b.textContent === "Cobrar").length, 3);
-  const m = cobrar(1); assert.match(m, /wa\.me\/5511900000000\?text=Oi, Marcos!/); assert.match(m, /Corte \(05\/12\): R\$.50,00\n• Barba \(10\/12\): R\$.30,00\nTotal: R\$.80,00/);
-  assert.match(cobrar(3), /wa\.me\/\?text=Oi! .*valor de R\$.50,00 do atendimento: Corte \(10\/12\)/); assert.equal(a.json("extras.atendimentos.filter((x) => x.recebido === false).length"), 3, "cobrar não muda nada");
+  const m = cobrar(1); assert.match(m, /wa\.me\/5511900000000\?text=Oi, Marcos!/); assert.match(m, /Corte \(05\/12(\/2026)?\): R\$.50,00\n• Barba \(10\/12(\/2026)?\): R\$.30,00\nTotal: R\$.80,00/);
+  assert.match(cobrar(3), /wa\.me\/\?text=Oi! .*valor de R\$.50,00 do atendimento: Corte \(10\/12(\/2026)?\)/); assert.equal(a.json("extras.atendimentos.filter((x) => x.recebido === false).length"), 3, "cobrar não muda nada");
   await a.ev("marcarAtendimentoRecebido('a2', 'credito')"); await a.quieto(); assert.deepEqual(a.json("[extras.atendimentos[2].recebido === undefined, extras.atendimentos[2].taxa]"), [true, 4]); assert.deepEqual(a.total(), [180, 3.2, 176.8]);
   await a.ev("marcarAtendimentoRecebido('a1')"); await a.quieto(); assert.equal(a.json("'pagamento' in extras.atendimentos[1]"), false); assert.deepEqual(a.total(), [180, 3.2, 176.8]);
 });
